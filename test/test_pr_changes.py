@@ -27,6 +27,7 @@ def decide(*files: str) -> dict[str, str]:
         ["docker/Dockerfile.base", "src/main.cpp"],
         ["scripts/build_wasm_docker.sh"],
         ["scripts/make-release-zip.sh"],
+        [".dockerignore"],
         ["docs/design.md", "docker/.env"],
     ],
 )

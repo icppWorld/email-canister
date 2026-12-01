@@ -131,6 +131,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
         run: |
+          set -o pipefail
           tree=$(git rev-parse 'HEAD^{tree}')
           echo "tree=$tree" >>"$GITHUB_OUTPUT"
           if [ -n "$ICPP_PRO_REF" ]; then echo "ref=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"; fi
@@ -138,17 +139,17 @@ jobs:
           if [ -n "$ICPP_PRO_REF" ]; then
             echo "Called from icpp-pro's siblings-verify"
           elif [ "$EVENT" = pull_request ]; then
-            # A renamed file under both names, so code moved into docs/ counts
-            asks=$(git diff -z --no-renames --name-only 'HEAD^1' HEAD | tr '\0' '\n' | scripts/pr-changes.sh)
+            # A renamed file under both names, so code moved into docs/ counts.
+            # Names with a newline or a quote stay quoted, so they count as code
+            asks=$(git -c core.quotePath=false diff --no-renames --name-only 'HEAD^1' HEAD | scripts/pr-changes.sh)
             echo "$asks"
             grep '^toolchain=' <<<"$asks" >>"$GITHUB_OUTPUT"
             run=$(sed -n 's/^run-tests=//p' <<<"$asks")
-            [ "$run" = false ] || run=true
           elif [ "$EVENT" = push ]; then
             # Skipped only when the pull request this push merges passed it
             run=$(scripts/passed-tree.sh "$tree" | sed -n 's/^run-tests=//p')
-            [ "$run" = false ] || run=true
           fi
+          [ "$run" = false ] || run=true
           echo "run-tests=$run" >>"$GITHUB_OUTPUT"
 
   # The test wasms, once, for the jobs that test them
@@ -359,7 +360,8 @@ jobs:
     needs: changes
     # A pull request from a fork gets no secrets, so it cannot pack the zip
     # Never when called: the release build uses the pinned icpp-pro
-    # Also when `changes` failed, which only a toolchain pull request needs
+    # Also when `changes` failed: a push, a release pull request or a manual
+    # run does not need its outputs
     if: ${{ !cancelled() && !inputs.icpp-pro-ref && (github.event_name == 'push' || inputs.reproducible-build || (github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'release/') || needs.changes.outputs.toolchain == 'true'))) }}
     runs-on: ubuntu-22.04
     steps:
