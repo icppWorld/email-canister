@@ -23,8 +23,8 @@ runs:
       run: |
         version=$(grep -x 'icpp-pro==[^ ]*' requirements.txt)
         echo "version=$version" >>"$GITHUB_OUTPUT"
-    # Called from icpp-pro's siblings-verify (ICPP_PRO_REF set), nothing comes
-    # from or goes to the caches: a ref's commit can change under its name
+    # Called from icpp-pro's siblings-verify (ICPP_PRO_REF set), the toolchain
+    # and library caches are left alone: a ref's commit can change under its name
     - name: restore the toolchain
       id: toolchain
       if: ${{ !env.ICPP_PRO_REF }}
