@@ -55,11 +55,12 @@ Each release on GitHub is a zip with the backend wasm, built reproducibly in Doc
 
 - Work on a branch and open a pull request into `main`.
 - Enable the repository's git hooks once per clone: `git config core.hooksPath .githooks`.
+- The tests run in CI, on every pull request. Locally, run only what a change touches.
 - Before a pull request is merged:
-  - a local CodeRabbit review of the branch against `main`;
-  - a code review and a security review of the branch;
+  - a code review and a security review of the branch, repeated until a round leaves nothing to address;
+  - CodeRabbit's review on GitHub, whose findings are fixed or answered. It never blocks a merge: when it is rate-limited, the pull request merges on the other reviews and says so;
   - `scripts/check-neutral.sh` passes. CI skips it on a pull request from a fork, which gets no secrets, so a maintainer runs it before merging one;
-  - all tests pass, locally and in CI.
+  - CI passes.
 
   The pull request lists each review's findings and what was done about them.
 
