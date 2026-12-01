@@ -36,6 +36,19 @@ def test__native_tests_build_sqlite_as_the_canister_does() -> None:
     assert not native.get("c_compile_flags") and not native.get("cpp_compile_flags")
 
 
+def test__every_wasm_build_uses_simd() -> None:
+    # SIMD is all or nothing: a part built without it would still run, only
+    # slower, so each set of wasm flags must carry it. The native libraries
+    # inherit only c_compile_flags, which stay without it: it is a wasm flag.
+    for name in ("icpp.toml", "icpp-test.toml"):
+        wasm = tomllib.loads((ROOT / name).read_text())["build-wasm"]
+        assert "-msimd128" in wasm["cpp_compile_flags"], name
+        assert "-msimd128" in wasm["c_compile_flags"], name
+        for table in libraries(name):
+            assert "-msimd128" in table["c_compile_flags_defaults"], table["lib_name"]
+            assert "-msimd128" not in table.get("c_compile_flags", [])
+
+
 def relay_interface(did: str) -> dict[str, set[str]]:
     """relaySend's signature and the types it uses, without names, quotes,
     spaces or field order"""
