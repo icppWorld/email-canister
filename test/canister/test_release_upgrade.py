@@ -7,7 +7,7 @@ mailbox file to schema 5. The mail, its folders and flags, and the blocks stay,
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
-From v0.14.3, the last release with a backend of its own, nothing is
+From v0.14.3, the last final release with a backend of its own, nothing is
 migrated, but the toolchain may change under the files: the mail, the calendar
 and its secret address stay.
 
@@ -59,7 +59,8 @@ SCHEMA_RELEASE = (
     "v0.5.0",
     "093dee53a3c369bd4b345f74f2d5d141bc4882b05a1d73183a27d076e7b39882",
 )
-# The last release with a backend of its own: move it with the next one
+# The last final release with a backend of its own, moved to each such
+# release once it is published
 LAST_RELEASE = (
     "v0.14.3",
     "d6e53d92159fa0df6e6efb48f35044bcf218e2c06b0159ae5d6529e03ad05c27",
