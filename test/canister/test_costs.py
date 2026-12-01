@@ -83,10 +83,16 @@ def test__the_costs_of_the_largest_calls(capsys: object) -> None:
         spent, uids[label] = received(f"costof{size}", size)
         rows.append((f"smtp_request of {label}", spent))
 
-    send(USER_A)
+    first = send(USER_A, cid="cost-retry")
     rows.append(("mail_send, no attachment", cost("mail_send")))
     send(USER_A, attachment=b"a" * 1_000_000)
-    rows.append(("mail_send with 1 MB attached", cost("mail_send")))
+    attached = cost("mail_send")
+    rows.append(("mail_send with 1 MB attached", attached))
+    # A retry is answered with the first message, and counted as its own call
+    assert send(USER_A, cid="cost-retry") == first
+    retried = cost("mail_send")
+    assert 0 < retried < attached, f"{retried:,} after {attached:,}"
+    rows.append(("mail_send, a retry", retried))
 
     for label in ("100 KB", "1.9 MB"):
         rows.append((f"mail_get of {label}", read(uids[label])))
@@ -102,8 +108,8 @@ def test__the_costs_of_the_largest_calls(capsys: object) -> None:
     rows.append(("mail_list of 100", cost("dev_cost_mail_list")))
 
     size, started, _ = freeze(USER_A)
-    assert size >= CHUNK, size
     try:
+        assert size >= CHUNK, size
         output = mail(
             "dev_cost_mail_export_chunk",
             "alice",
@@ -126,7 +132,8 @@ def test__the_costs_of_the_largest_calls(capsys: object) -> None:
             out.write("\n" + table)
 
     # Loose bounds, a guard against a large slowdown only. A 1.9 MB reply alone
-    # costs about 95M instructions in the IC's fee for its bytes.
+    # counts about 95M instructions: the IC charges each byte appended to a
+    # reply as 50 instructions, in the count the canister reads.
     bounds = {
         "mail_send, no attachment": 50_000_000,
         "mail_send with 1 MB attached": 300_000_000,
