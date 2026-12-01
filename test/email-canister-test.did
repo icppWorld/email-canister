@@ -292,6 +292,10 @@ service : () -> {
     "dev_seed" : (text, nat64, nat64) -> (nat64);
     "dev_search_cost" : (text, text) -> (nat64) query;
     "dev_last_cost" : (text) -> (nat64) query;
+    // The queries, as updates that keep their count for dev_last_cost
+    "dev_cost_mail_list" : (text, FolderRequest) -> (Page);
+    "dev_cost_mail_get" : (text, nat64) -> (FullMessage);
+    "dev_cost_mail_export_chunk" : (text, ExportChunkRequest) -> (ExportChunk);
     "dev_hide_file" : (text, bool) -> ();
     "dev_cache" : () -> (nat64) query;
     "dev_stat" : (text) -> (opt nat64) query;

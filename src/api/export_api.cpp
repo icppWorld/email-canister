@@ -11,6 +11,7 @@
 
 #include "allowlist.h"
 #include "api.h"
+#include "dev_hooks.h"
 #include "ic_api.h"
 #include "ingest.h"
 #include "outbox.h"
@@ -63,9 +64,9 @@ void mail_export_thaw() {
   ic_api.to_wire();
 }
 
-// Bytes of the file, only while the caller's own download holds it
-void mail_export_chunk() {
-  IC_API ic_api(CanisterQuery{std::string(__func__)}, false);
+namespace {
+
+void reply_chunk(IC_API &ic_api) {
   uint64_t offset = 0;
   uint64_t length = 0;
   CandidTypeRecord in;
@@ -90,7 +91,23 @@ void mail_export_chunk() {
   ic_api.to_wire(r);
 }
 
+} // namespace
+
+// Bytes of the file, only while the caller's own download holds it
+void mail_export_chunk() {
+  IC_API ic_api(CanisterQuery{std::string(__func__)}, false);
+  reply_chunk(ic_api);
+}
+
 #ifdef EMAIL_CANISTER_TEST_HOOKS
+// An update that does what mail_export_chunk does, so that dev_last_cost keeps
+// its count, the reply's included
+void dev_cost_mail_export_chunk() {
+  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
+  reply_chunk(ic_api);
+  dev_record_cost(__func__);
+}
+
 void dev_set_export_timing() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
   if (!ic_api.is_controller(ic_api.get_caller()))

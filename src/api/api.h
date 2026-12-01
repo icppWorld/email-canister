@@ -103,6 +103,12 @@ void dev_set_dedupe_window()
     WASM_SYMBOL_EXPORTED("canister_update dev_set_dedupe_window");
 void dev_trap_moves() WASM_SYMBOL_EXPORTED("canister_update dev_trap_moves");
 void dev_last_cost() WASM_SYMBOL_EXPORTED("canister_query dev_last_cost");
+void dev_cost_mail_list()
+    WASM_SYMBOL_EXPORTED("canister_update dev_cost_mail_list");
+void dev_cost_mail_get()
+    WASM_SYMBOL_EXPORTED("canister_update dev_cost_mail_get");
+void dev_cost_mail_export_chunk()
+    WASM_SYMBOL_EXPORTED("canister_update dev_cost_mail_export_chunk");
 void dev_hide_file() WASM_SYMBOL_EXPORTED("canister_update dev_hide_file");
 void dev_cache() WASM_SYMBOL_EXPORTED("canister_query dev_cache");
 void dev_stat() WASM_SYMBOL_EXPORTED("canister_query dev_stat");
