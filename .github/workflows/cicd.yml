@@ -113,6 +113,8 @@ jobs:
     outputs:
       run-tests: ${{ steps.decide.outputs.run-tests }}
       tree: ${{ steps.decide.outputs.tree }}
+      # A pull request that changes the toolchain, for reproducible-build
+      toolchain: ${{ steps.decide.outputs.toolchain }}
       # Called, the commit that build, native, bridge and the replica and webmail
       # tests check out, so they test one commit even when the ref moves
       ref: ${{ steps.decide.outputs.ref }}
@@ -136,11 +138,10 @@ jobs:
             echo "Called from icpp-pro's siblings-verify"
           elif [ "$EVENT" = pull_request ]; then
             # A renamed file under both names, so code moved into docs/ counts
-            files=$(git diff --no-renames --name-only 'HEAD^1' HEAD)
-            if [ -n "$files" ] && ! grep -qvE '^docs/|\.md$' <<<"$files"; then
-              run=false
-              echo "Only docs changed"
-            fi
+            asks=$(git diff --no-renames --name-only 'HEAD^1' HEAD | scripts/pr-changes.sh)
+            echo "$asks"
+            grep '^toolchain=' <<<"$asks" >>"$GITHUB_OUTPUT"
+            run=$(sed -n 's/^run-tests=//p' <<<"$asks")
           elif [ "$EVENT" = push ]; then
             # Skipped only when the pull request this push merges passed it
             run=$(scripts/passed-tree.sh "$tree" | sed -n 's/^run-tests=//p')
@@ -349,12 +350,14 @@ jobs:
           retention-days: 7
 
   # Slow: it builds the whole toolchain image. Pull requests get the builds in
-  # `build` and `native`; main and release pull requests get this one, and a
-  # manual run when asked for. A release's notes take their hashes from it.
+  # `build` and `native`; main, release pull requests and pull requests that
+  # change the toolchain get this one, and a manual run when asked for. A
+  # release's notes take their hashes from it.
   reproducible-build:
-    # A release pull request from a fork gets no secrets, so it cannot pack the zip
+    needs: changes
+    # A pull request from a fork gets no secrets, so it cannot pack the zip
     # Never when called: the release build uses the pinned icpp-pro
-    if: ${{ !inputs.icpp-pro-ref && (github.event_name == 'push' || inputs.reproducible-build || (startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository)) }}
+    if: ${{ !inputs.icpp-pro-ref && (github.event_name == 'push' || inputs.reproducible-build || (github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'release/') || needs.changes.outputs.toolchain == 'true'))) }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
