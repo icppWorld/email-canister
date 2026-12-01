@@ -49,7 +49,7 @@ env:
   # Called, a bare checkout would check out the caller's repository
   CHECKOUT_REPOSITORY: ${{ inputs.icpp-pro-ref && 'icppWorld/email-canister' || github.repository }}
   CHECKOUT_REF: ${{ inputs.icpp-pro-ref && (inputs.email-canister-ref || 'main') || '' }}
-  # and leave the caller's token in .git/config for the code it runs
+  # Called, no checkout keeps the caller's token for the code it then runs
   CHECKOUT_CREDENTIALS: ${{ !inputs.icpp-pro-ref }}
 
 jobs:
