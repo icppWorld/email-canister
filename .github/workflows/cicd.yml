@@ -113,6 +113,8 @@ jobs:
     outputs:
       run-tests: ${{ steps.decide.outputs.run-tests }}
       tree: ${{ steps.decide.outputs.tree }}
+      # Called, the commit every later job checks out, so all test the same one
+      ref: ${{ steps.decide.outputs.ref }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -127,6 +129,7 @@ jobs:
         run: |
           tree=$(git rev-parse 'HEAD^{tree}')
           echo "tree=$tree" >>"$GITHUB_OUTPUT"
+          if [ -n "$ICPP_PRO_REF" ]; then echo "ref=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"; fi
           run=true
           if [ -n "$ICPP_PRO_REF" ]; then
             echo "Called from icpp-pro's siblings-verify"
@@ -154,7 +157,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ${{ env.CHECKOUT_REPOSITORY }}
-          ref: ${{ env.CHECKOUT_REF }}
+          ref: ${{ needs.changes.outputs.ref }}
           persist-credentials: ${{ env.CHECKOUT_CREDENTIALS }}
       - uses: ./.github/actions/toolchain
       - name: build the test wasms
@@ -183,7 +186,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ${{ env.CHECKOUT_REPOSITORY }}
-          ref: ${{ env.CHECKOUT_REF }}
+          ref: ${{ needs.changes.outputs.ref }}
           persist-credentials: ${{ env.CHECKOUT_CREDENTIALS }}
       - id: toolchain
         uses: ./.github/actions/toolchain
@@ -229,7 +232,7 @@ jobs:
 
   # The tests on a local replica, by module, each part on a replica of its own
   replica-tests:
-    needs: build
+    needs: [changes, build]
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     strategy:
@@ -251,7 +254,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ${{ env.CHECKOUT_REPOSITORY }}
-          ref: ${{ env.CHECKOUT_REF }}
+          ref: ${{ needs.changes.outputs.ref }}
           persist-credentials: ${{ env.CHECKOUT_CREDENTIALS }}
       - uses: ./.github/actions/replica
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -269,7 +272,7 @@ jobs:
   # Playwright shares the spec files out over the jobs, whole files, so each
   # file's tests still run in order on one replica
   webmail-tests:
-    needs: build
+    needs: [changes, build]
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     strategy:
@@ -281,7 +284,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ${{ env.CHECKOUT_REPOSITORY }}
-          ref: ${{ env.CHECKOUT_REF }}
+          ref: ${{ needs.changes.outputs.ref }}
           persist-credentials: ${{ env.CHECKOUT_CREDENTIALS }}
       - id: replica
         uses: ./.github/actions/replica
@@ -316,7 +319,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ${{ env.CHECKOUT_REPOSITORY }}
-          ref: ${{ env.CHECKOUT_REF }}
+          ref: ${{ needs.changes.outputs.ref }}
           persist-credentials: ${{ env.CHECKOUT_CREDENTIALS }}
       - name: relay bridge tests
         run: make test-bridge
