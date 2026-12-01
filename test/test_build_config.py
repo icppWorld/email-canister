@@ -36,17 +36,20 @@ def test__native_tests_build_sqlite_as_the_canister_does() -> None:
     assert not native.get("c_compile_flags") and not native.get("cpp_compile_flags")
 
 
-def test__every_wasm_build_uses_simd() -> None:
-    # SIMD is all or nothing: a part built without it would still run, only
-    # slower, so each set of wasm flags must carry it. The native libraries
-    # inherit only c_compile_flags, which stay without it: it is a wasm flag.
+def test__the_canister_is_built_with_simd() -> None:
+    # Each part the build compiles carries SIMD: our code, icpp-candid (built
+    # with [build-wasm]'s flags) and the libraries. The native build inherits a
+    # library's c_ and cpp_compile_flags, which stay without it: native clang
+    # refuses the wasm-only flag. The prebuilt wasi-libc stays without it.
     for name in ("icpp.toml", "icpp-test.toml"):
         wasm = tomllib.loads((ROOT / name).read_text())["build-wasm"]
         assert "-msimd128" in wasm["cpp_compile_flags"], name
         assert "-msimd128" in wasm["c_compile_flags"], name
         for table in libraries(name):
-            assert "-msimd128" in table["c_compile_flags_defaults"], table["lib_name"]
-            assert "-msimd128" not in table.get("c_compile_flags", [])
+            lib = f"{name}: {table['lib_name']}"
+            assert "-msimd128" in table["c_compile_flags_defaults"], lib
+            for inherited in ("c_compile_flags", "cpp_compile_flags"):
+                assert "-msimd128" not in table.get(inherited, []), lib
 
 
 def relay_interface(did: str) -> dict[str, set[str]]:
