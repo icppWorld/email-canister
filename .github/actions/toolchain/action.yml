@@ -23,8 +23,11 @@ runs:
       run: |
         version=$(grep -x 'icpp-pro==[^ ]*' requirements.txt)
         echo "version=$version" >>"$GITHUB_OUTPUT"
+    # Called from icpp-pro's siblings-verify (ICPP_PRO_REF set), the toolchain
+    # and library caches are left alone: a ref's commit can change under its name
     - name: restore the toolchain
       id: toolchain
+      if: ${{ !env.ICPP_PRO_REF }}
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ~/.icpp
@@ -34,7 +37,7 @@ runs:
       env:
         TOOLCHAIN_RESTORED: ${{ steps.toolchain.outputs.cache-hit }}
       run: |
-        pip install -r requirements.txt
+        scripts/pip-install.sh
         # The toolchain reinstalls these even when they are there, so only
         # when the cache, keyed on its version, did not bring them
         if [ "$TOOLCHAIN_RESTORED" != true ]; then
@@ -42,7 +45,7 @@ runs:
           icpp install-rust
         fi
     - name: save the toolchain
-      if: steps.toolchain.outputs.cache-hit != 'true'
+      if: ${{ steps.toolchain.outputs.cache-hit != 'true' && !env.ICPP_PRO_REF }}
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ~/.icpp
@@ -59,6 +62,7 @@ runs:
         echo "hash=$(shasum -a 256 <<<"$stamps" | cut -c1-64)" >>"$GITHUB_OUTPUT"
     - name: restore the built libraries
       id: libraries
+      if: ${{ !env.ICPP_PRO_REF }}
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ env.LIBRARY_DIRS }}
