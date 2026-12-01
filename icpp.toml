@@ -16,7 +16,9 @@ c_include_dirs = [
 c_compile_flags = ["-D_WASI_EMULATED_MMAN"]
 
 # The vendored code is built once into libraries, without LTO: bitcode in a
-# library would still cost its code generation in every link.
+# library would still cost its code generation in every link. Each table sets
+# its own c_compile_flags_defaults, since icpp's built-in ones add -flto. Only
+# icpp's own Candid library (__ic_candid__), also in build-library/, has LTO.
 #
 # Everyday build, of our own code only:
 #   icpp build-wasm --to-compile mine-no-lib [--config icpp-test.toml]

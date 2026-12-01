@@ -25,6 +25,15 @@ def test__test_build_uses_the_same_libraries() -> None:
     assert libraries("icpp.toml") == libraries("icpp-test.toml")
 
 
+def test__the_vendored_libraries_are_built_without_lto() -> None:
+    # A table without its own defaults gets icpp's built-in ones, with -flto
+    for table in libraries("icpp.toml"):
+        defaults = table.get("c_compile_flags_defaults")
+        assert defaults, f"{table['lib_name']} has no c_compile_flags_defaults"
+        flags = defaults + table.get("c_compile_flags", [])
+        assert "-flto" not in flags, table["lib_name"]
+
+
 def test__native_tests_build_sqlite_as_the_canister_does() -> None:
     [native] = [
         t
