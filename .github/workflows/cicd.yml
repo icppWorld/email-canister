@@ -113,7 +113,8 @@ jobs:
     outputs:
       run-tests: ${{ steps.decide.outputs.run-tests }}
       tree: ${{ steps.decide.outputs.tree }}
-      # Called, the commit every later job checks out, so all test the same one
+      # Called, the commit that build, native, bridge and the replica and webmail
+      # tests check out, so they test one commit even when the ref moves
       ref: ${{ steps.decide.outputs.ref }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
