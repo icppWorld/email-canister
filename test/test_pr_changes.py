@@ -13,7 +13,7 @@ import pytest
 SCRIPT = Path(__file__).parent.parent / "scripts" / "pr-changes.sh"
 
 
-def decide(*files):
+def decide(*files: str) -> dict[str, str]:
     out = subprocess.run(
         [SCRIPT], input="\n".join(files), capture_output=True, text=True, check=True
     ).stdout
@@ -28,7 +28,7 @@ def decide(*files):
         ["docker/Dockerfile.base", "src/main.cpp"],
     ],
 )
-def test__a_toolchain_change_gets_the_reproducible_build(files):
+def test__a_toolchain_change_gets_the_reproducible_build(files: list[str]) -> None:
     assert decide(*files) == {"run-tests": "true", "toolchain": "true"}
 
 
@@ -42,11 +42,11 @@ def test__a_toolchain_change_gets_the_reproducible_build(files):
         [],
     ],
 )
-def test__other_changes_do_not(files):
+def test__other_changes_do_not(files: list[str]) -> None:
     assert decide(*files) == {"run-tests": "true", "toolchain": "false"}
 
 
-def test__only_docs_skips_the_tests():
+def test__only_docs_skips_the_tests() -> None:
     assert decide("docs/design.md", "README.md") == {
         "run-tests": "false",
         "toolchain": "false",
