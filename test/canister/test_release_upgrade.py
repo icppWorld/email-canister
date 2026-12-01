@@ -7,12 +7,12 @@ mailbox file to schema 5. The mail, its folders and flags, and the blocks stay,
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
-From v0.12.0, the release the deployments run, nothing is migrated, but the
+From v0.12.2, the backend the deployments run, nothing is migrated, but the
 toolchain may change under the files: the mail, the calendar and its secret
 address stay.
 
-Both releases export over 2000 items. A replica with the IC's limit of 1100
-exports refuses them, and these tests then fail.
+v0.5.0 exports over 2000 items. A replica with the IC's limit of 1100 exports
+refuses it, and its test then fails.
 
 $ make build-test
 $ icp network start -d
@@ -60,8 +60,8 @@ SCHEMA_RELEASE = (
     "093dee53a3c369bd4b345f74f2d5d141bc4882b05a1d73183a27d076e7b39882",
 )
 LAST_RELEASE = (
-    "v0.12.0",
-    "d865c1ce9a2930ebf0ed9e73adb2c69c5e638affcf2982585a9606cb972a31ab",
+    "v0.12.2",
+    "462e5902a9147abb938e860f8db9c64a0df628a0684588d9311c4eb032f4798e",
 )
 REPO = "icppWorld/email-canister"
 
