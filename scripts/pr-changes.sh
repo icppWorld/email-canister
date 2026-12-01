@@ -5,6 +5,7 @@
 #   which only reproducible-build builds. docker/.env carries the icpp-pro pin,
 #   .dockerignore what the image's build copies.
 set -euo pipefail
+export LC_ALL=C # a name that is not UTF-8 is still a line, not binary
 
 files=$(cat)
 code=$(grep -vE '^docs/|\.md$' <<<"$files" || true)

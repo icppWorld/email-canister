@@ -42,6 +42,7 @@ def test__a_toolchain_change_gets_the_reproducible_build(files: list[str]) -> No
         ["requirements.txt"],
         ["webmail/docker/x.ts"],
         ["scripts/build_wasm_docker.sh.bak"],
+        ['"docs/a\\nb.md"'],
         [],
     ],
 )

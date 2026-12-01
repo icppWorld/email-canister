@@ -135,7 +135,7 @@ jobs:
           tree=$(git rev-parse 'HEAD^{tree}')
           echo "tree=$tree" >>"$GITHUB_OUTPUT"
           if [ -n "$ICPP_PRO_REF" ]; then echo "ref=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"; fi
-          run=true
+          run=
           if [ -n "$ICPP_PRO_REF" ]; then
             echo "Called from icpp-pro's siblings-verify"
           elif [ "$EVENT" = pull_request ]; then
