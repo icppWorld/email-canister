@@ -134,6 +134,7 @@ void mail_send() {
                    "could send it twice");
     }
     ic_api.to_wire(nat64(id));
+    dev_record_cost(__func__);
     return;
   case store::Lookup::Failed:
     IC_API::trap("the message could not be stored");
