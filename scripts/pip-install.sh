@@ -6,7 +6,10 @@ set -euo pipefail
 
 pip install -r requirements.txt
 if [ -n "${ICPP_PRO_REF:-}" ]; then
-  pip install "icpp-candid @ git+https://github.com/icppWorld/icpp-candid@${ICPP_CANDID_REF:?}"
-  pip install --no-deps "icpp-pro @ git+https://github.com/icppWorld/icpp-pro@${ICPP_PRO_REF}"
+  # Forced: pip keeps an installed release that has the same version number
+  pip install --force-reinstall --no-deps \
+    "icpp-candid @ git+https://github.com/icppWorld/icpp-candid@${ICPP_CANDID_REF:?}" \
+    "icpp-pro @ git+https://github.com/icppWorld/icpp-pro@${ICPP_PRO_REF}"
+  pip freeze | grep -E '^icpp-(pro|candid) @ ' # the commits installed
 fi
 icpp --version
