@@ -55,3 +55,10 @@ def test__other_changes_do_not(files: list[str]) -> None:
 )
 def test__only_docs_skips_the_tests_and_the_build(files: list[str]) -> None:
     assert decide(*files) == {"run-tests": "false", "toolchain": "false"}
+
+
+def test__a_name_that_is_not_utf8_is_read_as_text() -> None:
+    out = subprocess.run(
+        [SCRIPT], input=b"docker/\xff\n", capture_output=True, check=True
+    ).stdout
+    assert b"toolchain=true" in out
