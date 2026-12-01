@@ -7,7 +7,7 @@ mailbox file to schema 5. The mail, its folders and flags, and the blocks stay,
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
-From v0.14.3, the last release with a backend of its own, nothing is
+From v0.14.3, the last final release with a backend of its own, nothing is
 migrated, but the toolchain may change under the files: the mail, the calendar
 and its secret address stay.
 
