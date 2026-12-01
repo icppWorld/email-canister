@@ -8,6 +8,7 @@
 
 #include "allowlist.h"
 #include "api.h"
+#include "dev_hooks.h"
 #include "ic_api.h"
 #include "ingest_limits.h"
 #include "mail_store.h"
@@ -157,6 +158,7 @@ void mail_send() {
     IC_API::trap("the message could not be stored");
   }
   ic_api.to_wire(nat64(id));
+  dev_record_cost(__func__);
 }
 
 void mail_outbox_list() {

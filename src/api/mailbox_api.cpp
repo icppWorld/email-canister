@@ -7,6 +7,7 @@
 
 #include "allowlist.h"
 #include "api.h"
+#include "dev_hooks.h"
 #include "ic_api.h"
 #include "ingest.h"
 #include "mail_store.h"
@@ -108,8 +109,9 @@ void mail_me() {
   ic_api.to_wire(r);
 }
 
-void mail_list() {
-  IC_API ic_api(CanisterQuery{std::string(__func__)}, false);
+namespace {
+
+void reply_list(IC_API &ic_api) {
   uint64_t folder = 0;
   std::optional<uint64_t> cursor;
   uint64_t limit = 0;
@@ -123,8 +125,7 @@ void mail_list() {
                                   page_limit(limit, k_max_page)));
 }
 
-void mail_get() {
-  IC_API ic_api(CanisterQuery{std::string(__func__)}, false);
+void reply_message(IC_API &ic_api) {
   uint64_t uid = 0;
   const store::Mailbox box =
       require_file(read_mailbox(ic_api, {CandidTypeNat64{&uid}}));
@@ -143,6 +144,34 @@ void mail_get() {
   r.append("seen_by", CandidTypeVecOf(seen_value("", std::nullopt, 0), seen));
   ic_api.to_wire(r);
 }
+
+} // namespace
+
+void mail_list() {
+  IC_API ic_api(CanisterQuery{std::string(__func__)}, false);
+  reply_list(ic_api);
+}
+
+void mail_get() {
+  IC_API ic_api(CanisterQuery{std::string(__func__)}, false);
+  reply_message(ic_api);
+}
+
+#ifdef EMAIL_CANISTER_TEST_HOOKS
+// Updates that do what the queries do, so that dev_last_cost keeps their count,
+// the reply's included
+void dev_cost_mail_list() {
+  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
+  reply_list(ic_api);
+  dev_record_cost(__func__);
+}
+
+void dev_cost_mail_get() {
+  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
+  reply_message(ic_api);
+  dev_record_cost(__func__);
+}
+#endif
 
 void mail_search() {
   IC_API ic_api(CanisterQuery{std::string(__func__)}, false);

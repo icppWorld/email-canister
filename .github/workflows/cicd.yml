@@ -155,6 +155,13 @@ jobs:
       # The production build is only here: each module exports exactly its entry points
       - name: the wasm exports
         run: make test-wasm-exports
+      # Into the run summary, to compare a toolchain or build change with the
+      # run before it: v128 counts the SIMD instructions
+      - name: the wasm's size
+        run: |
+          wasm=build/email-canister.wasm
+          v128=$(~/.icpp/wasi-sdk/wasi-sdk-*/bin/llvm-objdump -d "$wasm" | grep -c v128 || true)
+          echo "email-canister.wasm: $(stat -c %s "$wasm") bytes, $v128 v128 instructions" | tee -a "$GITHUB_STEP_SUMMARY"
       # Also when a native test failed, but only once every library folder holds
       # the stamp the Makefile writes after a build of it succeeds
       - name: the built libraries are complete
