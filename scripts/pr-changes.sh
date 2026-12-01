@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # What a pull request's changed files, one per line on stdin, ask of CI:
 #   run-tests=false when only docs changed;
-#   toolchain=true when the toolchain pins or the Docker build changed, which
-#   only reproducible-build builds.
+#   toolchain=true when the Docker toolchain or the release build changed,
+#   which only reproducible-build builds. docker/.env carries the icpp-pro pin.
 set -euo pipefail
 
 files=$(cat)
+code=$(grep -vE '^docs/|\.md$' <<<"$files" || true)
 run=true
-if [ -n "$files" ] && ! grep -qvE '^docs/|\.md$' <<<"$files"; then run=false; fi
+if [ -n "$files" ] && [ -z "$code" ]; then run=false; fi
 toolchain=false
-if grep -qE '^(requirements\.txt$|docker/)' <<<"$files"; then toolchain=true; fi
+if grep -qE '^(docker/|scripts/build_(wasm|webmail)_docker\.sh$|scripts/make-release-zip\.sh$)' <<<"$code"; then
+  toolchain=true
+fi
 echo "run-tests=$run"
 echo "toolchain=$toolchain"

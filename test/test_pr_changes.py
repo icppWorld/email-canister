@@ -23,9 +23,11 @@ def decide(*files: str) -> dict[str, str]:
 @pytest.mark.parametrize(
     "files",
     [
-        ["requirements.txt"],
         ["docker/.env"],
         ["docker/Dockerfile.base", "src/main.cpp"],
+        ["scripts/build_wasm_docker.sh"],
+        ["scripts/make-release-zip.sh"],
+        ["docs/design.md", "docker/.env"],
     ],
 )
 def test__a_toolchain_change_gets_the_reproducible_build(files: list[str]) -> None:
@@ -36,9 +38,9 @@ def test__a_toolchain_change_gets_the_reproducible_build(files: list[str]) -> No
     "files",
     [
         ["src/main.cpp"],
-        ["test/requirements.txt"],
+        ["requirements.txt"],
         ["webmail/docker/x.ts"],
-        ["requirements.txt.bak"],
+        ["scripts/build_wasm_docker.sh.bak"],
         [],
     ],
 )
@@ -46,8 +48,8 @@ def test__other_changes_do_not(files: list[str]) -> None:
     assert decide(*files) == {"run-tests": "true", "toolchain": "false"}
 
 
-def test__only_docs_skips_the_tests() -> None:
-    assert decide("docs/design.md", "README.md") == {
-        "run-tests": "false",
-        "toolchain": "false",
-    }
+@pytest.mark.parametrize(
+    "files", [["docs/design.md", "README.md"], ["docker/README.md"]]
+)
+def test__only_docs_skips_the_tests_and_the_build(files: list[str]) -> None:
+    assert decide(*files) == {"run-tests": "false", "toolchain": "false"}

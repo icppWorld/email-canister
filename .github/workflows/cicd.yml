@@ -100,7 +100,8 @@ jobs:
       - name: domain canister tests
         run: make test-domain
 
-  # Whether the build and the tests run, and the tree this run tests. They are
+  # Whether the build and the tests run, the tree this run tests, and whether a
+  # pull request changes the toolchain, for reproducible-build. They are
   # skipped for a pull request that changes only docs, which `static` checks,
   # and for a push to main whose tree the run of the pull request it merges
   # passed. That run tested the merge commit, whose first parent is the base
@@ -138,10 +139,11 @@ jobs:
             echo "Called from icpp-pro's siblings-verify"
           elif [ "$EVENT" = pull_request ]; then
             # A renamed file under both names, so code moved into docs/ counts
-            asks=$(git diff --no-renames --name-only 'HEAD^1' HEAD | scripts/pr-changes.sh)
+            asks=$(git diff -z --no-renames --name-only 'HEAD^1' HEAD | tr '\0' '\n' | scripts/pr-changes.sh)
             echo "$asks"
             grep '^toolchain=' <<<"$asks" >>"$GITHUB_OUTPUT"
             run=$(sed -n 's/^run-tests=//p' <<<"$asks")
+            [ "$run" = false ] || run=true
           elif [ "$EVENT" = push ]; then
             # Skipped only when the pull request this push merges passed it
             run=$(scripts/passed-tree.sh "$tree" | sed -n 's/^run-tests=//p')
@@ -357,7 +359,8 @@ jobs:
     needs: changes
     # A pull request from a fork gets no secrets, so it cannot pack the zip
     # Never when called: the release build uses the pinned icpp-pro
-    if: ${{ !inputs.icpp-pro-ref && (github.event_name == 'push' || inputs.reproducible-build || (github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'release/') || needs.changes.outputs.toolchain == 'true'))) }}
+    # Also when `changes` failed, which only a toolchain pull request needs
+    if: ${{ !cancelled() && !inputs.icpp-pro-ref && (github.event_name == 'push' || inputs.reproducible-build || (github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'release/') || needs.changes.outputs.toolchain == 'true'))) }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
