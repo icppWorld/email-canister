@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# The Python tools in requirements.txt. Called from icpp-pro's siblings-verify,
+# ICPP_PRO_REF and ICPP_CANDID_REF name the icpp-pro and icpp-candid commits to
+# build and test with, in place of the pinned releases.
+set -euo pipefail
+
+pip install -r requirements.txt
+if [ -n "${ICPP_PRO_REF:-}" ]; then
+  pip install "icpp-candid @ git+https://github.com/icppWorld/icpp-candid@${ICPP_CANDID_REF:?}"
+  pip install --no-deps "icpp-pro @ git+https://github.com/icppWorld/icpp-pro@${ICPP_PRO_REF}"
+fi
+icpp --version

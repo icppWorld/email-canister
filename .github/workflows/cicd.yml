@@ -10,12 +10,28 @@ on:
   pull_request:
   push:
     branches: [main]
+  # A leg of icpp-pro's siblings-verify: this repository at email-canister-ref
+  # (main when empty), built and tested with icpp-pro and icpp-candid at those
+  # refs. Its caller grants `contents: read` and `actions: read`
+  workflow_call:
+    inputs:
+      icpp-pro-ref:
+        type: string
+        required: true
+      icpp-candid-ref:
+        type: string
+        required: true
+      email-canister-ref:
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
+# Called, github.workflow and github.ref are the caller's
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ inputs.icpp-pro-ref && format('email-canister-cicd-{0}', inputs.icpp-pro-ref) || format('{0}-{1}', github.workflow, github.ref) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
@@ -27,14 +43,24 @@ env:
     build-library
     build-library-native
     test/relay_stub/build-library
+  # Set only when called from icpp-pro's siblings-verify (workflow_call)
+  ICPP_PRO_REF: ${{ inputs.icpp-pro-ref }}
+  ICPP_CANDID_REF: ${{ inputs.icpp-candid-ref }}
+  # Called, a bare checkout would check out the caller's repository
+  CHECKOUT_REPOSITORY: ${{ inputs.icpp-pro-ref && 'icppWorld/email-canister' || github.repository }}
+  CHECKOUT_REF: ${{ inputs.icpp-pro-ref && (inputs.email-canister-ref || 'main') || '' }}
 
 jobs:
   neutral:
-    # A pull request from a fork gets no secrets, so it cannot run this check
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # A pull request from a fork gets no secrets, so it cannot run this check,
+    # and neither can icpp-pro's siblings-verify, which checks icpp-pro
+    if: ${{ !inputs.icpp-pro-ref && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ env.CHECKOUT_REPOSITORY }}
+          ref: ${{ env.CHECKOUT_REF }}
       - name: names that must stay out of the project
         env:
           NEUTRAL_DENYLIST_TEXT: ${{ secrets.NEUTRAL_DENYLIST_TEXT }}
@@ -45,6 +71,9 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ env.CHECKOUT_REPOSITORY }}
+          ref: ${{ env.CHECKOUT_REF }}
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
@@ -56,7 +85,7 @@ jobs:
           cache-dependency-path: webmail/package-lock.json
       - name: install the tools
         run: |
-          pip install -r requirements.txt
+          scripts/pip-install.sh
           icpp install-wasi-sdk # its clang-format
           (cd webmail && npm ci)
       - name: static checks
@@ -83,6 +112,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          repository: ${{ env.CHECKOUT_REPOSITORY }}
+          ref: ${{ env.CHECKOUT_REF }}
           fetch-depth: 2
       - id: decide
         env:
@@ -92,7 +123,9 @@ jobs:
           tree=$(git rev-parse 'HEAD^{tree}')
           echo "tree=$tree" >>"$GITHUB_OUTPUT"
           run=true
-          if [ "$EVENT" = pull_request ]; then
+          if [ -n "$ICPP_PRO_REF" ]; then
+            echo "Called from icpp-pro's siblings-verify"
+          elif [ "$EVENT" = pull_request ]; then
             # A renamed file under both names, so code moved into docs/ counts
             files=$(git diff --no-renames --name-only 'HEAD^1' HEAD)
             if [ -n "$files" ] && ! grep -qvE '^docs/|\.md$' <<<"$files"; then
@@ -114,12 +147,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ env.CHECKOUT_REPOSITORY }}
+          ref: ${{ env.CHECKOUT_REF }}
       - uses: ./.github/actions/toolchain
       - name: build the test wasms
         run: make build-test-all build-relay-stub
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: test-wasms
+          name: email-canister-test-wasms
           path: |
             build/email-canister-test.wasm
             test/relay_stub/build/relay_stub.wasm
@@ -139,6 +175,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ env.CHECKOUT_REPOSITORY }}
+          ref: ${{ env.CHECKOUT_REF }}
       - id: toolchain
         uses: ./.github/actions/toolchain
       # didc, which the native tests encode and decode Candid with
@@ -175,7 +214,7 @@ jobs:
           for dir in $LIBRARY_DIRS; do test -f "$dir/built" || exit 0; done
           echo "complete=true" >>"$GITHUB_OUTPUT"
       - name: save the built libraries
-        if: ${{ !cancelled() && steps.libraries-built.outputs.complete == 'true' }}
+        if: ${{ !cancelled() && steps.libraries-built.outputs.complete == 'true' && !env.ICPP_PRO_REF }}
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ env.LIBRARY_DIRS }}
@@ -203,13 +242,16 @@ jobs:
     name: replica tests (${{ matrix.part }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ env.CHECKOUT_REPOSITORY }}
+          ref: ${{ env.CHECKOUT_REF }}
       - uses: ./.github/actions/replica
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
           cache: pip
       - name: install the test tools
-        run: pip install -r requirements.txt
+        run: scripts/pip-install.sh
       - name: replica tests
         env:
           GH_TOKEN: ${{ github.token }} # downloads a past release to upgrade from
@@ -229,6 +271,9 @@ jobs:
     name: webmail tests (${{ matrix.shard }} of 3)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ env.CHECKOUT_REPOSITORY }}
+          ref: ${{ env.CHECKOUT_REF }}
       - id: replica
         uses: ./.github/actions/replica
       # The tests use the runner's own Google Chrome (channel "chrome"), so
@@ -259,6 +304,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ env.CHECKOUT_REPOSITORY }}
+          ref: ${{ env.CHECKOUT_REF }}
       - name: relay bridge tests
         run: make test-bridge
 
@@ -266,7 +314,7 @@ jobs:
   # job above passed; a job skipped skips this one too. A fork's pull request
   # skips `neutral`, and the push checks the run's repository as well
   passed:
-    if: github.event_name == 'pull_request'
+    if: ${{ github.event_name == 'pull_request' && !inputs.icpp-pro-ref }}
     needs: [changes, neutral, static, build, native, replica-tests, webmail-tests, bridge]
     runs-on: ubuntu-22.04
     steps:
@@ -290,10 +338,14 @@ jobs:
   # manual run when asked for. A release's notes take their hashes from it.
   reproducible-build:
     # A release pull request from a fork gets no secrets, so it cannot pack the zip
-    if: github.event_name == 'push' || inputs.reproducible-build || (startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository)
+    # Never when called: the release build uses the pinned icpp-pro
+    if: ${{ !inputs.icpp-pro-ref && (github.event_name == 'push' || inputs.reproducible-build || (startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository)) }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ env.CHECKOUT_REPOSITORY }}
+          ref: ${{ env.CHECKOUT_REF }}
       - name: build the toolchain image
         run: make docker-build-base
       - name: build the wasm and the webmail
