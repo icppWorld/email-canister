@@ -56,6 +56,7 @@ import {
   principalOf,
   reader,
   roleColour,
+  rowAction,
   rowBox,
   search,
   selectAll,
@@ -494,8 +495,7 @@ test('a message marked unread while it loads stays unread', async ({
   const loading = await hold(page, 'mail_get')
   await messageRow(page, 'Shared jacana').click()
   await loading.seen
-  await messageRow(page, 'Shared jacana').hover()
-  await page.getByRole('button', { name: 'Mark unread: Shared jacana' }).click()
+  await rowAction(page, 'Shared jacana', 'Mark unread')
   const unread = page.locator('button.message.unread', {
     hasText: 'Shared jacana',
   })
@@ -563,15 +563,13 @@ test('a note that takes the place of a focused one has buttons of its own, none 
   const rows = page.locator('li.message-row')
   await search(page, 'avocet')
   await expect(rows).toHaveCount(1)
-  await messageRow(page, 'Keyed avocet').hover()
-  await page.getByRole('button', { name: 'Delete: Keyed avocet' }).click()
+  await rowAction(page, 'Keyed avocet', 'Delete')
   const note = page.getByTestId('toast')
   await expect(note).toHaveText(/moved to Trash/)
   await search(page, 'stilt')
   await expect(rows).toHaveCount(1)
   const moving = await hold(page, 'mail_move')
-  await messageRow(page, 'Keyed stilt').hover()
-  await page.getByRole('button', { name: 'Delete: Keyed stilt' }).click()
+  await rowAction(page, 'Keyed stilt', 'Delete')
   await moving.seen
   // The first note's Undo holds the focus when the second takes its place
   const first = note.getByRole('button', { name: 'Undo' })
@@ -594,8 +592,7 @@ test("a focused button in a note has a ring in the note's text colour, light and
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
   await search(page, 'dunlin')
-  await messageRow(page, 'Ringed dunlin').hover()
-  await page.getByRole('button', { name: 'Delete: Ringed dunlin' }).click()
+  await rowAction(page, 'Ringed dunlin', 'Delete')
   const note = page.getByTestId('toast')
   await expect(note).toHaveText(/moved to Trash/)
   // By the keyboard, which :focus-visible needs
@@ -1989,8 +1986,7 @@ test("a Sent row's own Delete deletes it, and Select all ticks the rest", async 
   await expect(sent.getByRole('listitem')).toHaveCount(3)
   const dialogs = answer(page, true, true)
   // Shown on hover
-  await messageRow(page, 'Sedge 2').hover()
-  await page.getByRole('button', { name: 'Delete: Sedge 2' }).click()
+  await rowAction(page, 'Sedge 2', 'Delete')
   await expect(page.getByTestId('toast').locator('span')).toHaveText(
     '1 sent message deleted'
   )
@@ -2197,8 +2193,7 @@ test('deleting mail waiting to be sent says it is then not sent', async ({
       .getByRole('button', { name: 'Delete', exact: true })
       .click()
     for (const subject of ['Sumac 1', 'Waiting sumac']) {
-      await messageRow(page, subject).hover()
-      await page.getByRole('button', { name: `Delete: ${subject}` }).click()
+      await rowAction(page, subject, 'Delete')
     }
     await expect(page.getByTestId('toast').locator('span')).toHaveText(
       '1 sent message deleted'
