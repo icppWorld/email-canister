@@ -84,5 +84,7 @@ email-canister grows in small releases, driven by running it for real mailboxes.
 
 Priorities to be set later.
 
+- Spam detection: arriving mail that looks like spam is filed in Spam. *To be designed.* The content-based filtering below is one way.
+- An allowlist of senders per mailbox, for a mailbox that wants mail from only a very small number of senders: mail from anyone else is filed in Spam. *To be designed.*
 - Content-based spam filtering with private AI models. *To be designed.* The model could run at an endpoint the user provides, with or without an API key; in another canister, with llama_cpp_canister; in the browser, with llama_cpp_canister for the browser; or on a local AI runtime.
 - Sending without an off-chain mail service. *To be explored.* Outbound mail leaves through the relay bridge and Caffeine's mail gateway, which uses Amazon SES. The question is whether the C++ backend canister can deliver mail to the recipients' mail servers itself. The exploration starts with what may block it: delivery over SMTP when a canister can make only HTTPS outcalls; finding the mail servers over DNS-over-HTTPS; sending IP addresses the deployment does not control, for reverse DNS, SPF and reputation; DKIM with the Internet Computer's threshold keys, which offer Ed25519 but not RSA; and bounces, which the DFINITY SMTP gateway would have to accept and the canister match to its outbox.
