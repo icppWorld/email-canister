@@ -159,7 +159,10 @@ DAILY = ["RRULE:FREQ=DAILY"]
 
 
 def send(
-    text: str, subject: str = "Invitation", sender: str = "org@sender.example"
+    text: str,
+    subject: str = "Invitation",
+    sender: str = "org@sender.example",
+    domain: str = "sender.example",
 ) -> None:
     """As a calendar service sends it: an alternative to the mail's text, and
     the same again as an attachment"""
@@ -206,6 +209,7 @@ def send(
             body=body.encode(),
             extra_headers=header,
             from_address=sender,
+            sender_domain=domain,
         ),
     )
     wait_until_drained()
@@ -404,20 +408,23 @@ def test__a_member_does_not_change_an_invitation() -> None:
 
 
 @pytest.mark.parametrize(
-    "sender,organizer",
+    "sender,organizer,domain",
     [
-        ("other@elsewhere.example", ORGANIZER),
-        ("org@sender.example", "mailto:other@elsewhere.example"),
+        ("other@elsewhere.example", ORGANIZER, "sender.example"),
+        ("org@sender.example", "mailto:other@elsewhere.example", "sender.example"),
+        # A forged From address, delivered by another domain
+        ("org@sender.example", ORGANIZER, "elsewhere.example"),
+        ("org@sender.example", ORGANIZER, ""),
     ],
 )
-def test__another_sender_or_organizer_changes_nothing(
-    sender: str, organizer: str
+def test__another_sender_organizer_or_domain_changes_nothing(
+    sender: str, organizer: str, domain: str
 ) -> None:
     send(ics("owned@sender.example", "Owned"))
     uid = only_event()
     assert "(true)" in accept(uid)
     text = ics("owned@sender.example", "Forged", sequence=9, organizer=organizer)
-    send(text, sender=sender)
+    send(text, sender=sender, domain=domain)
     output = events()
     # A separate one, not answered
     assert len(uids_in(output)) == 2 and uid in uids_in(output)
@@ -425,6 +432,7 @@ def test__another_sender_or_organizer_changes_nothing(
     send(
         ics("owned@sender.example", method="CANCEL", sequence=10, organizer=organizer),
         sender=sender,
+        domain=domain,
     )
     token = address()
     assert "SUMMARY:Owned" in feed(token)

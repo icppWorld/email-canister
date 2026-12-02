@@ -264,11 +264,13 @@ Claim claim_parse(int64_t max_attempts, int64_t now_ns, int64_t defer_ns,
 
 // The invitation in a message, from an address a reply can go to
 static std::optional<ingest::Invitation>
-invitation_in(const MimeSummary &summary) {
+invitation_in(const MimeSummary &summary, const std::string &envelope_from) {
   if (summary.calendar == nullptr || summary.sender_address == nullptr ||
       !valid_address(summary.sender_address))
     return std::nullopt;
-  return ingest::read_invitation(summary.calendar, summary.sender_address);
+  return ingest::read_invitation(
+      summary.calendar, summary.sender_address,
+      envelope_from.substr(envelope_from.rfind('@') + 1));
 }
 
 // The attempt claimed for message `id`, if it is still the one claimed
@@ -304,9 +306,10 @@ bool process(int64_t mailbox, int64_t id) {
   int64_t folder = Inbox;
   int64_t uid = 0;
   bool put_back = false; // in the Inbox by a member's move
+  std::string envelope_from;
   {
-    db::Stmt state(box.file, "SELECT state, folder, uid, folder_ns "
-                             "FROM messages WHERE id = ?");
+    db::Stmt state(box.file, "SELECT state, folder, uid, folder_ns, "
+                             "envelope_from FROM messages WHERE id = ?");
     if (!state) return false;
     if (!state.integer(1, id).row())
       return !state.failed(); // deleted since it was claimed
@@ -314,6 +317,7 @@ bool process(int64_t mailbox, int64_t id) {
     folder = state.column_integer(1);
     uid = state.column_integer(2);
     put_back = state.column_integer(3) != 0;
+    envelope_from = state.column_text(4);
   }
   int64_t attempts = 1;
   {
@@ -354,7 +358,8 @@ bool process(int64_t mailbox, int64_t id) {
   const std::string preview = make_preview(text.c_str());
   const int64_t sent_at = summary.sent_at_seconds;
   const int64_t attachments = summary.attachments;
-  const std::optional<ingest::Invitation> invitation = invitation_in(summary);
+  const std::optional<ingest::Invitation> invitation =
+      invitation_in(summary, envelope_from);
   mime_summary_free(&summary);
   // Mail from a blocked From address goes to Spam, as the move sends mail
   // from a blocked envelope sender there, unless a member put it in the
@@ -431,7 +436,7 @@ std::optional<bool> add_invitation(const Mailbox &box, int64_t uid,
   MimeSummary summary;
   if (mime_extract(reinterpret_cast<const char *>(raw.data()), raw.size(),
                    &summary) == 0) {
-    invitation = invitation_in(summary);
+    invitation = invitation_in(summary, message.envelope_from);
     mime_summary_free(&summary);
   }
   if (!invitation || invitation->cancel) {
