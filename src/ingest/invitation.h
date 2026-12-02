@@ -21,6 +21,7 @@ struct InvitationZone {
 struct Invitation {
   bool cancel{false};    // METHOD:CANCEL, whose event has no more than its ids
   std::string sender;    // the From address, in lower case
+  std::string domain;    // that delivered it, in lower case, or empty
   std::string uid;       // the sender's own
   std::string organizer; // the address, in lower case, or empty
   int64_t sequence{0};
@@ -31,10 +32,12 @@ struct Invitation {
   std::vector<InvitationZone> zones;
 };
 
-// The one event a REQUEST or a CANCEL from `sender` is about, or nullopt for anything else,
-// and for an event that repeats or is one date of a repeat
+// The one event a REQUEST or a CANCEL from `sender`, delivered by `domain`, is
+// about, or nullopt for anything else, and for an event that repeats or is one
+// date of a repeat
 std::optional<Invitation> read_invitation(const std::string &ics,
-                                          const std::string &sender);
+                                          const std::string &sender,
+                                          const std::string &domain);
 
 // With a to z in upper case
 std::string upper_ascii(std::string s);

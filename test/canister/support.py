@@ -142,6 +142,7 @@ def request(
     date: str = "Mon, 9 Nov 2026 12:00:00 +0100",
     from_address: str = "sender@sender.example",
     from_header: Optional[str] = None,
+    sender_domain: str = "sender.example",
 ) -> str:
     """An SmtpRequest. from_header, when given, is the whole From header's
     value, in place of "Sender <from_address>", as Candid text: its quotes
@@ -158,7 +159,7 @@ def request(
     return (
         '(record { message_id = opt "gateway-1"; gateway_flags = null; '
         "envelope = opt record { "
-        f'from = record {{ user = "{sender}"; domain = "sender.example" }}; '
+        f'from = record {{ user = "{sender}"; domain = "{sender_domain}" }}; '
         f"to = vec {{ {recipients} }} }}; "
         f"message = opt record {{ headers = vec {{ {id_header}"
         f'record {{ name = "From"; value = " {from_value}\\r\\n" }}; '

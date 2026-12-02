@@ -77,9 +77,9 @@ std::optional<bool> accept_invitation(const Mailbox &box,
 
 // Adds, updates or cancels the event of an invitation that came in the
 // message `message_uid`, in the caller's write. An update or a
-// cancellation must come from the same sender and name the same organizer; an
-// older one changes nothing, and so does one for an event a member deleted,
-// unless a member adds it again (`by_member`).
+// cancellation must come from the same sender, delivered by the same domain,
+// and name the same organizer; an older one changes nothing, and so does one
+// for an event a member deleted, unless a member adds it again (`by_member`).
 enum class Applied {
   Failed,    // the database did
   Refused,   // it cannot be stored, as when the calendar is full

@@ -491,7 +491,8 @@ std::string upper_ascii(std::string s) {
 }
 
 std::optional<Invitation> read_invitation(const std::string &ics,
-                                          const std::string &sender) {
+                                          const std::string &sender,
+                                          const std::string &domain) {
   const std::optional<Component> calendar = parse(ics);
   if (!calendar) return std::nullopt;
   const Line *method = calendar->line("METHOD");
@@ -516,6 +517,7 @@ std::optional<Invitation> read_invitation(const std::string &ics,
   Invitation out;
   out.cancel = kind == "CANCEL";
   out.sender = lower_ascii(sender);
+  out.domain = domain;
   out.uid = uid->value;
   out.organizer = address_of(event->line("ORGANIZER"));
   if (const Line *sequence = event->line("SEQUENCE")) {

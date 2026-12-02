@@ -217,12 +217,13 @@ std::string digest(const std::string &text) {
                     text.size());
 }
 
-// The uid of an invitation's event: only the same sender, naming the same
-// organizer and event, gets to it
+// The uid of an invitation's event: only the same sender, delivered by the same
+// domain and naming the same organizer and event, gets to it. Nothing verifies
+// the sender, but the gateway checks that domain's SPF.
 std::string invitation_uid(const ingest::Invitation &invitation) {
   return std::string(k_invitation_prefix) +
-         digest(invitation.sender + "\n" + invitation.organizer + "\n" +
-                invitation.uid);
+         digest(invitation.sender + "\n" + invitation.domain + "\n" +
+                invitation.organizer + "\n" + invitation.uid);
 }
 
 const char *const k_select_invitation_zones =
