@@ -346,12 +346,16 @@ test('the selected folder is bold, with a bar in the action-text colour, and a h
   expect(selected.shadow).toContain('inset')
   // A bar at the side
   expect(selected.shadow).not.toContain('-3px')
-  // Only the folder: the mailbox open above it keeps just the tint
-  const mailbox = nav(page).getByRole('button', { name: /^alice/ })
+  // Only the folder: the open mailbox, in the dropdown, keeps just the tint
+  // behind its name
+  await openMailboxMenu(nav(page))
+  const mailbox = mailboxButton(page, 'alice', nav(page))
   await expect(mailbox).toHaveAttribute('aria-current', 'true')
   const open = await style(mailbox)
   expect(open.shadow).toBe('none')
   expect(open.weight).not.toBe('700')
+  await page.keyboard.press('Escape')
+  await expect(mailbox).toBeHidden()
 
   // The hover's tint is the selected one's, and that is all it has
   await trash.hover()

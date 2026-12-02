@@ -38,7 +38,10 @@ export function Menu({
       if (isOpen() && !ref.current?.contains(e.target as Node)) close()
     }
     const escape = (e: KeyboardEvent) => {
-      if (isOpen() && e.key === 'Escape') close(true)
+      if (!isOpen() || e.key !== 'Escape') return
+      // It closes the list alone, not the dialog around it, as the ☰ drawer
+      e.preventDefault()
+      close(true)
     }
     // A click in the message's frame reaches the page only as a blur
     const away = () => {
