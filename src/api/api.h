@@ -62,6 +62,9 @@ void mail_outbox_list() WASM_SYMBOL_EXPORTED("canister_query mail_outbox_list");
 void mail_outbox_get() WASM_SYMBOL_EXPORTED("canister_query mail_outbox_get");
 void mail_outbox_resend()
     WASM_SYMBOL_EXPORTED("canister_update mail_outbox_resend");
+void mail_keep() WASM_SYMBOL_EXPORTED("canister_update mail_keep");
+void mail_outbox_keep()
+    WASM_SYMBOL_EXPORTED("canister_update mail_outbox_keep");
 void mail_outbox_delete()
     WASM_SYMBOL_EXPORTED("canister_update mail_outbox_delete");
 void mail_outbox_delete_many()

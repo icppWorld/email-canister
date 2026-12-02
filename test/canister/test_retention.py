@@ -114,6 +114,42 @@ def test__an_upgrade_sweeps_at_once(identity: str) -> None:
     wait_until(lambda: auk in uids(page(USER_A, local="alice", folder=1)), "the move")
 
 
+def test__kept_inbox_mail_stays_past_its_window() -> None:
+    assert re.search(OK, deliver("Kept puffin", "<puffin@sender.example>", to="alice"))
+    wait_until_drained()
+    puffin = uids(page(USER_A, local="alice"))[0]
+    mail("mail_retention_set", "alice", windows(7, 30, 30, 30), USER_A)
+    wait_until(lambda: not clean_due("alice"), "the cleanup the setting asked for")
+    mail(
+        "mail_keep",
+        "alice",
+        f"(vec {{ {puffin} : nat64 }}, true)",
+        USER_A,
+    )
+    call(
+        "dev_file_exec",
+        f'("alice", "UPDATE messages SET received_ns = received_ns - {8 * DAY_NS} '
+        f'WHERE uid = {puffin}")',
+    )
+    call("dev_retention_sweep")
+    wait_until(lambda: not clean_due("alice"), "the sweep's cleanup")
+    assert puffin in uids(page(USER_A, local="alice"))
+    assert "expires_ns = null" in mail(
+        "mail_get", "alice", f"({puffin} : nat64)", USER_A
+    )
+
+    # No longer kept, it goes at the next turn
+    mail(
+        "mail_keep",
+        "alice",
+        f"(vec {{ {puffin} : nat64 }}, false)",
+        USER_A,
+    )
+    wait_until(
+        lambda: puffin in uids(page(USER_A, local="alice", folder=1)), "the move"
+    )
+
+
 def test__a_box_kept_for_ever_says_so_in_the_list() -> None:
     mail("mail_retention_set", "alice", windows(0, 0, 30, 30), USER_A)
     listed = page(USER_A, local="alice")

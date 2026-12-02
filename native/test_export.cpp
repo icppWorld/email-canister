@@ -78,6 +78,10 @@ void test_export(MockIC &) {
         "(\"bob\", vec { " + message + " })", USER_B, "downloading:");
   TRAPS("a download holds off a send", mail_send,
         in("bob", Send{.client_id = "held"}.args()), USER_B, "downloading:");
+  TRAPS("a download holds off keeping mail", mail_keep,
+        "(\"bob\", vec { 1 }, true)", USER_B, "downloading:");
+  TRAPS("a download holds off keeping sent mail", mail_outbox_keep,
+        "(\"bob\", " + message + ", true)", USER_B, "downloading:");
   TRAPS("a download holds off a change of the windows", mail_retention_set,
         "(\"bob\", record { inbox_days = 1; sent_days = 1; spam_days = 1; "
         "trash_days = 1 })",

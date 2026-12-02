@@ -10,6 +10,7 @@
 #include "api.h"
 #include "dev_hooks.h"
 #include "ic_api.h"
+#include "ingest.h"
 #include "ingest_limits.h"
 #include "mail_store.h"
 #include "outbox.h"
@@ -81,9 +82,9 @@ CandidType summary_value(const store::OutboxSummary &s,
   r.append("sent_by", CandidTypePrincipal{s.sent_by});
   r.append("sent_by_name", CandidTypeOptText{store::name_of(s.sent_by)});
   r.append("expires_ns",
-           opt_time(retention ? store::sent_expires_ns(*retention, s.state,
-                                                       s.created_ns, s.done_ns)
+           opt_time(retention ? store::sent_expires_ns(*retention, s)
                               : std::nullopt));
+  r.append("kept", CandidTypeBool{s.kept});
   return r;
 }
 
@@ -230,6 +231,20 @@ void mail_outbox_resend() {
       box, static_cast<int64_t>(id), static_cast<int64_t>(IC_API::time()));
   if (!refused.empty()) IC_API::trap(refused);
   outbox::arm();
+  ic_api.to_wire();
+}
+
+// Keeps sent mail for ever, or no longer
+void mail_outbox_keep() {
+  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
+  uint64_t id = 0;
+  bool kept = false;
+  const store::Mailbox box = require_writable_file(
+      read_mailbox(ic_api, {CandidTypeNat64{&id}, CandidTypeBool{&kept}}));
+  const std::string refused =
+      store::outbox_keep(box, static_cast<int64_t>(id), kept);
+  if (!refused.empty()) IC_API::trap(refused);
+  if (!kept) ingest::arm(); // to clean out expired mail
   ic_api.to_wire();
 }
 

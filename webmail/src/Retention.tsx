@@ -75,10 +75,29 @@ function remaining(ms: number): string {
     : messages(Math.ceil(ms / DAY_MS), '1 day', 'days')
 }
 
+// In a list row: kept for ever, else the clock of a message about to go
+export function ExpiryMark({
+  kept,
+  expires,
+  box,
+}: {
+  kept: boolean
+  expires: [] | [bigint] | undefined
+  box: Box
+}) {
+  return kept ? (
+    <span className="expiry" title="Kept for ever">
+      <Icon name="keep" label="Kept for ever" />
+    </span>
+  ) : (
+    <ExpiryBadge expires={expires} box={box} />
+  )
+}
+
 // On a message whose window ends within 3 days: when it moves to Trash or is
 // deleted. Under a day it shows as a warning. The cleanup runs daily, so
 // mail past its time may still be listed for a while.
-export function ExpiryBadge({
+function ExpiryBadge({
   expires,
   box,
 }: {
@@ -97,6 +116,10 @@ export function ExpiryBadge({
   )
 }
 
+// Where members can keep a message for ever: the Inbox and Sent
+const keeps = (box: Box) =>
+  box === 'inbox' || box === 'sent' ? ', unless kept' : ''
+
 // Above a folder's list: how long it keeps mail, with a way to change that
 export function RetentionLine({
   retention,
@@ -114,7 +137,7 @@ export function RetentionLine({
     <p className="hint retention-line">
       {days === 0n
         ? 'Mail here is kept for ever.'
-        : `Mail here ${then} after ${daysText(days)}.`}{' '}
+        : `Mail here ${then} after ${daysText(days)}${keeps(box)}.`}{' '}
       <IconButton
         variant="bare"
         label="Change how long this box keeps mail"
@@ -179,7 +202,8 @@ export function RetentionSettings({
       <p className="hint">
         How long each box keeps mail, for everyone in this mailbox. Inbox mail
         then moves to Trash; mail in Sent, Spam and Trash is deleted for good.
-        Mail about to go shows a clock.
+        Mail about to go shows a clock. Keep for ever exempts a message in the
+        Inbox or Sent; moving it to Trash or Spam ends that.
       </p>
       {error && (
         <p className="error" role="alert">

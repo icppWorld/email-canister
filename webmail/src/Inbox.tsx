@@ -36,7 +36,7 @@ import {
 } from './format'
 import { Icon, type IconName } from './Icon'
 import { MessageBody } from './MessageBody'
-import { ExpiryBadge, RetentionLine } from './Retention'
+import { ExpiryMark, RetentionLine } from './Retention'
 import {
   deliveredVia,
   frameBody,
@@ -45,7 +45,14 @@ import {
   type ParsedMail,
 } from './mime'
 import { usePhone } from './AppBar'
-import { BackButton, IconButton, StarButton, starLabel } from './Buttons'
+import {
+  BackButton,
+  IconButton,
+  KeepButton,
+  keepLabel,
+  StarButton,
+  starLabel,
+} from './Buttons'
 import {
   ListBar,
   MenuAction,
@@ -97,7 +104,13 @@ type MoreAction = {
 // deleted for good instead (mail moved into Spam that arrived longer ago than
 // Spam keeps mail), and how many it did neither to, being no longer in the
 // folder, as when another member moved them
-type Moved = { moved: bigint[]; deleted: number; gone: number }
+// `unkept`: of `moved`, the mail the move kept for ever no longer
+type Moved = {
+  moved: bigint[]
+  deleted: number
+  gone: number
+  unkept: bigint[]
+}
 
 // A move of many messages, in parts the canister takes. Returns the uids it
 // got through, what it did to them, and the refusal that stopped it.
@@ -107,14 +120,19 @@ async function moveAll(
   to: Folder
 ): Promise<{ done: bigint[]; result: Moved; error?: unknown }> {
   const moved: bigint[] = []
+  const unkept: bigint[] = []
   let deleted = 0
   const { done, error } = await inBatches(uids, async (part) => {
-    const [, these, gone] = await backend.mail_move(part, FOLDERS[to].number)
+    const [, these, gone, ended] = await backend.mail_move(
+      part,
+      FOLDERS[to].number
+    )
     moved.push(...these)
+    unkept.push(...ended)
     deleted += gone.length
   })
   const gone = done.length - moved.length - deleted
-  return { done, result: { moved, deleted, gone }, error }
+  return { done, result: { moved, deleted, gone, unkept }, error }
 }
 
 // The flags that star a message, or take its star off
@@ -150,13 +168,18 @@ function movedText(
 // that, the note says what was done and what was not. Mail moved back into
 // Spam that arrived longer ago than Spam keeps mail is deleted instead, which
 // the note says. Without messages it changes only the blocks, and the caller gives it
-// a label that promises no mail. Made here, so the toast holds only what it
-// needs.
+// a label that promises no mail. `keep`, the mail whose keeping for ever the
+// move ended, as the canister replied, is kept again. Made here, so the toast holds
+// only what it needs.
 function undo(
   backend: Mailbox,
   uids: bigint[],
   from: Folder,
-  { block = [], unblock = [] }: { block?: string[]; unblock?: string[] } = {}
+  {
+    block = [],
+    unblock = [],
+    keep = [],
+  }: { block?: string[]; unblock?: string[]; keep?: bigint[] } = {}
 ): ToastAction {
   return {
     label: 'Undo',
@@ -165,6 +188,15 @@ function undo(
     run: async () => {
       const { done, result, error } = await moveAll(backend, uids, from)
       if (error && done.length === 0) throw error
+      // Kept again, what came back of it, also when the rest was refused
+      const rekeep = keep.filter((uid) => result.moved.includes(uid))
+      let rekept = 0
+      await inBatches(rekeep, async (part) => {
+        rekept += (await backend.mail_keep(part, true)).length
+      })
+      const unkept = rekeep.length - rekept
+      const unkeptText =
+        unkept > 0 ? `Couldn't keep ${unkept} for ever again` : ''
       if (error) {
         const blocks = block.length + unblock.length > 0
         return {
@@ -172,6 +204,7 @@ function undo(
             movedText(result, FOLDERS[from].name, ''),
             `Couldn't move ${uids.length - done.length} back: ${errorText(error)}`,
             ...(blocks ? ["Senders' blocks unchanged"] : []),
+            ...(unkeptText ? [unkeptText] : []),
           ].join('. '),
         }
       }
@@ -189,7 +222,8 @@ function undo(
       const back = uids.length > 0 && result.moved.length === uids.length
       const parts = [
         result.deleted + result.gone > 0 ||
-        unblocked.length + blocked.length > 0
+        unblocked.length + blocked.length > 0 ||
+        unkept > 0
           ? movedText(result, FOLDERS[from].name, '')
           : '',
         unblocked.length > 0
@@ -199,6 +233,7 @@ function undo(
           ? `Couldn't block ${blocked.join(', ')} again` +
             (back ? `: block ${them(blocked)} from the message` : '')
           : '',
+        unkeptText,
       ].filter((part) => part !== '')
       if (parts.length > 0) return { text: parts.join('. ') }
     },
@@ -246,6 +281,7 @@ function Reader({
   actions,
   onSpam,
   onStar,
+  onKeep,
   more,
   onReply,
   onFlags,
@@ -264,6 +300,8 @@ function Reader({
   // In the Inbox: to Spam, blocking the sender the message as read names
   onSpam?: (read: Summary | null) => Promise<unknown>
   onStar: () => Promise<unknown> // stars the message, or takes its star off
+  // In the Inbox: keeps the message for ever, or no longer
+  onKeep?: () => Promise<unknown>
   more: MoreAction[] // the folder's, in the ⋮ menu
   onReply: (draft: Omit<Draft, 'from'>) => void // from the mailbox shown
   // The flags set and cleared, applied to the latest state: another change
@@ -414,6 +452,12 @@ function Reader({
     icon: 'star',
     run: () => act(onStar),
   }
+  const kept = summary.kept
+  const keep: BulkAction | undefined = onKeep && {
+    label: keepLabel(kept),
+    icon: 'keep',
+    run: () => act(onKeep),
+  }
   const spam: BulkAction | undefined = onSpam && {
     label: 'Spam',
     icon: 'spam',
@@ -422,7 +466,7 @@ function Reader({
   // The ⋮'s items: the folder's own, after the star and Spam at phone width,
   // where the toolbar has no room for them
   const menuItems = [
-    ...(phone ? [star, spam] : [])
+    ...(phone ? [star, keep, spam] : [])
       .filter((action) => action !== undefined)
       .map((action) => ({ action, disabled: false })),
     ...more.map((action) => ({
@@ -455,6 +499,7 @@ function Reader({
           />
         ))}
         {!phone && <StarButton flagged={flagged} onClick={star.run} />}
+        {!phone && keep && <KeepButton kept={kept} onClick={keep.run} />}
         {!phone && spam && (
           <IconButton label={spam.label} icon={spam.icon} onClick={spam.run} />
         )}
@@ -711,6 +756,26 @@ export function Inbox({
     setSelected((previous) => previous && apply(previous))
   }
 
+  // Kept for ever, or no longer: the list and the reader show it at once
+  const keep = async (uids: bigint[], kept: boolean) => {
+    // Only what the canister changed: it skips mail not parsed yet, and mail
+    // no longer in the Inbox
+    const changed = new Set<bigint>()
+    const { error } = await inBatches(uids, async (part) => {
+      for (const uid of await backend.mail_keep(part, kept)) changed.add(uid)
+    })
+    if (changed.size > 0) {
+      changes.current++
+      const apply = (m: Summary): Summary =>
+        changed.has(m.uid)
+          ? { ...m, kept, expires_ns: kept ? [] : m.expires_ns }
+          : m
+      setItems((previous) => previous.map(apply))
+      setSelected((previous) => previous && apply(previous))
+    }
+    if (error) throw error
+  }
+
   // Takes messages that moved or were deleted off the list and the reader
   const drop = (uids: bigint[]) => {
     if (uids.length === 0) return
@@ -754,7 +819,11 @@ export function Inbox({
         // pulled back
         actions:
           result.moved.length > 0
-            ? [undo(backend, result.moved, folder)]
+            ? [
+                undo(backend, result.moved, folder, {
+                  keep: result.unkept,
+                }),
+              ]
             : undefined,
       })
     }
@@ -814,7 +883,12 @@ export function Inbox({
       const changes = spam ? { unblock: changed } : { block: changed }
       let actions: ToastAction[] | undefined
       if (result.moved.length > 0) {
-        actions = [undo(backend, result.moved, folder, changes)]
+        actions = [
+          undo(backend, result.moved, folder, {
+            ...changes,
+            keep: result.unkept,
+          }),
+        ]
       } else if (changed.length > 0) {
         const named: Pick<ToastAction, 'label' | 'icon'> = spam
           ? { label: 'Unblock', icon: 'unblock' }
@@ -982,10 +1056,17 @@ export function Inbox({
     icon: 'star',
     run: (uids) => flag(uids, FLAG_FLAGGED, 0n),
   }
+  const keepAll: Action = {
+    label: 'Keep for ever',
+    icon: 'keep',
+    run: (uids) => keep(uids, true),
+  }
   // A message's own; the reader has Spam and Mark unread apart
   const actions = folder === 'inbox' ? [toTrash] : [restore, forever]
   const bulkActions =
-    folder === 'inbox' ? [toTrash, toSpam, markRead, markUnread] : actions
+    folder === 'inbox'
+      ? [toTrash, toSpam, markRead, markUnread, keepAll]
+      : actions
   // Each for the messages ticked
   const bulk = (list: Action[]): BulkAction[] =>
     list.map((action) => ({
@@ -1123,7 +1204,11 @@ export function Inbox({
                 >
                   <span className="who">{senderOf(m)}</span>
                   <span className="date">
-                    <ExpiryBadge expires={m.expires_ns} box={folder} />
+                    <ExpiryMark
+                      kept={m.kept}
+                      expires={m.expires_ns}
+                      box={folder}
+                    />
                     {when(m)}
                   </span>
                   <span className="subject">
@@ -1179,6 +1264,12 @@ export function Inbox({
               : undefined
           }
           onStar={() => flag([selected.uid], ...starring(selected.flags))}
+          onKeep={
+            // Mail still arriving is kept once it is parsed, not before
+            folder === 'inbox' && selected.state !== MESSAGE_QUEUED
+              ? () => keep([selected.uid], !selected.kept)
+              : undefined
+          }
           more={readerMore(selected.uid)}
           onReply={onReply}
           onFlags={(set, clear) => updateFlags([selected.uid], set, clear)}

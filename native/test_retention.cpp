@@ -35,6 +35,16 @@ int64_t owl_integer(const std::string &sql) {
   return select && select.row() ? select.column_integer(0) : -1;
 }
 
+int last_uid() {
+  return static_cast<int>(owl_integer("SELECT max(uid) FROM messages"));
+}
+
+// 1 when a member keeps it, else 0
+int64_t kept(int uid) {
+  return owl_integer("SELECT kept FROM messages WHERE uid = " +
+                     std::to_string(uid));
+}
+
 int64_t folder_of(int uid) {
   return owl_integer("SELECT folder FROM messages WHERE uid = " +
                      std::to_string(uid));
@@ -81,6 +91,13 @@ std::string move(const std::string &test, int uid, int to) {
               "(\"owl\", vec { " + std::to_string(uid) + " }, " +
                   std::to_string(to) + ")",
               USER_A);
+}
+
+void keep(const std::string &test, int uid, bool on) {
+  CALL(test, mail_keep,
+       "(\"owl\", vec { " + std::to_string(uid) + " }, " +
+           (on ? "true" : "false") + ")",
+       USER_A);
 }
 
 // Sends a message from owl, which stays queued natively, and returns its id
@@ -214,7 +231,8 @@ void test_retention(MockIC &) {
     const std::string test = "mail marked as Spam past Spam's window is "
                              "deleted at once";
     arrived(test, 5, 8);
-    expect(test, move(test, 5, 2), "(0 : nat64, vec {}, vec { 5 : nat64 })");
+    expect(test, move(test, 5, 2),
+           "(0 : nat64, vec {}, vec { 5 : nat64 }, vec {})");
   }
   {
     const std::string test = "sent mail past its window is deleted, and gives "
@@ -291,6 +309,114 @@ void test_retention(MockIC &) {
     clean(test);
     check(test, !clean_due(), "the last cleanup kept the mark");
   }
+  {
+    const std::string test = "kept Inbox mail stays past its window, and "
+                             "says it goes no more";
+    set_windows(test, 7, 1, 30, 30);
+    for (int turn = 0; turn < 20 && clean_due(); ++turn)
+      clean(test);
+    const int uid = last_uid();
+    exec(test, "UPDATE messages SET folder = 0, folder_ns = 0, kept = 0 "
+               "WHERE uid = " +
+                   std::to_string(uid));
+    arrived(test, uid, 8);
+    keep(test, uid, true);
+    clean(test);
+    check(test, folder_of(uid) == 0, "kept mail moved to Trash");
+    const std::string got =
+        CALL(test, mail_get, "(\"owl\", " + std::to_string(uid) + ")", USER_A);
+    expect(test, got, "kept = true");
+    expect(test, got, "expires_ns = null");
+  }
+  {
+    const std::string test = "once no longer kept, mail past its window goes "
+                             "at the next turn";
+    const int uid = last_uid();
+    keep(test, uid, false);
+    check(test, clean_due(), "unkeeping did not mark the expired mail");
+    clean(test);
+    check(test, folder_of(uid) == 1, "the mail stayed in the Inbox");
+  }
+  {
+    const std::string test = "mail in Trash is not kept, and a keep that "
+                             "changes nothing is no change";
+    const int uid = last_uid();
+    const std::string modseq =
+        "SELECT modseq FROM mailboxes WHERE local = 'owl'";
+    const int64_t before = control_integer(modseq);
+    expect_equal(test,
+                 CALL(test, mail_keep,
+                      "(\"owl\", vec { " + std::to_string(uid) + " }, true)",
+                      USER_A),
+                 "(vec {})");
+    check(test, kept(uid) == 0, "mail in Trash was kept");
+    check(test, control_integer(modseq) == before,
+          "no change raised the change counter");
+  }
+  {
+    const std::string test = "mail not parsed yet is not kept: its parse may "
+                             "still file it in Spam";
+    const int uid = last_uid();
+    expect(test, move(test, uid, 0), "(1 : nat64");
+    exec(test,
+         "UPDATE messages SET state = 0 WHERE uid = " + std::to_string(uid));
+    keep(test, uid, true);
+    check(test, kept(uid) == 0, "mail not parsed yet was kept");
+    exec(test,
+         "UPDATE messages SET state = 1 WHERE uid = " + std::to_string(uid));
+    expect(test, move(test, uid, 1), "(1 : nat64");
+  }
+  {
+    const std::string test = "a move to Trash ends the keeping";
+    const int uid = last_uid();
+    expect(test, move(test, uid, 0), "(1 : nat64");
+    keep(test, uid, true);
+    check(test, kept(uid) == 1, "Inbox mail was not kept");
+    // The reply names it, for an Undo to keep it again
+    const std::string one = "vec { " + std::to_string(uid) + " : nat64 }";
+    expect_equal(test, move(test, uid, 1),
+                 "(1 : nat64, " + one + ", vec {}, " + one + ")");
+    check(test, kept(uid) == 0, "mail in Trash is still kept");
+  }
+  {
+    const std::string test = "kept mail moved into Spam long after it arrived "
+                             "is not deleted at once, and Spam's window starts";
+    const int uid = last_uid();
+    expect(test, move(test, uid, 0), "(1 : nat64");
+    arrived(test, uid, 40);
+    keep(test, uid, true);
+    const std::string one = "vec { " + std::to_string(uid) + " : nat64 }";
+    expect_equal(test, move(test, uid, 2),
+                 "(1 : nat64, " + one + ", vec {}, " + one + ")");
+    check(test, folder_of(uid) == 2, "the move deleted kept mail");
+    check(test, kept(uid) == 0, "mail in Spam is still kept");
+    clean(test);
+    check(test, folder_of(uid) == 2, "the cleanup deleted it at once");
+  }
+  {
+    const std::string test = "kept sent mail stays past the Sent window, and "
+                             "goes once no longer kept";
+    const std::string id = send(test, "k1");
+    const int64_t old = static_cast<int64_t>(IC_API::time()) - 3 * k_day;
+    exec(test, "UPDATE outbox SET state = 2, created_ns = " +
+                   std::to_string(old) + " WHERE id = " + id);
+    CALL(test, mail_outbox_keep, "(\"owl\", " + id + ", true)", USER_A);
+    clean(test);
+    const std::string count = "SELECT count(*) FROM outbox WHERE id = " + id;
+    check(test, owl_integer(count) == 1, "kept sent mail was deleted");
+    const std::string got =
+        CALL(test, mail_outbox_get, "(\"owl\", " + id + ")", USER_A);
+    expect(test, got, "kept = true");
+    expect(test, got, "expires_ns = null");
+    CALL(test, mail_outbox_keep, "(\"owl\", " + id + ", false)", USER_A);
+    check(test, clean_due(), "unkeeping did not mark the expired mail");
+    clean(test);
+    check(test, owl_integer(count) == 0, "the expired sent mail stayed");
+  }
+  TRAPS("a stranger cannot keep sent mail", mail_outbox_keep,
+        "(\"owl\", 1, true)", USER_B, "no such mailbox for this principal");
+  TRAPS("only sent mail that is there is kept", mail_outbox_keep,
+        "(\"owl\", 999999, true)", USER_A, "no such message");
   {
     const std::string test = "a disabled mailbox keeps its mail as it was, "
                              "and is cleaned once enabled again";

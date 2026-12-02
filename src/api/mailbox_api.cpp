@@ -36,6 +36,7 @@ CandidType summary_value(const store::Summary &s,
   r.append("raw_bytes", nat64(s.raw_bytes));
   r.append("folder", nat64(s.folder));
   r.append("sender_address", CandidTypeText{s.sender_address});
+  r.append("kept", CandidTypeBool{s.kept});
   r.append("expires_ns", opt_time(retention ? store::expires_ns(*retention, s)
                                             : std::nullopt));
   return r;
@@ -261,7 +262,24 @@ void mail_move() {
   results.append(nat64(static_cast<int64_t>(done.moved.size())));
   results.append(CandidTypeVecNat64{done.moved});
   results.append(CandidTypeVecNat64{done.deleted});
+  results.append(CandidTypeVecNat64{done.unkept});
   ic_api.to_wire(results);
+}
+
+// Keeps Inbox messages for ever, past the Inbox's window, or no longer, and
+// replies the uids it changed
+void mail_keep() {
+  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
+  std::vector<uint64_t> uids;
+  bool kept = false;
+  const store::Mailbox box = require_writable_file(
+      read_mailbox(ic_api, {CandidTypeVecNat64{&uids}, CandidTypeBool{&kept}}));
+  require_batch(uids);
+  std::vector<uint64_t> changed;
+  if (!store::keep_messages(box, uids, kept, changed))
+    IC_API::trap("the change failed");
+  if (!kept) ingest::arm(); // to clean out expired mail
+  ic_api.to_wire(CandidTypeVecNat64{changed});
 }
 
 // New mail from the address, as envelope sender or From, goes to Spam, for

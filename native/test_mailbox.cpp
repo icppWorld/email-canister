@@ -32,6 +32,8 @@ const OwnerCall k_owner_calls[] = {
      "(record { cursor = null; limit = 10 })"},
     {mail_outbox_get, "mail_outbox_get", "(1)"},
     {mail_outbox_resend, "mail_outbox_resend", "(1)"},
+    {mail_outbox_keep, "mail_outbox_keep", "(1, true)"},
+    {mail_keep, "mail_keep", "(vec { 1 }, true)"},
     {mail_outbox_delete, "mail_outbox_delete", "(1)"},
     {mail_outbox_delete_many, "mail_outbox_delete_many", "(vec { 1 })"},
     {mail_export_freeze, "mail_export_freeze", "(null)"},

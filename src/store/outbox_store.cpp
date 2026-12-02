@@ -3,6 +3,7 @@
 #include <limits>
 
 #include "db.h"
+#include "mail_store.h"
 
 namespace {
 
@@ -11,7 +12,7 @@ const int64_t k_prune_sends = 2;
 
 #define OUTBOX_COLUMNS                                                         \
   "id, state, attempts, created_ns, recipients_to, recipients_cc, "            \
-  "recipients_bcc, subject, attachments, bytes, last_error, sent_by, done_ns"
+  "recipients_bcc, subject, attachments, bytes, last_error, sent_by, done_ns, kept"
 
 std::string join_lines(const std::vector<std::string> &items) {
   std::string out;
@@ -49,6 +50,7 @@ store::OutboxSummary read_summary(db::Stmt &row) {
   s.last_error = row.column_text(10);
   s.sent_by = row.column_text(11);
   s.done_ns = row.column_integer(12);
+  s.kept = row.column_integer(13) != 0;
   return s;
 }
 
@@ -521,6 +523,23 @@ std::string outbox_resend(const Mailbox &box, int64_t id, int64_t now_ns) {
                                                          : "the resend failed";
 }
 
+std::string outbox_keep(const Mailbox &box, int64_t id, bool kept) {
+  MailboxWrite write(box);
+  if (!write) return "the change failed";
+  db::Stmt find(box.file, "SELECT kept FROM outbox WHERE id = ?");
+  if (!find || !find.integer(1, id).row())
+    return find && !find.failed() ? "no such message" : "the change failed";
+  const bool was = find.column_integer(0) != 0;
+  find.reset();
+  if (was == kept) return "";
+  db::Stmt update(box.file, "UPDATE outbox SET kept = ? WHERE id = ?");
+  // Mail no longer kept may be past its window
+  return update && update.integer(1, kept ? 1 : 0).integer(2, id).done() &&
+                 (kept || clean_soon(box.id)) && write.commit()
+             ? ""
+             : "the change failed";
+}
+
 std::string outbox_delete(const Mailbox &box, int64_t id) {
   MailboxWrite write(box);
   if (!write) return "the delete failed";
@@ -546,10 +565,10 @@ int64_t outbox_expire(const Mailbox &box, int64_t before_ns, int64_t limit,
   std::vector<int64_t> ids;
   int64_t bytes = 0;
   {
-    // On outbox_age, which leaves out OutQueued and OutSending
+    // On outbox_age, which leaves out OutQueued, OutSending and kept mail
     db::Stmt select(box.file, "SELECT id, bytes FROM outbox WHERE state NOT "
-                              "IN (0, 1) AND max(created_ns, done_ns) < ? "
-                              "LIMIT ?");
+                              "IN (0, 1) AND kept = 0 AND "
+                              "max(created_ns, done_ns) < ? LIMIT ?");
     if (!select) return -1;
     select.integer(1, before_ns).integer(2, limit);
     while (select.row()) {
