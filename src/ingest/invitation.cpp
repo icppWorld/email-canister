@@ -276,11 +276,13 @@ std::string zone_name(const std::string &tzid) {
 
 // +0100 or -043000, no more than k_margin
 bool is_offset(const std::string &value) {
-  return (value.size() == 5 || value.size() == 7) &&
-         (value[0] == '+' || value[0] == '-') &&
-         digits(std::string_view(value).substr(1)) &&
-         number(std::string_view(value).substr(1, 4)) <= 1400 &&
-         number(std::string_view(value).substr(3, 2)) < 60;
+  if ((value.size() != 5 && value.size() != 7) ||
+      (value[0] != '+' && value[0] != '-'))
+    return false;
+  const std::string time = value.substr(1) + (value.size() == 5 ? "00" : "");
+  const std::string_view t(time);
+  return digits(t) && number(t) <= 140000 && number(t.substr(2, 2)) < 60 &&
+         number(t.substr(4, 2)) < 60;
 }
 
 // A change of the clocks once a year, on the nth of a weekday in a month
