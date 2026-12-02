@@ -13,6 +13,7 @@
 #include "mmapstring.h"
 
 #define MAX_TEXT (256 * 1024)
+#define MAX_CALENDAR (64 * 1024)
 #define MAX_DEPTH 32
 
 typedef struct Text {
@@ -123,7 +124,7 @@ static char *copy_text(const char *text) {
   return out;
 }
 
-static int64_t days_from_civil(int64_t y, int m, int d) {
+int64_t days_from_civil(int64_t y, int m, int d) {
   y -= m <= 2;
   int64_t era = (y >= 0 ? y : y - 399) / 400;
   int64_t yoe = y - era * 400;
@@ -196,7 +197,9 @@ static int is_attachment(const struct mailmime *mime) {
   return 0;
 }
 
-static const char *charset_of(const struct mailmime_content *content) {
+// The part's charset, or `absent` when it names none
+static const char *charset_of(const struct mailmime_content *content,
+                              const char *absent) {
   if (content != NULL && content->ct_parameters != NULL) {
     for (clistiter *it = clist_begin(content->ct_parameters); it != NULL;
          it = clist_next(it)) {
@@ -206,10 +209,10 @@ static const char *charset_of(const struct mailmime_content *content) {
       }
     }
   }
-  return "us-ascii";
+  return absent;
 }
 
-// 0: not text. 1: text/plain. 2: text/html.
+// 0: neither. 1: text/plain. 2: text/html. 3: text/calendar.
 static int text_kind(const struct mailmime_content *content) {
   if (content == NULL) return 1; // RFC 2045 default
   if (content->ct_type->tp_type != MAILMIME_TYPE_DISCRETE_TYPE ||
@@ -219,16 +222,18 @@ static int text_kind(const struct mailmime_content *content) {
   }
   if (strcasecmp(content->ct_subtype, "plain") == 0) return 1;
   if (strcasecmp(content->ct_subtype, "html") == 0) return 2;
+  if (strcasecmp(content->ct_subtype, "calendar") == 0) return 3;
   return 0;
 }
 
 static void read_single(const struct mailmime *mime, Text *plain, Text *html,
                         MimeSummary *out) {
+  int kind = text_kind(mime->mm_content_type);
   if (is_attachment(mime)) {
     out->attachments++;
-    return;
+    if (kind != 3) return; // an invitation is one also as an attachment
   }
-  int kind = text_kind(mime->mm_content_type);
+  if (kind == 3 && out->calendar != NULL) return; // the first counts
   const struct mailmime_data *body = mime->mm_data.mm_single;
   if (kind == 0 || body == NULL || body->dt_type != MAILMIME_DATA_TEXT) return;
 
@@ -248,11 +253,17 @@ static void read_single(const struct mailmime *mime, Text *plain, Text *html,
 
   char *utf8 = NULL;
   size_t utf8_length = 0;
-  if (charconv_buffer("utf-8", charset_of(mime->mm_content_type), bytes, length,
-                      &utf8, &utf8_length) == MAIL_CHARCONV_NO_ERROR ||
+  // iCalendar is in UTF-8 unless it says otherwise
+  const char *charset =
+      charset_of(mime->mm_content_type, kind == 3 ? "utf-8" : "us-ascii");
+  if (charconv_buffer("utf-8", charset, bytes, length, &utf8, &utf8_length) ==
+          MAIL_CHARCONV_NO_ERROR ||
       charconv_buffer("utf-8", "iso-8859-1", bytes, length, &utf8,
                       &utf8_length) == MAIL_CHARCONV_NO_ERROR) {
-    if (kind == 1) {
+    if (kind == 3) {
+      // Nothing after a NUL is read: no calendar has one
+      if (utf8_length <= MAX_CALENDAR) out->calendar = copy_text(utf8);
+    } else if (kind == 1) {
       text_append(plain, utf8, utf8_length);
       text_append(plain, "\n", 1);
     } else {
@@ -318,5 +329,6 @@ void mime_summary_free(MimeSummary *summary) {
   free(summary->sender);
   free(summary->sender_address);
   free(summary->text);
+  free(summary->calendar);
   memset(summary, 0, sizeof *summary);
 }

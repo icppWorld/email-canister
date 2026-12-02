@@ -1,0 +1,503 @@
+#include "invitation.h"
+
+#include <algorithm>
+#include <array>
+#include <string_view>
+#include <utility>
+
+#include "mime_extract.h"
+
+namespace ingest {
+
+namespace {
+
+const size_t k_max_depth = 8;        // components inside components
+const size_t k_max_observances = 20; // of one time zone
+const size_t k_max_zone_name = 32;   // so that no line naming it is folded
+const size_t k_max_summary = 1000;   // bytes
+const size_t k_max_location = 1000;
+const size_t k_max_description = 8000;
+const size_t k_max_source_uid = 1000;
+const size_t k_max_organizer = 320;
+const int64_t k_max_sequence = 1'000'000'000;
+const int64_t k_day = 86400;
+const int64_t k_max_length = 366 * k_day; // of an event
+// Times in no known offset are within this of the same times in UTC
+const int64_t k_margin = 14 * 3600;
+
+struct Line {
+  std::string name; // in upper case
+  std::vector<std::pair<std::string, std::string>> params;
+  std::string value;
+
+  const std::string *param(std::string_view wanted) const {
+    for (const auto &p : params) {
+      if (p.first == wanted) return &p.second;
+    }
+    return nullptr;
+  }
+};
+
+struct Component {
+  std::string name;
+  std::vector<Line> lines;
+  std::vector<Component> children;
+
+  // The first with this name
+  const Line *line(std::string_view wanted) const {
+    for (const Line &l : lines) {
+      if (l.name == wanted) return &l;
+    }
+    return nullptr;
+  }
+};
+
+std::string upper(std::string s) {
+  for (char &c : s) {
+    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+  }
+  return s;
+}
+
+bool digits(std::string_view s) {
+  return !s.empty() && std::all_of(s.begin(), s.end(),
+                                   [](char c) { return c >= '0' && c <= '9'; });
+}
+
+// Digits only, and few enough to fit
+int64_t number(std::string_view s) {
+  int64_t n = 0;
+  for (char c : s)
+    n = n * 10 + (c - '0');
+  return n;
+}
+
+// NAME;PARAM=value;PARAM="quoted:value":VALUE
+std::optional<Line> parse_line(const std::string &text) {
+  Line out;
+  size_t at = text.find_first_of(":;");
+  if (at == std::string::npos || at == 0) return std::nullopt;
+  out.name = upper(text.substr(0, at));
+  while (text[at] == ';') {
+    const size_t equals = text.find_first_of("=:;", at + 1);
+    if (equals == std::string::npos || text[equals] != '=') return std::nullopt;
+    std::string value;
+    size_t i = equals + 1;
+    bool quoted = false;
+    for (; i < text.size(); ++i) {
+      if (text[i] == '"') quoted = !quoted;
+      else if (!quoted && (text[i] == ':' || text[i] == ';')) break;
+      else value.push_back(text[i]);
+    }
+    if (i >= text.size()) return std::nullopt;
+    out.params.emplace_back(upper(text.substr(at + 1, equals - at - 1)),
+                            std::move(value));
+    at = i;
+  }
+  out.value = text.substr(at + 1);
+  return out;
+}
+
+// The VCALENDAR, with the components in it, or nullopt when they do not nest
+std::optional<Component> parse(const std::string &ics) {
+  // Unfolded: a line that starts with a space or a tab continues the one
+  // before. Lines end in LF, with or without CR.
+  std::vector<std::string> lines;
+  size_t start = 0;
+  while (start < ics.size()) {
+    size_t end = ics.find('\n', start);
+    if (end == std::string::npos) end = ics.size();
+    size_t length = end - start;
+    if (length > 0 && ics[start + length - 1] == '\r') --length;
+    if (!lines.empty() && length > 0 &&
+        (ics[start] == ' ' || ics[start] == '\t'))
+      lines.back().append(ics, start + 1, length - 1);
+    else lines.emplace_back(ics, start, length);
+    start = end + 1;
+  }
+  std::vector<Component> open;
+  std::optional<Component> calendar;
+  for (const std::string &text : lines) {
+    if (text.empty()) continue;
+    std::optional<Line> line = parse_line(text);
+    if (line && line->name == "BEGIN") {
+      const std::string name = upper(line->value);
+      // One calendar, and nothing outside it
+      if (open.empty() && (calendar || name != "VCALENDAR"))
+        return std::nullopt;
+      if (open.size() >= k_max_depth) return std::nullopt;
+      open.push_back(Component{name, {}, {}});
+    } else if (line && line->name == "END") {
+      if (open.empty() || open.back().name != upper(line->value))
+        return std::nullopt;
+      Component done = std::move(open.back());
+      open.pop_back();
+      if (open.empty()) calendar = std::move(done);
+      else open.back().children.push_back(std::move(done));
+    } else if (line && !open.empty()) {
+      open.back().lines.push_back(std::move(*line));
+    }
+    // Any other line says nothing here
+  }
+  return open.empty() ? calendar : std::nullopt;
+}
+
+// A TEXT value as the sender escaped it, on one line and of `max` bytes at
+// most, cut inside no character and no escape
+std::string text_value(const std::string &value, size_t max) {
+  std::string out = value.substr(0, max);
+  if (value.size() > max) {
+    size_t cut = max;
+    while (cut > 0 && (static_cast<unsigned char>(value[cut]) & 0xC0) == 0x80)
+      --cut;
+    out.resize(cut);
+  }
+  for (char &c : out) {
+    const auto byte = static_cast<unsigned char>(c);
+    if ((byte < 0x20 && c != '\t') || byte == 0x7f) c = ' ';
+  }
+  size_t slashes = 0;
+  while (slashes < out.size() && out[out.size() - 1 - slashes] == '\\')
+    ++slashes;
+  if (slashes % 2 == 1) out.pop_back();
+  return out;
+}
+
+enum class Form { Date, Utc, Local };
+
+struct When {
+  Form form{Form::Utc};
+  int64_t seconds{0}; // as if in UTC
+  std::string value;  // as iCalendar writes it
+  std::string tzid;   // of a local time, as the sender names it, or empty
+};
+
+// YYYYMMDD, or YYYYMMDDTHHMMSS with or without Z, from `min_year` to 2100
+std::optional<When> parse_time(const std::string &value, int64_t min_year) {
+  When out;
+  out.value = value;
+  const std::string_view s(value);
+  if (s.size() != 8 && s.size() != 15 && s.size() != 16) return std::nullopt;
+  if (!digits(s.substr(0, 8))) return std::nullopt;
+  const int64_t year = number(s.substr(0, 4));
+  const int64_t month = number(s.substr(4, 2));
+  const int64_t day = number(s.substr(6, 2));
+  if (year < min_year || year > 2100 || month < 1 || month > 12)
+    return std::nullopt;
+  const std::array<int, 12> lengths = {31, 28, 31, 30, 31, 30,
+                                       31, 31, 30, 31, 30, 31};
+  const bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+  const int64_t last =
+      lengths[static_cast<size_t>(month - 1)] + (month == 2 && leap ? 1 : 0);
+  if (day < 1 || day > last) return std::nullopt;
+  out.seconds = k_day * days_from_civil(year, static_cast<int>(month),
+                                        static_cast<int>(day));
+  if (s.size() == 8) {
+    out.form = Form::Date;
+    return out;
+  }
+  if (s[8] != 'T' || !digits(s.substr(9, 6))) return std::nullopt;
+  if (s.size() == 16 && s[15] != 'Z') return std::nullopt;
+  const int64_t hour = number(s.substr(9, 2));
+  const int64_t minute = number(s.substr(11, 2));
+  const int64_t second = number(s.substr(13, 2));
+  if (hour > 23 || minute > 59 || second > 59) return std::nullopt;
+  out.seconds += hour * 3600 + minute * 60 + second;
+  out.form = s.size() == 16 ? Form::Utc : Form::Local;
+  return out;
+}
+
+// An event's start or end
+std::optional<When> when_of(const Line &line) {
+  std::optional<When> out = parse_time(line.value, 1970);
+  if (!out) return std::nullopt;
+  const std::string *tzid = line.param("TZID");
+  if (tzid != nullptr && out->form == Form::Local) out->tzid = *tzid;
+  return out;
+}
+
+// P1W, P1DT2H, PT30M: the seconds, of an event no longer than k_max_length
+std::optional<int64_t> parse_duration(const std::string &value) {
+  size_t at = !value.empty() && value[0] == '+' ? 1 : 0;
+  if (at >= value.size() || value[at] != 'P') return std::nullopt;
+  int64_t total = 0;
+  bool time = false;
+  bool any = false;
+  for (++at; at < value.size(); ++at) {
+    if (value[at] == 'T' && !time) {
+      time = true;
+      continue;
+    }
+    const size_t start = at;
+    while (at < value.size() && value[at] >= '0' && value[at] <= '9')
+      ++at;
+    if (at == start || at - start > 8 || at >= value.size())
+      return std::nullopt;
+    int64_t unit = 0;
+    if (value[at] == 'W' && !time) unit = 7 * k_day;
+    else if (value[at] == 'D' && !time) unit = k_day;
+    else if (value[at] == 'H' && time) unit = 3600;
+    else if (value[at] == 'M' && time) unit = 60;
+    else if (value[at] == 'S' && time) unit = 1;
+    else return std::nullopt;
+    total += unit * number(std::string_view(value).substr(start, at - start));
+    if (total > k_max_length) return std::nullopt;
+    any = true;
+  }
+  if (!any) return std::nullopt;
+  return total;
+}
+
+// A zone's name where only letters, digits and /_+- may be, as the calendar
+// takes it
+std::string zone_name(const std::string &tzid) {
+  std::string out = tzid.substr(0, k_max_zone_name);
+  for (char &c : out) {
+    const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                       (c >= '0' && c <= '9') || c == '/' || c == '+' ||
+                       c == '-';
+    if (!plain) c = '_';
+  }
+  return out;
+}
+
+// +0100 or -043000
+bool is_offset(const std::string &value) {
+  return (value.size() == 5 || value.size() == 7) &&
+         (value[0] == '+' || value[0] == '-') &&
+         digits(std::string_view(value).substr(1)) &&
+         number(std::string_view(value).substr(1, 2)) < 24 &&
+         number(std::string_view(value).substr(3, 2)) < 60;
+}
+
+// 2SU or -1SU
+bool is_nth_weekday(std::string_view s) {
+  if (!s.empty() && (s[0] == '-' || s[0] == '+')) s.remove_prefix(1);
+  if (s.size() != 3 || s[0] < '1' || s[0] > '5') return false;
+  const std::string_view day = s.substr(1);
+  return day == "SU" || day == "MO" || day == "TU" || day == "WE" ||
+         day == "TH" || day == "FR" || day == "SA";
+}
+
+// A change of the clocks once a year, such as
+// FREQ=YEARLY;BYMONTH=3;BYDAY=2SU, written anew, or empty for any other rule:
+// a rule that never matches, or matches each second, would hang its reader
+std::string yearly_rule(const std::string &value) {
+  bool yearly = false;
+  std::string month;
+  std::string day;
+  std::string until;
+  size_t start = 0;
+  while (start <= value.size()) {
+    size_t end = value.find(';', start);
+    if (end == std::string::npos) end = value.size();
+    const std::string part = upper(value.substr(start, end - start));
+    start = end + 1;
+    const size_t equals = part.find('=');
+    if (equals == std::string::npos) return "";
+    const std::string key = part.substr(0, equals);
+    const std::string rest = part.substr(equals + 1);
+    if (key == "FREQ") {
+      if (rest != "YEARLY") return "";
+      yearly = true;
+    } else if (key == "INTERVAL") {
+      if (rest != "1") return "";
+    } else if (key == "WKST") {
+      continue; // says nothing of a yearly date
+    } else if (key == "BYMONTH") {
+      if (!digits(rest) || rest.size() > 2 || number(rest) < 1 ||
+          number(rest) > 12)
+        return "";
+      month = rest;
+    } else if (key == "BYDAY") {
+      if (!is_nth_weekday(rest)) return "";
+      day = rest;
+    } else if (key == "UNTIL") {
+      if (!parse_time(rest, 1601)) return "";
+      until = rest;
+    } else {
+      return "";
+    }
+  }
+  if (!yearly || month.empty() || day.empty()) return "";
+  return "FREQ=YEARLY;BYMONTH=" + month + ";BYDAY=" + day +
+         (until.empty() ? "" : ";UNTIL=" + until);
+}
+
+std::optional<InvitationZone> zone_of(const Component &zone) {
+  const Line *tzid = zone.line("TZID");
+  if (tzid == nullptr) return std::nullopt;
+  InvitationZone out;
+  out.tzid = zone_name(tzid->value);
+  out.lines = {"BEGIN:VTIMEZONE", "TZID:" + out.tzid};
+  size_t observances = 0;
+  for (const Component &part : zone.children) {
+    if (part.name != "STANDARD" && part.name != "DAYLIGHT") continue;
+    if (++observances > k_max_observances) return std::nullopt;
+    const Line *start = part.line("DTSTART");
+    const Line *from = part.line("TZOFFSETFROM");
+    const Line *to = part.line("TZOFFSETTO");
+    if (start == nullptr || from == nullptr || to == nullptr ||
+        !is_offset(from->value) || !is_offset(to->value) ||
+        part.line("RDATE") != nullptr)
+      return std::nullopt;
+    const std::optional<When> begins = parse_time(start->value, 1601);
+    if (!begins || begins->form != Form::Local) return std::nullopt;
+    out.lines.push_back("BEGIN:" + part.name);
+    out.lines.push_back("DTSTART:" + begins->value);
+    out.lines.push_back("TZOFFSETFROM:" + from->value);
+    out.lines.push_back("TZOFFSETTO:" + to->value);
+    if (const Line *rule = part.line("RRULE")) {
+      const std::string yearly = yearly_rule(rule->value);
+      if (yearly.empty()) return std::nullopt;
+      out.lines.push_back("RRULE:" + yearly);
+    }
+    out.lines.push_back("END:" + part.name);
+  }
+  if (observances == 0 || out.tzid.empty()) return std::nullopt;
+  out.lines.push_back("END:VTIMEZONE");
+  return out;
+}
+
+// Adds the zone the time is in to `out`, once. False when the invitation does
+// not define it, or two zones would share a name.
+bool add_zone(const Component &calendar, const When &time, Invitation &out) {
+  if (time.tzid.empty()) return true;
+  const std::string name = zone_name(time.tzid);
+  for (const Component &c : calendar.children) {
+    if (c.name != "VTIMEZONE") continue;
+    const Line *tzid = c.line("TZID");
+    if (tzid == nullptr || tzid->value != time.tzid) continue;
+    std::optional<InvitationZone> zone = zone_of(c);
+    if (!zone) return false;
+    for (const InvitationZone &known : out.zones) {
+      if (known.tzid == name) return known.lines == zone->lines;
+    }
+    out.zones.push_back(std::move(*zone));
+    return true;
+  }
+  return false;
+}
+
+std::string time_line(const std::string &name, const When &time) {
+  if (time.form == Form::Date) return name + ";VALUE=DATE:" + time.value;
+  if (time.tzid.empty()) return name + ":" + time.value;
+  return name + ";TZID=" + zone_name(time.tzid) + ":" + time.value;
+}
+
+// mailto:Someone@example.org as someone@example.org
+std::string address_of(const Line *line) {
+  if (line == nullptr) return "";
+  std::string value = lower_ascii(line->value);
+  const std::string scheme = "mailto:";
+  if (value.compare(0, scheme.size(), scheme) == 0)
+    value = value.substr(scheme.size());
+  return value.size() > k_max_organizer ? "" : value;
+}
+
+// The event's times: its lines, its zones and the span it covers
+bool read_times(const Component &calendar, const Component &event,
+                Invitation &out) {
+  const Line *start_line = event.line("DTSTART");
+  if (start_line == nullptr) return false;
+  const std::optional<When> start = when_of(*start_line);
+  if (!start || !add_zone(calendar, *start, out)) return false;
+  const bool date = start->form == Form::Date;
+  out.lines.push_back(time_line("DTSTART", *start));
+  const int64_t margin = start->form == Form::Utc ? 0 : k_margin;
+  out.starts = std::max<int64_t>(0, start->seconds - margin);
+  if (const Line *end_line = event.line("DTEND")) {
+    const std::optional<When> end = when_of(*end_line);
+    if (!end || (end->form == Form::Date) != date ||
+        !add_zone(calendar, *end, out))
+      return false;
+    const bool same = end->form == start->form && end->tzid == start->tzid;
+    if (end->seconds + (same ? 0 : 2 * k_margin) < start->seconds ||
+        end->seconds - start->seconds > k_max_length)
+      return false;
+    out.lines.push_back(time_line("DTEND", *end));
+    out.ends = end->seconds + (end->form == Form::Utc ? 0 : k_margin);
+  } else if (const Line *length_line = event.line("DURATION")) {
+    const std::optional<int64_t> length = parse_duration(length_line->value);
+    if (!length || (date && *length % k_day != 0)) return false;
+    out.lines.push_back(date ? "DURATION:P" + std::to_string(*length / k_day) +
+                                   "D"
+                             : "DURATION:PT" + std::to_string(*length) + "S");
+    out.ends = start->seconds + *length + margin;
+  } else {
+    // A day, or no length
+    out.ends = start->seconds + (date ? k_day : 0) + margin;
+  }
+  out.ends = std::max(out.ends, out.starts);
+  return true;
+}
+
+} // namespace
+
+std::string lower_ascii(std::string s) {
+  for (char &c : s) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  }
+  return s;
+}
+
+std::optional<Invitation> read_invitation(const std::string &ics) {
+  if (ics.size() > k_max_invitation_bytes) return std::nullopt;
+  const std::optional<Component> calendar = parse(ics);
+  if (!calendar) return std::nullopt;
+  const Line *method = calendar->line("METHOD");
+  if (method == nullptr) return std::nullopt;
+  const std::string kind = upper(method->value);
+  if (kind != "REQUEST" && kind != "CANCEL") return std::nullopt;
+
+  const Component *event = nullptr;
+  for (const Component &c : calendar->children) {
+    if (c.name != "VEVENT") continue;
+    // One date of a repeating event leaves the rest of it as it is
+    if (c.line("RECURRENCE-ID") != nullptr) continue;
+    if (event != nullptr) return std::nullopt;
+    event = &c;
+  }
+  if (event == nullptr) return std::nullopt;
+  const Line *uid = event->line("UID");
+  if (uid == nullptr || uid->value.empty() ||
+      uid->value.size() > k_max_source_uid)
+    return std::nullopt;
+
+  Invitation out;
+  out.cancel = kind == "CANCEL";
+  out.uid = uid->value;
+  out.organizer = address_of(event->line("ORGANIZER"));
+  if (const Line *sequence = event->line("SEQUENCE")) {
+    if (!digits(sequence->value) || sequence->value.size() > 10 ||
+        number(sequence->value) > k_max_sequence)
+      return std::nullopt;
+    out.sequence = number(sequence->value);
+  }
+  std::string stamp = "19700101T000000Z";
+  if (const Line *line = event->line("DTSTAMP")) {
+    const std::optional<When> at = parse_time(line->value, 1970);
+    if (!at || at->form != Form::Utc) return std::nullopt;
+    out.stamp = at->seconds;
+    stamp = at->value;
+  }
+  if (out.cancel) return out;
+
+  if (event->line("RRULE") != nullptr || event->line("RDATE") != nullptr)
+    return std::nullopt;
+  out.lines.push_back("DTSTAMP:" + stamp);
+  out.lines.push_back("SEQUENCE:" + std::to_string(out.sequence));
+  if (!read_times(*calendar, *event, out)) return std::nullopt;
+  const auto add_text = [&](const char *name, size_t max) {
+    const Line *line = event->line(name);
+    if (line == nullptr) return;
+    const std::string value = text_value(line->value, max);
+    if (!value.empty()) out.lines.push_back(std::string(name) + ":" + value);
+  };
+  add_text("SUMMARY", k_max_summary);
+  add_text("LOCATION", k_max_location);
+  add_text("DESCRIPTION", k_max_description);
+  return out;
+}
+
+} // namespace ingest
