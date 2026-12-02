@@ -7,12 +7,11 @@ mailbox file to its schema, 6. The mail, its folders and flags, and the blocks s
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
-From v0.14.3, the last final release with a backend of its own, control.db goes
-from version 3 to 4, which sets retention_since_ns to the upgrade's time, and
-each mailbox file from 5 to 6, which adds the cleanup's indexes and the kept
-columns; the toolchain may change under the files too. The mail, the calendar
-and its secret address stay. The Inbox's window starts at the upgrade, so old
-Inbox mail stays at the first cleanup.
+From v0.15.0, the last final release with a backend of its own, nothing is
+migrated, but the toolchain may change under the files: the mail, the calendar
+and its secret address stay, and so do the windows a member set and the mail a
+member keeps for ever, which the first cleanup after the upgrade leaves in the
+Inbox while it moves the rest of the old Inbox mail to Trash.
 
 v0.5.0 exports over 2000 items. A replica with the IC's limit of 1100 exports
 refuses it, and its test then fails.
@@ -56,6 +55,8 @@ from .test_mailbox import (
     uids,
     unread,
 )
+from .test_outbox import DAY_NS
+from .test_retention import windows
 from .test_storage import upgrade
 
 # Each release and its wasm's sha256
@@ -66,8 +67,8 @@ SCHEMA_RELEASE = (
 # The last final release with a backend of its own, moved to each such
 # release once it is published
 LAST_RELEASE = (
-    "v0.14.3",
-    "d6e53d92159fa0df6e6efb48f35044bcf218e2c06b0159ae5d6529e03ad05c27",
+    "v0.15.0",
+    "4204cc04dbf6b5a9aa4fbfc2cec1147eee512f46e7687f3de1ae937b9d42d4bf",
 )
 REPO = "icppWorld/email-canister"
 
@@ -205,9 +206,15 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     reinstall(identity, last_release_wasm)
     for n, bird in enumerate(("razorbill", "fulmar")):
         assert re.search(OK, deliver(f"Kept {bird}", f"<last{n}@sender.example>"))
+    assert re.search(OK, deliver("Lapsed gannet", "<last2@sender.example>"))
     wait_until_drained()
     fulmar = uids(found(USER_A, "fulmar"))[0]
     mail("mail_move", "alice", f"(vec {{ {fulmar} : nat64 }}, 1 : nat64)", USER_A)
+    # A member's windows and keep, set on the last release
+    razorbill = uids(found(USER_A, "razorbill"))[0]
+    gannet = uids(found(USER_A, "gannet"))[0]
+    mail("mail_retention_set", "alice", windows(7, 30, 30, 30), USER_A)
+    mail("mail_keep", "alice", f"(vec {{ {razorbill} : nat64 }}, true)", USER_A)
     event = "BEGIN:VEVENT\\r\\nUID:kept\\r\\nSUMMARY:Kept kittiwake\\r\\nEND:VEVENT"
     put = (
         f'(record {{ uid = "kept"; vevent = "{event}"; starts = 0 : nat64; '
@@ -220,16 +227,19 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     assert upgrade(identity) == ""
     wait_until(lambda: not busy(), "alice's mailbox")
     assert "Kept razorbill" in page(USER_A)
-    # Mail from long before the upgrade is not past the Inbox's 30 days yet
-    razorbill = uids(found(USER_A, "razorbill"))[0]
+    assert re.search(r"inbox_days = 7 :", mail("mail_retention", "alice", "()", USER_A))
+    # Past the member's 7 days, not the default 30: the kept mail stays, the
+    # rest moves to Trash
     call(
         "dev_file_exec",
-        f'("alice", "UPDATE messages SET received_ns = 1 WHERE uid = {razorbill}")',
+        f'("alice", "UPDATE messages SET received_ns = received_ns - {8 * DAY_NS} '
+        f'WHERE uid IN ({razorbill}, {gannet})")',
     )
     call("dev_retention_sweep")
     wait_until(lambda: not clean_due("alice"), "the cleanup")
     assert "Kept razorbill" in page(USER_A)
-    assert "Kept fulmar" in page(USER_A, folder=1)
+    trash = page(USER_A, folder=1)
+    assert "Kept fulmar" in trash and "Lapsed gannet" in trash
     assert "Kept kittiwake" in mail(
         "mail_cal_list",
         "alice",
