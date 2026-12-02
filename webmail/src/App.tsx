@@ -137,7 +137,9 @@ function Logo({ large = false }: { large?: boolean }) {
       <img
         className={large ? 'logo large' : 'logo'}
         src={logo.light}
-        alt={logo.alt}
+        // In the navigation, which shows no label beside it, the label names a
+        // logo that has no alt of its own
+        alt={logo.alt || (large ? '' : deployment().brand.label)}
       />
     </picture>
   )
@@ -581,8 +583,7 @@ export function App() {
   const address = shown?.address ?? 'Administrator'
   const brand = (
     <strong className="brand">
-      <Logo />
-      {deployment().brand.label}
+      {deployment().brand.logo ? <Logo /> : deployment().brand.label}
     </strong>
   )
   // The navigation, pinned beside the page or in the ☰ drawer: the
