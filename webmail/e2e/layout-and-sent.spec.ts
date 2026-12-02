@@ -37,7 +37,10 @@ import {
   hold,
   joinMailbox,
   joinTeam,
+  chooseMailbox,
   mailboxButton,
+  mailboxMenu,
+  openMailboxMenu,
   menu,
   menuItem,
   messageRow,
@@ -96,10 +99,26 @@ test('the navigation, pinned beside the page, holds the folders and the account 
     ).toBeVisible()
   }
   await expect(navigation.getByRole('button', { name: 'Admin' })).toHaveCount(0)
-  // A mailbox's address, cut short in the panel, shows in full on hover
-  await expect(
-    navigation.getByRole('button', { name: `alice@${DOMAIN}` })
-  ).toHaveAttribute('title', `alice@${DOMAIN}`)
+  // The open mailbox's address, cut short in the panel, shows in full on hover
+  await expect(mailboxMenu(navigation).locator('summary')).toHaveAttribute(
+    'title',
+    `Mailbox alice@${DOMAIN}`
+  )
+  // All of it fits the panel's width, the brand beside the pin included
+  expect(
+    await navigation
+      .locator('.navigation-body')
+      .evaluate((body) => body.scrollWidth - body.clientWidth)
+  ).toBe(0)
+  // Icons at the size they are drawn for, so their lines are sharp
+  const icons = navigation.locator('.icon')
+  expect(await icons.count()).toBeGreaterThan(8)
+  for (const icon of await icons.all()) {
+    if (!(await icon.isVisible())) continue // in the closed dropdown
+    const box = await icon.boundingBox()
+    expect([box?.width, box?.height]).toEqual([24, 24])
+    await expect(icon).toHaveAttribute('stroke-width', '2')
+  }
   // Beside the page, not over it: a choice leaves it there
   await navItem(page, 'Blocked senders')
   await expect(
@@ -769,10 +788,12 @@ test('at phone width the ☰ drawer goes to each folder and switches mailbox, an
 
   // Each mailbox, with its unread count
   const mailbox = (local: string) => mailboxButton(page, local, drawer(page))
+  const choose = (local: string) => chooseMailbox(page, local, drawer(page))
   await openDrawer(page)
-  await mailbox('linnet').click()
+  await choose('linnet')
   await expect(appBar(page)).toContainText(`linnet@${DOMAIN}`)
   await openDrawer(page)
+  await openMailboxMenu(drawer(page))
   await expect(mailbox('linnet')).toHaveAttribute('aria-current', 'true')
   await expect(mailbox('rookery').locator('.badge')).toHaveText('1')
   await mailbox('rookery').click()

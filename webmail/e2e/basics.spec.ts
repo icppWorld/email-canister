@@ -9,6 +9,7 @@ import { expect, test, type Route } from '@playwright/test'
 import { asUser } from './as_user'
 import { env } from './local'
 import {
+  chooseMailbox,
   ADMIN,
   asAlice,
   backend,
@@ -519,6 +520,8 @@ test('remote images load only after Show images, and only that time', async ({
 }) => {
   const pic = 'https://images.example.test/pic.png'
   const bg = 'https://images.example.test/bg.png'
+  // Named with http:, asked for over https:
+  const plain = 'images.example.test/plain.png'
   deliver({
     subject: 'Remote razorbill',
     body:
@@ -536,6 +539,7 @@ test('remote images load only after Show images, and only that time', async ({
       `<a><animateTransform attributeName="href" type="x" values="x;https://ahead.example.test/?" begin="0s" dur="0.1s" fill="freeze"/><text y="9">drawn</text></a></svg>` +
       `<math><mtext href="https://ahead.example.test/formula">formula</mtext></math>` +
       `<div style="background:url(${bg})">x</div>` +
+      `<img src="http://${plain}" alt="Plain pic">` +
       // Loaded once the frame has reached past the remote image
       `<img src="data:image/png;base64,${PIXEL}" alt="Local pic">` +
       // A link in a shadow root, and one in a frame's own document
@@ -548,7 +552,7 @@ test('remote images load only after Show images, and only that time', async ({
   // On the context, which sees the sandboxed frame's requests too
   const requested: string[] = []
   const referrers: (string | undefined)[] = []
-  await context.route('https://images.example.test/**', (route) => {
+  await context.route(/^https?:\/\/images\.example\.test\//, (route) => {
     requested.push(route.request().url())
     referrers.push(route.request().headers()['referer'])
     return route.fulfill({
@@ -564,6 +568,9 @@ test('remote images load only after Show images, and only that time', async ({
   await openMail(page, 'razorbill')
   await expect(bodyOf(page).getByText('razorbill')).toBeVisible()
   await expect(showImages).toBeVisible()
+  // The reader says why they are missing
+  const hidden = reader(page).getByText('Images from the web are hidden.')
+  await expect(hidden).toBeVisible()
   await expect(local).toHaveJSProperty('naturalWidth', 1)
   expect(requested).toEqual([])
   await expect(picture).toHaveJSProperty('naturalWidth', 0)
@@ -594,7 +601,14 @@ test('remote images load only after Show images, and only that time', async ({
 
   await showImages.click()
   await expect(picture).toHaveJSProperty('naturalWidth', 1)
-  await expect.poll(() => requested).toEqual(expect.arrayContaining([pic, bg]))
+  await expect
+    .poll(() => requested)
+    .toEqual(expect.arrayContaining([pic, bg, `https://${plain}`]))
+  await expect(bodyOf(page).getByAltText('Plain pic')).toHaveJSProperty(
+    'naturalWidth',
+    1
+  )
+  await expect(hidden).toHaveCount(0)
   expect(referrers.filter(Boolean)).toEqual([])
   await expect(showImages).toHaveCount(0)
 
@@ -992,10 +1006,7 @@ test('a draft kept over a new sign-in is sent from the mailbox it was started in
     await page.evaluate(() => window.localStorage.clear())
     await signInAgain(page, USER_D)
     await expect(page.getByTestId('address')).toHaveText(`team@${DOMAIN}`)
-    await page
-      .getByRole('list', { name: 'Mailboxes' })
-      .getByRole('button', { name: /^aardvark/ })
-      .click()
+    await chooseMailbox(page, 'aardvark')
     await expect(page.getByTestId('address')).toHaveText(`aardvark@${DOMAIN}`)
     await expect(page.getByLabel('Subject')).toHaveValue('Bound tern')
     await expect(page.getByLabel('From')).toHaveValue('team')

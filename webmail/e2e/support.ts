@@ -275,8 +275,15 @@ export const messageRow = (page: Page, text: string) =>
 export const rowBox = (page: Page, text: string) =>
   page.locator('li.message-row', { hasText: text }).getByRole('checkbox')
 
-// A mailbox's button in a list of them: in the navigation shown, or in
-// `scope`, such as the ☰ drawer
+// The open mailbox in the navigation shown, or in `scope`, such as the ☰
+// drawer: a dropdown of the person's mailboxes
+export const mailboxMenu = (scope: Page | Locator) =>
+  scope.locator('details.mailboxes')
+
+export const openMailboxMenu = (scope: Page | Locator) =>
+  mailboxMenu(scope).locator('summary').click()
+
+// A mailbox's button in the open dropdown
 export const mailboxButton = (
   page: Page,
   local: string,
@@ -285,6 +292,16 @@ export const mailboxButton = (
   scope
     .getByRole('list', { name: 'Mailboxes' })
     .getByRole('button', { name: new RegExp(`^${local}`) })
+
+// Opens the dropdown and chooses a mailbox, which closes it
+export async function chooseMailbox(
+  page: Page,
+  local: string,
+  scope: Page | Locator = page
+): Promise<void> {
+  await openMailboxMenu(scope)
+  await mailboxButton(page, local, scope).click()
+}
 
 // A ⋮ menu, by the label of its button: List actions in a list's bar, More
 // actions in the reader

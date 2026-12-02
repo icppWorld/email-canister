@@ -24,7 +24,10 @@ import {
   hold,
   joinMailbox,
   joinTeam,
+  chooseMailbox,
   mailboxButton,
+  mailboxMenu,
+  openMailboxMenu,
   menuItem,
   navButton,
   openDrawer,
@@ -267,13 +270,34 @@ test('a person with several mailboxes switches between them, by the list or the 
   await waitDrained()
   const { context, page } = await signedIn(browser, FERN)
   await expect(page.getByTestId('address')).toHaveText(`heron@${DOMAIN}`)
+  // Which mailbox is open, and that another one has unread mail
+  const dropdown = mailboxMenu(page)
+  const summary = dropdown.locator('summary')
+  await expect(summary.locator('.mailbox-name')).toHaveText(`heron@${DOMAIN}`)
+  await expect(summary.locator('.unread-elsewhere')).toBeVisible()
+  await expect(summary).toHaveAttribute('aria-label', /unread mail in another/)
+  await expect(page.getByTestId('unread-shore')).toBeHidden()
+  // The dropdown lists them all, and closes on Escape
+  await openMailboxMenu(page)
   await expect(page.getByTestId('unread-shore')).toBeVisible()
+  await expect(mailboxButton(page, 'heron')).toHaveAttribute(
+    'aria-current',
+    'true'
+  )
+  await expect(mailboxButton(page, 'shore')).toHaveAttribute(
+    'aria-current',
+    'false'
+  )
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('unread-shore')).toBeHidden()
   await openMail(page, 'Heron note')
   await expect(page.getByTestId('subject')).toHaveText('Heron note')
 
-  await mailboxButton(page, 'shore').click()
+  await chooseMailbox(page, 'shore')
   await expect(page.getByTestId('address')).toHaveText(`shore@${DOMAIN}`)
   await expect(page).toHaveURL(/#shore$/)
+  await expect(mailboxButton(page, 'shore')).toBeHidden()
+  await expect(summary.locator('.mailbox-name')).toHaveText(`shore@${DOMAIN}`)
   // The list and the reader start over in the other mailbox
   await expect(page.getByText('Select a message to read it.')).toBeVisible()
   await expect(
@@ -320,7 +344,7 @@ test('a shared mailbox shows who opened a message and who sent one', async ({
   await expect(fern.page.getByTestId('subject')).toHaveText('Own heron')
   await expect(fern.page.getByText(/^Seen by/)).toHaveCount(0)
 
-  await mailboxButton(fern.page, 'shore').click()
+  await chooseMailbox(fern.page, 'shore')
   await openMail(fern.page, 'Shared egret')
   await fern.page.getByText('Seen by 1').click()
   await expect(fern.page.getByRole('list', { name: 'Seen by' })).toHaveText(
@@ -328,7 +352,7 @@ test('a shared mailbox shows who opened a message and who sent one', async ({
   )
 
   // Started in heron, sent from shore
-  await mailboxButton(fern.page, 'heron').click()
+  await chooseMailbox(fern.page, 'heron')
   await compose(fern.page, 'Shore reply')
   await expect(fern.page.getByLabel('From')).toHaveValue('heron')
   // styled like the fields beside it
@@ -351,7 +375,7 @@ test('a shared mailbox shows who opened a message and who sent one', async ({
 
   const gail = await signedIn(browser, GAIL)
   await expect(gail.page.getByTestId('address')).toHaveText(`gull@${DOMAIN}`)
-  await mailboxButton(gail.page, 'shore').click()
+  await chooseMailbox(gail.page, 'shore')
   await openMail(gail.page, 'Shared egret')
   await gail.page.getByText('Seen by 2').click()
   const seen = gail.page.getByRole('list', { name: 'Seen by' })
@@ -376,7 +400,7 @@ test('the unread count of a mailbox follows a delivery and a reading', async ({
   await refreshList(page)
   await expect(badge).toHaveText(String(before + 1))
   // Read here, and counted at once: well before the 30 s refresh
-  await mailboxButton(page, 'shore').click()
+  await chooseMailbox(page, 'shore')
   await openMail(page, 'Counted dunlin')
   const soon = { timeout: 5_000 }
   if (before === 0) await expect(badge).toHaveCount(0, soon)
@@ -392,7 +416,7 @@ test("at phone width the drawer chooses the mailbox, and lists the open one's fo
   await expect(appBar(page)).toContainText(`heron@${DOMAIN}`)
   await expect(mailboxButton(page, 'heron')).toBeHidden()
   await openDrawer(page)
-  await mailboxButton(page, 'shore', drawer(page)).click()
+  await chooseMailbox(page, 'shore', drawer(page))
   await expect(drawer(page)).toHaveCount(0)
   await expect(appBar(page)).toContainText(`shore@${DOMAIN}`)
   await openDrawer(page)
@@ -436,7 +460,7 @@ test('a late reply does not undo a flag set and cleared while the message loads'
   const gail = await asUser(GAIL, env.url, env.backend)
   const uid = await uidOf(gail, 'shore', 'Late plover')
   const { context, page } = await signedIn(browser, FERN)
-  await mailboxButton(page, 'shore').click()
+  await chooseMailbox(page, 'shore')
   await page.getByLabel('Search mail').fill('Late plover')
   await page.getByLabel('Search mail').press('Enter')
   const row = page.locator('button.message', { hasText: 'Late plover' })
@@ -485,7 +509,7 @@ test('a download started from the menu shows below the folders, keeps going, and
   const status = downloadStatus(page)
   await expect(status).toHaveClass(/download-status/)
   await expect(status).toContainText(`heron@${DOMAIN}`)
-  await mailboxButton(page, 'shore').click()
+  await chooseMailbox(page, 'shore')
   await expect(page.getByTestId('address')).toHaveText(`shore@${DOMAIN}`)
   await expect(downloadStatus(page)).toContainText(`heron@${DOMAIN}`)
   chunks.release()
@@ -502,7 +526,7 @@ test('a draft left open while another mailbox opens is sent from the mailbox it 
   const { context, page } = await signedIn(browser, FERN)
   await expect(page.getByTestId('address')).toHaveText(`heron@${DOMAIN}`)
   await compose(page, 'Kept whimbrel')
-  await mailboxButton(page, 'shore').click()
+  await chooseMailbox(page, 'shore')
   // Compose gives way to the open draft, which keeps its From
   await expect(page.getByRole('button', { name: 'Compose' })).toHaveCount(0)
   await expect(page.getByLabel('Subject')).toHaveValue('Kept whimbrel')
@@ -565,7 +589,7 @@ test('a draft from a mailbox taken away meanwhile can be sent from another one',
   joinMailbox('wren', HAL)
   joinMailbox('teal', HAL)
   const { context, page } = await signedIn(browser, HAL)
-  await mailboxButton(page, 'teal').click()
+  await chooseMailbox(page, 'teal')
   await expect(page.getByTestId('address')).toHaveText(`teal@${DOMAIN}`)
   await compose(page, 'Orphan stilt')
   backend('admin_remove_member', `("teal", principal "${principalOf(HAL)}")`)
@@ -619,7 +643,7 @@ test('an older reload does not bring back an unread count', async ({
     await route.fulfill({ response })
     arrived = true
   })
-  await mailboxButton(page, 'shore').click()
+  await chooseMailbox(page, 'shore')
   await refreshList(page)
   // Answered before the message is read, so the reply holds the old count
   await expect.poll(() => answered).toBe(true)
@@ -641,7 +665,7 @@ test('a mailbox chosen in another tab does not move this one', async ({
   await expect(page.getByTestId('address')).toHaveText(`heron@${DOMAIN}`)
   const other = await context.newPage()
   await other.goto(env.url)
-  await mailboxButton(other, 'shore').click()
+  await chooseMailbox(other, 'shore')
   await expect(other.getByTestId('address')).toHaveText(`shore@${DOMAIN}`)
   // Drawn again, as every reload and keystroke does
   await refreshList(page)
@@ -686,7 +710,7 @@ test('who opened and who sent stay shown after the others leave the mailbox', as
   })
   backend('admin_remove_member', `("rail", principal "${principalOf(GAIL)}")`)
   const { context, page } = await signedIn(browser, HAL)
-  await mailboxButton(page, 'rail').click()
+  await chooseMailbox(page, 'rail')
   await openMail(page, 'Rail note')
   await page.getByText(/^Seen by/).click()
   await expect(page.getByRole('list', { name: 'Seen by' })).toContainText(
@@ -703,7 +727,7 @@ test('a reload that fails does not discard an earlier one', async ({
 }) => {
   fernAndGail()
   const { context, page } = await signedIn(browser, FERN)
-  await mailboxButton(page, 'shore').click()
+  await chooseMailbox(page, 'shore')
   await expect(page.getByTestId('address')).toHaveText(`shore@${DOMAIN}`)
   const badge = page.getByTestId('unread-shore')
   const unread = async () =>

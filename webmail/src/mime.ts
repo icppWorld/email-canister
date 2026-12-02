@@ -486,6 +486,7 @@ export const SANDBOX = 'allow-popups allow-popups-to-escape-sandbox'
 // The document for the sandboxed frame. The policy comes first, so it applies
 // to everything the message contains, and allows nothing from the network but
 // https: images, and those only with `images`, after Show images. An image
+// the message names with http: is then asked for over https:. An image
 // loaded then sends no Referer. Looking up the hosts of the message's links
 // ahead of a click is switched off, which no policy covers and one engine
 // does in a frame like this one. The page style comes before the message, so
@@ -496,7 +497,7 @@ export function sandboxDocument(
   page: PageStyle,
   images = false
 ): string {
-  const policy = `default-src 'none'; img-src data:${images ? ' https:' : ''}; style-src 'unsafe-inline'`
+  const policy = `default-src 'none'; img-src data:${images ? ' https:' : ''}; style-src 'unsafe-inline'${images ? '; upgrade-insecure-requests' : ''}`
   return (
     `<!doctype html><html><head><meta charset="utf-8">` +
     `<meta http-equiv="Content-Security-Policy" content="${policy}">` +
