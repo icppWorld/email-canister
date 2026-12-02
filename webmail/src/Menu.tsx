@@ -1,6 +1,6 @@
-// A ⋮ button that opens a short list of buttons. Choosing one, a click
-// elsewhere (the message's frame included), focus moving out, a change of
-// width, or Escape closes it.
+// A button, ⋮ unless given another, that opens a short list of buttons.
+// Choosing one, a click elsewhere (the message's frame included), focus moving
+// out, a change of width, or Escape closes it.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
@@ -8,9 +8,13 @@ import { Icon } from './Icon'
 
 export function Menu({
   label,
+  button,
+  className = '',
   children,
 }: {
-  label: string // says what the menu holds, as the button has no text
+  label: string // says what the menu holds
+  button?: ReactNode // in place of the ⋮
+  className?: string
   children: ReactNode
 }) {
   const ref = useRef<HTMLDetailsElement>(null)
@@ -34,7 +38,10 @@ export function Menu({
       if (isOpen() && !ref.current?.contains(e.target as Node)) close()
     }
     const escape = (e: KeyboardEvent) => {
-      if (isOpen() && e.key === 'Escape') close(true)
+      if (!isOpen() || e.key !== 'Escape') return
+      // It closes the list alone, not the dialog around it, as the ☰ drawer
+      e.preventDefault()
+      close(true)
     }
     // A click in the message's frame reaches the page only as a blur
     const away = () => {
@@ -68,7 +75,7 @@ export function Menu({
 
   return (
     <details
-      className="menu"
+      className={`menu ${className}`.trimEnd()}
       ref={ref}
       onToggle={(e) => {
         if (e.currentTarget.open) measure()
@@ -80,7 +87,7 @@ export function Menu({
       }}
     >
       <summary aria-label={label} title={label} onClick={measure}>
-        <Icon name="more" />
+        {button ?? <Icon name="more" />}
       </summary>
       <div
         className={fromLeft ? 'menu-items from-left' : 'menu-items'}

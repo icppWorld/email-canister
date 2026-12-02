@@ -503,13 +503,6 @@ function Reader({
         {!phone && spam && (
           <IconButton label={spam.label} icon={spam.icon} onClick={spam.run} />
         )}
-        {framed?.remote && !images && (
-          <IconButton
-            label="Show images"
-            icon="image"
-            onClick={() => setImages(true)}
-          />
-        )}
         {menuItems.length > 0 && (
           <Menu label="More actions">
             {menuItems.map(({ action, disabled }) => (
@@ -600,6 +593,19 @@ function Reader({
                 </li>
               ))}
             </ul>
+          )}
+          {framed?.remote && !images && (
+            <div className="images-hidden">
+              <IconButton
+                label="Show images"
+                icon="image"
+                onClick={() => setImages(true)}
+              />
+              <p>
+                Images from the web are hidden. Showing them tells the sender
+                that you opened this message.
+              </p>
+            </div>
           )}
           {framed ? (
             <MessageBody framed={framed} images={images} />

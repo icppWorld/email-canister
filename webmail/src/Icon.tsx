@@ -1,4 +1,7 @@
-// Lucide icons (lucide.dev, ISC licence), drawn in the surrounding text colour
+// Lucide icons (lucide.dev, ISC licence), drawn in the surrounding text colour.
+// At 24px, the grid they are drawn on, with Lucide's own line of 2, their lines
+// fall on whole pixels at whole-number scales; smaller ones (styles.css) are
+// for a line of text.
 
 // Shapes that several icons share
 const SHIELD =
@@ -145,11 +148,11 @@ export function Icon({ name, label }: { name: IconName; label?: string }) {
     <svg
       className="icon"
       viewBox="0 0 24 24"
-      width="16"
-      height="16"
+      width="24"
+      height="24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.5}
+      strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
       role={label ? 'img' : undefined}

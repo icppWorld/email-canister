@@ -9,7 +9,14 @@ import {
 } from 'react'
 import type { Identity } from '@icp-sdk/core/agent'
 
-import { createBackend, errorText, mailbox, type Backend, type Me } from './api'
+import {
+  createBackend,
+  errorText,
+  mailbox,
+  type Backend,
+  type MailboxInfo,
+  type Me,
+} from './api'
 import { createSession, type Session } from './auth'
 import { AdminPanel } from './AdminPanel'
 import { AppBar, PageBar, usePhone } from './AppBar'
@@ -22,6 +29,7 @@ import { Compose, type Draft } from './Compose'
 import { useDownload } from './Download'
 import { Drawer, focusMenu } from './Drawer'
 import { Inbox, isFolder } from './Inbox'
+import { Menu } from './Menu'
 import { Sent } from './Sent'
 import { deployment } from './settings'
 import { store, stored } from './storage'
@@ -171,6 +179,76 @@ function SignIn({
         )}
       </div>
     </main>
+  )
+}
+
+// A mailbox's address, its domain on a line of its own
+function MailboxName({ address }: { address: string }) {
+  const at = address.lastIndexOf('@')
+  return (
+    <span className="mailbox-name">
+      <strong>{address.slice(0, at)}</strong>
+      <span>{address.slice(at)}</span>
+    </span>
+  )
+}
+
+// The open mailbox, with its unread count and whether another has unread
+// mail; it opens the list of the person's mailboxes
+function MailboxMenu({
+  mailboxes,
+  shown,
+  current,
+  onChoose,
+}: {
+  mailboxes: MailboxInfo[]
+  shown: MailboxInfo
+  current: boolean // the page is one of its own, not Admin
+  onChoose: (local: string) => void
+}) {
+  const elsewhere = mailboxes.some((m) => m !== shown && m.unseen > 0n)
+  return (
+    <Menu
+      className="mailboxes"
+      label={[
+        `Mailbox ${shown.address}`,
+        shown.unseen > 0n && `${shown.unseen} unread`,
+        elsewhere && 'unread mail in another mailbox',
+      ]
+        .filter(Boolean)
+        .join(', ')}
+      button={
+        <>
+          <Icon name="mail" />
+          <MailboxName address={shown.address} />
+          {shown.unseen > 0n && (
+            <span className="badge">{shown.unseen.toString()}</span>
+          )}
+          <Icon name="chevronDown" />
+          {elsewhere && <span className="unread-elsewhere" />}
+        </>
+      }
+    >
+      <ul aria-label="Mailboxes">
+        {mailboxes.map((m) => (
+          <li key={m.local}>
+            <button
+              aria-current={m === shown && current}
+              title={m.address}
+              onClick={() => onChoose(m.local)}
+            >
+              <Icon name={m === shown ? 'check' : 'mail'} />
+              <MailboxName address={m.address} />
+              {m.unseen > 0n && (
+                <span className="badge" data-testid={`unread-${m.local}`}>
+                  {m.unseen.toString()}
+                </span>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Menu>
   )
 }
 
@@ -530,26 +608,12 @@ export function App() {
       )}
       {box && shown && (
         <>
-          <ul aria-label="Mailboxes">
-            {me.mailboxes.map((m) => (
-              <li key={m.local}>
-                {/* The one shown is current, unless Admin is */}
-                <button
-                  aria-current={m.local === shown.local && current !== 'admin'}
-                  title={m.address}
-                  onClick={() => choose(m.local)}
-                >
-                  <Icon name="mail" />
-                  <span className="name">{m.address}</span>
-                  {m.unseen > 0n && (
-                    <span className="badge" data-testid={`unread-${m.local}`}>
-                      {m.unseen.toString()}
-                    </span>
-                  )}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <MailboxMenu
+            mailboxes={me.mailboxes}
+            shown={shown}
+            current={current !== 'admin'}
+            onChoose={choose}
+          />
           <ul className="navigation-folders" aria-label="Folders">
             {FOLDER_PAGES.map((page) => (
               <li key={page}>
