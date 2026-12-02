@@ -36,6 +36,7 @@ import {
   openMenu,
   reader,
   refreshList,
+  rowAction,
   search,
   selectAll,
   signedIn,
@@ -188,10 +189,7 @@ test('ticked messages are read, unread, starred and deleted together, and Trash 
   ).toHaveAttribute('aria-pressed', 'true')
 
   // An action of the row's own, shown on hover
-  await messageRow(page, 'Ticked pratincole 2').hover()
-  await page
-    .getByRole('button', { name: 'Delete: Ticked pratincole 2' })
-    .click()
+  await rowAction(page, 'Ticked pratincole 2', 'Delete')
   await expect(messageRow(page, 'Ticked pratincole')).toHaveCount(2)
   await expect(page.getByTestId('toast')).toHaveText(/Message moved to Trash/)
 
@@ -308,10 +306,7 @@ test('a list load under way when mail moves does not bring it back', async ({
   const listing = await hold(page, 'mail_search', { late: true })
   await refreshList(page)
   await listing.seen
-  await messageRow(page, 'Lingering dowitcher').hover()
-  await page
-    .getByRole('button', { name: 'Delete: Lingering dowitcher' })
-    .click()
+  await rowAction(page, 'Lingering dowitcher', 'Delete')
   await expect(messageRow(page, 'Lingering dowitcher')).toHaveCount(0)
   listing.release()
   await page.waitForTimeout(1_500)
@@ -420,8 +415,7 @@ test('a move that ends after a new sign-in leaves no note', async ({
   const { context, page } = await signedIn(browser, USER_A)
   await search(page, 'killdeer')
   const moving = await hold(page, 'mail_move')
-  await messageRow(page, 'Late killdeer').hover()
-  await page.getByRole('button', { name: 'Delete: Late killdeer' }).click()
+  await rowAction(page, 'Late killdeer', 'Delete')
   await moving.seen
   await page.getByRole('button', { name: 'Sign out' }).click()
   await signInAgain(page, USER_A)
@@ -509,8 +503,7 @@ test('an Undo that fails after a new sign-in leaves no note', async ({
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
   await search(page, 'smew')
-  await messageRow(page, 'Undone smew').hover()
-  await page.getByRole('button', { name: 'Delete: Undone smew' }).click()
+  await rowAction(page, 'Undone smew', 'Delete')
   await expect(page.getByTestId('toast')).toHaveText(/moved to Trash/)
   // The move back is refused, after the sign-in that began it has ended
   let release = () => {}
@@ -661,8 +654,7 @@ test('a note holding the focus stays until the focus leaves', async ({
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
   await search(page, 'tanager')
-  await messageRow(page, 'Lingering tanager').hover()
-  await page.getByRole('button', { name: 'Delete: Lingering tanager' }).click()
+  await rowAction(page, 'Lingering tanager', 'Delete')
   const note = page.getByTestId('toast')
   await expect(note).toHaveText(/moved to Trash/)
   await note.getByRole('button', { name: 'Undo' }).focus()
@@ -684,20 +676,17 @@ test('a note that takes the place of a held note stays held', async ({
   deliver({ subject: 'Held coot', body: '<p>A coot.</p>' })
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
-  // Each search's own list, before the hover: one that lands later moves the
-  // row away from the pointer
+  // Each search's own list, before its row's action
   const rows = page.locator('li.message-row')
   await search(page, 'limpkin')
   await expect(rows).toHaveCount(1)
-  await messageRow(page, 'Held limpkin').hover()
-  await page.getByRole('button', { name: 'Delete: Held limpkin' }).click()
+  await rowAction(page, 'Held limpkin', 'Delete')
   const note = page.getByTestId('toast')
   await expect(note).toHaveText(/moved to Trash/)
   await search(page, 'coot')
   await expect(rows).toHaveCount(1)
   const moving = await hold(page, 'mail_move')
-  await messageRow(page, 'Held coot').hover()
-  await page.getByRole('button', { name: 'Delete: Held coot' }).click()
+  await rowAction(page, 'Held coot', 'Delete')
   await moving.seen
   // The pointer rests on the first note when the second takes its place
   await note.hover()
@@ -1198,8 +1187,7 @@ test('a move of mail another member moved already says it was no longer here', a
   await expect(messageRow(page, 'Departed curlew')).toHaveCount(1)
   // As another member would, while the list still shows it
   await alice.mail_move('alice', [uid], FOLDER_TRASH)
-  await messageRow(page, 'Departed curlew').hover()
-  await page.getByRole('button', { name: 'Delete: Departed curlew' }).click()
+  await rowAction(page, 'Departed curlew', 'Delete')
   const note = page.getByTestId('toast')
   await expect(note.locator('span')).toHaveText('Message was no longer here')
   await expect(note.getByRole('button', { name: 'Undo' })).toHaveCount(0)
@@ -1335,8 +1323,7 @@ test('an unblock stays, with no read after it, and later reads that lag behind i
   const { context, page } = await signedIn(browser, USER_A)
   // A note whose Undo reloads the page later
   await search(page, 'Marked smew')
-  await messageRow(page, 'Marked smew').hover()
-  await page.getByRole('button', { name: 'Delete: Marked smew' }).click()
+  await rowAction(page, 'Marked smew', 'Delete')
   const note = page.getByTestId('toast')
   await expect(note).toHaveText(/moved to Trash/)
   await navItem(page, 'Blocked senders')
@@ -1622,8 +1609,7 @@ test('an address unblocked on Blocked senders shows once it is blocked again', a
   const { context, page } = await signedIn(browser, USER_A)
   // A note whose Undo reloads the page later
   await search(page, 'pintail')
-  await messageRow(page, 'Reblocked pintail').hover()
-  await page.getByRole('button', { name: 'Delete: Reblocked pintail' }).click()
+  await rowAction(page, 'Reblocked pintail', 'Delete')
   const note = page.getByTestId('toast')
   await expect(note).toHaveText(/moved to Trash/)
   await navItem(page, 'Blocked senders')
@@ -1665,8 +1651,7 @@ for (const [ending, bird] of [
     await folder(page, 'Spam')
     await search(page, bird)
     await expect(messageRow(page, bird)).toHaveCount(2)
-    await messageRow(page, `Aged ${bird}`).hover()
-    await page.getByRole('button', { name: `Not spam: Aged ${bird}` }).click()
+    await rowAction(page, `Aged ${bird}`, 'Not spam')
     const note = page.getByTestId('toast')
     await expect(note.locator('span')).toHaveText('Message moved to the Inbox')
     // The Undo's move is held: answered at once with its reply held, or
@@ -1697,8 +1682,7 @@ for (const [ending, bird] of [
     })
     await undo(page)
     await seen
-    await messageRow(page, `Young ${bird}`).hover()
-    await page.getByRole('button', { name: `Not spam: Young ${bird}` }).click()
+    await rowAction(page, `Young ${bird}`, 'Not spam')
     await expect(note.locator('span')).toHaveText('Message moved to the Inbox')
     await note.hover()
     // The Undo's reload comes after its note was decided on
@@ -1759,8 +1743,7 @@ test('an Unblock that ends after a block made again leaves that block shown', as
   const { context, page } = await signedIn(browser, USER_A)
   // A note whose Undo reloads the page later
   await search(page, 'Twice phalarope')
-  await messageRow(page, 'Twice phalarope').hover()
-  await page.getByRole('button', { name: 'Delete: Twice phalarope' }).click()
+  await rowAction(page, 'Twice phalarope', 'Delete')
   const note = page.getByTestId('toast')
   await expect(note).toHaveText(/moved to Trash/)
   await navItem(page, 'Blocked senders')
@@ -2064,8 +2047,7 @@ test('a member keeps a message for ever, past its window, and its row says so', 
   expect(items.some((m) => m.uid === uid)).toBe(true)
 
   // A move to Trash ends the keeping, and its Undo keeps it again
-  await messageRow(page, 'Kept gannet').hover()
-  await page.getByRole('button', { name: 'Delete: Kept gannet' }).click()
+  await rowAction(page, 'Kept gannet', 'Delete')
   const note = page.getByTestId('toast')
   await expect(note).toHaveText(/moved to Trash/)
   expect((await alice.mail_get('alice', uid)).summary.kept).toBe(false)
@@ -2120,8 +2102,7 @@ test('a Delete while a Keep is under way, then Undo, keeps the mail again', asyn
   const keeping = await hold(page, 'mail_keep', { late: true })
   await page.getByRole('button', { name: 'Keep for ever', exact: true }).click()
   await keeping.seen
-  await messageRow(page, 'Hasty shearwater').hover()
-  await page.getByRole('button', { name: 'Delete: Hasty shearwater' }).click()
+  await rowAction(page, 'Hasty shearwater', 'Delete')
   const note = page.getByTestId('toast')
   await expect(note).toHaveText(/moved to Trash/)
   keeping.release()

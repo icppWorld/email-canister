@@ -271,6 +271,21 @@ export const viewSent = (page: Page) => toastButton(page, 'View in Sent')
 export const messageRow = (page: Page, text: string) =>
   page.locator('button.message', { hasText: text })
 
+// A row's own action, which shows while the pointer is over the row. Hovered
+// again where the list moved the row away: the retention line above it, which
+// comes with a reply of its own, or a search that landed.
+export async function rowAction(
+  page: Page,
+  text: string,
+  action: string
+): Promise<void> {
+  const button = page.getByRole('button', { name: `${action}: ${text}` })
+  await expect(async () => {
+    await messageRow(page, text).hover({ timeout: 2_000 })
+    await button.click({ timeout: 5_000 })
+  }).toPass({ timeout: 30_000 })
+}
+
 // The box that ticks a row
 export const rowBox = (page: Page, text: string) =>
   page.locator('li.message-row', { hasText: text }).getByRole('checkbox')
