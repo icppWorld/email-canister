@@ -405,7 +405,7 @@ def test__mail_sending_for_a_day_becomes_unknown_without_a_call() -> None:
     )
     timing(RETRY_NS, DEADLINE_NS, 1)
     wait_for(message, UNKNOWN)
-    expires = re.search(r"expires_ns = opt ([\d_]+)", get(message))
+    expires = re.search(r"expires_ns = opt \(?([\d_]+)", get(message))
     assert expires, get(message)
     assert int(expires.group(1).replace("_", "")) > time.time_ns() + 29 * DAY_NS
     calls = stats()["calls"]
