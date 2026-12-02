@@ -109,6 +109,8 @@ MAILBOX_CALLS = {
         "starts = 0 : nat64; ends = 0 : nat64; vtimezones = vec {} })"
     ),
     "mail_cal_delete": '("x")',
+    "mail_cal_accept": '("x")',
+    "mail_cal_add": "(1 : nat64)",
     "mail_cal_feed": "()",
     "mail_cal_feed_reset": "()",
     "mail_cal_feed_stop": "()",

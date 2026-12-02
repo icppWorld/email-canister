@@ -12,9 +12,6 @@
 
 namespace ingest {
 
-// A longer text/calendar part is not read
-const size_t k_max_invitation_bytes = 65536;
-
 // A time zone the invitation's times are in, under a name of its own
 struct InvitationZone {
   std::string tzid;
@@ -23,6 +20,7 @@ struct InvitationZone {
 
 struct Invitation {
   bool cancel{false};    // METHOD:CANCEL, whose event has no more than its ids
+  std::string sender;    // the From address, in lower case
   std::string uid;       // the sender's own
   std::string organizer; // the address, in lower case, or empty
   int64_t sequence{0};
@@ -33,11 +31,12 @@ struct Invitation {
   std::vector<InvitationZone> zones;
 };
 
-// The one event a REQUEST or a CANCEL is about, or nullopt for anything else,
+// The one event a REQUEST or a CANCEL from `sender` is about, or nullopt for anything else,
 // and for an event that repeats or is one date of a repeat
-std::optional<Invitation> read_invitation(const std::string &ics);
+std::optional<Invitation> read_invitation(const std::string &ics,
+                                          const std::string &sender);
 
-// With A to Z lowered
-std::string lower_ascii(std::string s);
+// With a to z in upper case
+std::string upper_ascii(std::string s);
 
 } // namespace ingest

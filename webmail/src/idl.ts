@@ -165,6 +165,7 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     domain: IDL.Text,
     bridge: IDL.Opt(IDL.Principal),
   })
+  const TimeZone = IDL.Record({ tzid: IDL.Text, block: IDL.Text })
   const CalendarEvent = IDL.Record({
     uid: IDL.Text,
     vevent: IDL.Text,
@@ -175,7 +176,7 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
       IDL.Record({
         sender: IDL.Text,
         accepted: IDL.Bool,
-        vtimezones: IDL.Vec(IDL.Record({ tzid: IDL.Text, block: IDL.Text })),
+        vtimezones: IDL.Vec(TimeZone),
       })
     ),
   })
@@ -194,7 +195,7 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     vevent: IDL.Text,
     starts: IDL.Nat64,
     ends: IDL.Nat64,
-    vtimezones: IDL.Vec(IDL.Record({ tzid: IDL.Text, block: IDL.Text })),
+    vtimezones: IDL.Vec(TimeZone),
   })
 
   return IDL.Service({

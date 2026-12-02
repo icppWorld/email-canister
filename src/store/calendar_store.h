@@ -76,7 +76,7 @@ std::optional<bool> accept_invitation(const Mailbox &box,
                                       const std::string &uid);
 
 // Adds, updates or cancels the event of an invitation that came in the
-// message `message_uid` from `sender`, in the caller's write. An update or a
+// message `message_uid`, in the caller's write. An update or a
 // cancellation must come from the same sender and name the same organizer; an
 // older one changes nothing, and so does one for an event a member deleted,
 // unless a member adds it again (`by_member`).
@@ -87,13 +87,12 @@ enum class Applied {
   Changed,
 };
 Applied apply_invitation(sqlite3 *file, int64_t message_uid,
-                         const std::string &sender,
                          const ingest::Invitation &invitation, int64_t now_ns,
                          bool by_member);
 
-// Takes the event the message invited to out of the calendar while no member
-// has accepted it, in the caller's write. False on failure.
-bool drop_unanswered(sqlite3 *file, int64_t message_uid);
+// Takes an invitation's event out of the calendar while no member has accepted
+// it, in the caller's write. False on failure.
+bool drop_unanswered(sqlite3 *file, const std::string &uid);
 
 // The token of the mailbox's feed, empty while it is not shared, or nullopt
 // when the registry failed

@@ -107,17 +107,15 @@ function newFields(date: string): EventFields {
 // What became of an invitation, or nothing to say of any other event
 function invitationText({ invitation }: EventFields): string | undefined {
   if (!invitation) return undefined
-  if (invitation.cancelled) return `Cancelled by ${invitation.sender}.`
-  return invitation.accepted
-    ? `Invitation from ${invitation.sender}, accepted.`
-    : `Invitation from ${invitation.sender}, not answered.`
+  const { sender, state } = invitation
+  if (state === 'cancelled') return `Cancelled by ${sender}.`
+  return `Invitation from ${sender}, ${state === 'accepted' ? 'accepted' : 'not answered'}.`
 }
 
 function chipClass({ allDay, invitation }: EventFields): string {
   const classes = ['event']
   if (allDay) classes.push('all-day')
-  if (invitation?.cancelled) classes.push('cancelled')
-  else if (invitation && !invitation.accepted) classes.push('unanswered')
+  if (invitation) classes.push(invitation.state)
   return classes.join(' ')
 }
 
@@ -489,8 +487,7 @@ function EventDialog({
         {f.invitation && (
           <p className="hint">
             {invitationText(f)}
-            {!f.invitation.accepted &&
-              !f.invitation.cancelled &&
+            {f.invitation.state === 'unanswered' &&
               ' Accepting it puts it in the calendar’s secret address too. The sender is told nothing.'}
           </p>
         )}
@@ -602,17 +599,15 @@ function EventDialog({
               disabled={busy}
             />
           )}
-          {f.invitation &&
-            !f.invitation.accepted &&
-            !f.invitation.cancelled && (
-              <IconButton
-                variant="primary"
-                label="Accept"
-                icon="check"
-                disabled={busy}
-                onClick={() => run(() => backend.mail_cal_accept(f.uid))}
-              />
-            )}
+          {f.invitation?.state === 'unanswered' && (
+            <IconButton
+              variant="primary"
+              label="Accept"
+              icon="check"
+              disabled={busy}
+              onClick={() => run(() => backend.mail_cal_accept(f.uid))}
+            />
+          )}
           {!isNew && (
             <IconButton
               variant="danger"

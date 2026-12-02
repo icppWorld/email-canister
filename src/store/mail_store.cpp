@@ -268,7 +268,7 @@ invitation_in(const MimeSummary &summary) {
   if (summary.calendar == nullptr || summary.sender_address == nullptr ||
       !valid_address(summary.sender_address))
     return std::nullopt;
-  return ingest::read_invitation(summary.calendar);
+  return ingest::read_invitation(summary.calendar, summary.sender_address);
 }
 
 // The attempt claimed for message `id`, if it is still the one claimed
@@ -405,7 +405,7 @@ bool process(int64_t mailbox, int64_t id) {
   // An invitation in the Inbox goes into the calendar. One that cannot is
   // mail like any other.
   if (ok && invitation && folder == Inbox && !*spam)
-    ok = apply_invitation(box.file, uid, sender_address, *invitation,
+    ok = apply_invitation(box.file, uid, *invitation,
                           static_cast<int64_t>(IC_API::time()),
                           false) != Applied::Failed;
   return ok && write.commit();
@@ -413,33 +413,26 @@ bool process(int64_t mailbox, int64_t id) {
 
 std::optional<bool> add_invitation(const Mailbox &box, int64_t uid,
                                    int64_t now_ns, std::string &refused) {
+  Summary message;
+  std::vector<uint8_t> raw;
+  if (!get_message(box, uid, message, raw)) {
+    refused = "no such message";
+    return false;
+  }
+  if (message.state != Indexed) {
+    refused = "the message is not processed";
+    return false;
+  }
+  if (message.folder == Spam) {
+    refused = "the message is in Spam";
+    return false;
+  }
   std::optional<ingest::Invitation> invitation;
-  std::string sender;
-  {
-    db::Stmt find(box.file, "SELECT m.state, m.folder, b.raw FROM messages m "
-                            "JOIN bodies b ON b.id = m.id WHERE m.uid = ?");
-    if (!find) return std::nullopt;
-    if (!find.integer(1, uid).row()) {
-      if (find.failed()) return std::nullopt;
-      refused = "no such message";
-      return false;
-    }
-    if (find.column_integer(0) != Indexed) {
-      refused = "the message is not processed";
-      return false;
-    }
-    if (find.column_integer(1) == Spam) {
-      refused = "the message is in Spam";
-      return false;
-    }
-    const char *raw = static_cast<const char *>(find.column_blob(2));
-    const size_t raw_size = find.column_bytes(2);
-    MimeSummary summary;
-    if (mime_extract(raw == nullptr ? "" : raw, raw_size, &summary) == 0) {
-      invitation = invitation_in(summary);
-      sender = or_empty(summary.sender_address);
-      mime_summary_free(&summary);
-    }
+  MimeSummary summary;
+  if (mime_extract(reinterpret_cast<const char *>(raw.data()), raw.size(),
+                   &summary) == 0) {
+    invitation = invitation_in(summary);
+    mime_summary_free(&summary);
   }
   if (!invitation || invitation->cancel) {
     refused = "the message has no invitation the calendar can read";
@@ -447,21 +440,16 @@ std::optional<bool> add_invitation(const Mailbox &box, int64_t uid,
   }
   MailboxWrite write(box);
   if (!write) return std::nullopt;
-  switch (apply_invitation(box.file, uid, sender, *invitation, now_ns, true)) {
-  case Applied::Failed:
-    return std::nullopt;
-  case Applied::Refused:
+  const Applied applied =
+      apply_invitation(box.file, uid, *invitation, now_ns, true);
+  if (applied == Applied::Failed) return std::nullopt;
+  if (applied == Applied::Refused) {
     refused = "the calendar is full, or cannot hold this invitation";
     return false;
-  case Applied::Unchanged:
-    // The message remembers its invitation
-    if (!write.commit()) return std::nullopt;
-    return false;
-  case Applied::Changed:
-    break;
   }
+  // Also when the calendar has it: the message remembers its invitation
   if (!write.commit()) return std::nullopt;
-  return true;
+  return applied == Applied::Changed;
 }
 
 bool merge_due(int64_t mailbox, int64_t every) {
@@ -922,9 +910,9 @@ bool clean_expired(int64_t mailbox, int64_t now_ns) {
 static bool file_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
                           int64_t folder, int64_t now_ns,
                           std::optional<int64_t> spam_before, Moved &done) {
-  db::Stmt find(
-      box.file,
-      "SELECT folder, flags, received_ns, kept FROM messages WHERE uid = ?");
+  db::Stmt find(box.file,
+                "SELECT folder, flags, received_ns, kept, invite FROM messages "
+                "WHERE uid = ?");
   // Spam's window counts from the message's arrival, Trash's from when it
   // left the Inbox, so a move from Spam to Trash keeps its time. In the Inbox
   // it marks mail a member put there, which the parse leaves there. Kept mail
@@ -951,9 +939,11 @@ static bool file_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
     const int64_t flags = find.column_integer(1);
     const int64_t received_ns = find.column_integer(2);
     const bool kept = find.column_integer(3) != 0;
+    const std::string invite = find.column_text(4);
     find.reset();
     if (from == folder) continue;
-    if (folder == Spam && !drop_unanswered(box.file, uid)) {
+    if (folder == Spam && !invite.empty() &&
+        !drop_unanswered(box.file, invite)) {
       ok = false;
       continue;
     }

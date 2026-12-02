@@ -284,10 +284,8 @@ CREATE INDEX outbox_age ON outbox(max(created_ns, done_ns)) WHERE state NOT IN (
     // moves no other event. A message remembers the invitation it brought.
     R"sql(
 CREATE TABLE invitations(
-  uid TEXT PRIMARY KEY, -- the event's, from sender, organizer and source_uid
+  uid TEXT PRIMARY KEY, -- the event's: the sender, the organizer and the sender's own uid, hashed
   sender TEXT NOT NULL, -- the From address, in lower case
-  organizer TEXT NOT NULL, -- as the invitation names it, or ''
-  source_uid TEXT NOT NULL, -- the sender's own uid
   sequence INTEGER NOT NULL,
   stamp INTEGER NOT NULL, -- DTSTAMP, in UTC seconds
   state INTEGER NOT NULL -- 0 not answered, 1 accepted, 2 deleted by a member

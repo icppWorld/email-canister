@@ -13,7 +13,6 @@
 #include "mmapstring.h"
 
 #define MAX_TEXT (256 * 1024)
-#define MAX_CALENDAR (64 * 1024)
 #define MAX_DEPTH 32
 
 typedef struct Text {
@@ -236,6 +235,9 @@ static void read_single(const struct mailmime *mime, Text *plain, Text *html,
   if (kind == 3 && out->calendar != NULL) return; // the first counts
   const struct mailmime_data *body = mime->mm_data.mm_single;
   if (kind == 0 || body == NULL || body->dt_type != MAILMIME_DATA_TEXT) return;
+
+  // Encoded, a part is at most a little over three times its size
+  if (kind == 3 && body->dt_data.dt_text.dt_length > 4 * MAX_CALENDAR) return;
 
   size_t index = 0;
   char *decoded = NULL;

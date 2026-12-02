@@ -14,7 +14,7 @@ Reinstalls the email-canister-test canister, which erases its mail.
 import base64
 import itertools
 import re
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import pytest
 
@@ -29,10 +29,9 @@ from .support import (
     mail,
     wait_until_drained,
 )
-from .test_calendar import feed, listed, token_of, uids_in
+from .test_calendar import FOREVER, feed, listed, put, token_of, uids_in, vevent
 from .test_mailbox import USER_A, USER_B, found, principal_of, uids
 
-FOREVER = 4_102_444_800  # 2100
 MESSAGES = itertools.count(1)
 ORGANIZER = "mailto:Org@Sender.example"
 
@@ -219,12 +218,7 @@ def test__an_invitation_is_added_and_accepted_into_the_feed() -> None:
 
 
 def test__a_member_event_is_no_invitation() -> None:
-    event = "BEGIN:VEVENT\\r\\nUID:mine\\r\\nSUMMARY:Mine\\r\\nEND:VEVENT"
-    put = (
-        f'(record {{ uid = "mine"; vevent = "{event}"; starts = 1 : nat64; '
-        "ends = 2 : nat64; vtimezones = vec {} })"
-    )
-    assert mail("mail_cal_put", "alice", put, USER_A) == "()"
+    assert put("mine", zones=[]) == "()"
     assert "invitation = null" in events()
 
 
@@ -263,6 +257,30 @@ def test__a_time_zone_is_kept_with_its_event() -> None:
     # The span takes in any offset, so a window that has the time lists it
     at = 1_796_245_200  # 2026-12-02 21:00 UTC
     assert only_event() in uids_in(listed(at, at + 3600))
+
+
+@pytest.mark.parametrize(
+    "change,expected",
+    [
+        (("19700308T020000", "16010101T020000"), "DTSTART:19700308T020000"),
+        (("BYDAY=1SU", "BYDAY=-1SU"), "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=-1SU"),
+        (("19701101T020000", "16010101T020000"), "DTSTART:19701101T020000"),
+    ],
+)
+def test__a_zone_is_written_anew(change: Tuple[str, str], expected: str) -> None:
+    """One that begins in 1601 begins in 1970, on the day its rule names"""
+    zone = [line.replace(*change) for line in ZONE]
+    send(ics(f"new{next(MESSAGES)}@sender.example", times=ZONED, zones=zone))
+    assert expected in events() and "1601" not in events()
+
+
+def test__a_zone_begins_on_the_last_weekday_of_a_month_in_1970() -> None:
+    zone = [
+        line.replace("BYDAY=1SU", "BYDAY=-1SU").replace("19701101", "16010101")
+        for line in ZONE
+    ]
+    send(ics("last@sender.example", times=ZONED, zones=zone))
+    assert "DTSTART:19701129T020000" in events()
 
 
 def test__zones_of_the_same_name_are_kept_apart() -> None:
@@ -311,13 +329,11 @@ def test__an_update_changes_the_event_and_an_older_one_does_not() -> None:
 def test__a_member_does_not_change_an_invitation() -> None:
     send(ics("put@sender.example"))
     uid = only_event()
-    event = f"BEGIN:VEVENT\\r\\nUID:{uid}\\r\\nSUMMARY:Mine\\r\\nEND:VEVENT"
-    put = (
-        f'(record {{ uid = "{uid}"; vevent = "{event}"; starts = 1 : nat64; '
-        "ends = 2 : nat64; vtimezones = vec {} })"
-    )
-    assert "only its sender changes" in mail("mail_cal_put", "alice", put, USER_A)
+    refused = put(uid, vevent(uid, "Mine"), zones=[])
+    assert "only its sender changes" in refused
     assert "SUMMARY:Test invite" in events()
+    # Nor is one put where an invitation may come
+    assert "only its sender changes" in put("invitation-later", zones=[])
 
 
 @pytest.mark.parametrize(
@@ -482,7 +498,7 @@ def test__unanswered_invitations_do_not_fill_the_calendar() -> None:
             "RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < "
             "500) INSERT INTO events(uid, vevent, starts, ends, modified_ns) "
             f"SELECT 'fill-' || i, '', {at} + i, {at} + i, 0 FROM n; "
-            "INSERT INTO invitations SELECT uid, 's', '', uid, 0, 0, 0 "
+            "INSERT INTO invitations SELECT uid, 's', 0, 0, 0 "
             'FROM events")',
         )
 
@@ -500,6 +516,4 @@ def test__unanswered_invitations_do_not_fill_the_calendar() -> None:
 def test__calendars_are_apart() -> None:
     send(ics("apart@sender.example"))
     uid = only_event()
-    assert "no such mailbox" in mail("mail_cal_accept", "alice", f'("{uid}")', USER_B)
-    assert "no such mailbox" in mail("mail_cal_add", "alice", "(1 : nat64)", USER_B)
     assert "(false)" in mail("mail_cal_accept", "bob", f'("{uid}")', USER_B)

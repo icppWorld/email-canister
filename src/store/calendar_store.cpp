@@ -64,20 +64,14 @@ std::vector<std::string> unfolded(const std::vector<std::string_view> &raw) {
   return lines;
 }
 
-std::string upper(std::string s) {
-  for (char &c : s) {
-    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
-  }
-  return s;
-}
-
 // The component a BEGIN or END line names, in upper case, or empty for any
 // other line. A line is read in any case, as a parser reads it.
 std::string component_of(const std::string &line, std::string_view keyword) {
   const size_t colon = line.find(':');
-  if (colon == std::string::npos || upper(line.substr(0, colon)) != keyword)
+  if (colon == std::string::npos ||
+      ingest::upper_ascii(line.substr(0, colon)) != keyword)
     return "";
-  return upper(line.substr(colon + 1));
+  return ingest::upper_ascii(line.substr(colon + 1));
 }
 
 // A BEGIN or END line with parameters, which parsers read differently: some
@@ -85,7 +79,7 @@ std::string component_of(const std::string &line, std::string_view keyword) {
 bool has_parameters(const std::string &line) {
   const size_t cut = line.find_first_of(":;");
   if (cut == std::string::npos || line[cut] != ';') return false;
-  const std::string name = upper(line.substr(0, cut));
+  const std::string name = ingest::upper_ascii(line.substr(0, cut));
   return name == "BEGIN" || name == "END";
 }
 
@@ -108,7 +102,8 @@ std::string invalid_block(std::string_view block, std::string_view component,
     return "the block must be one " + std::string(component);
   // Subcomponents, such as a VALARM, must nest; the id is read only on the
   // block's own component, once
-  const std::string id_name = upper(id_line.substr(0, id_line.find(':')));
+  const std::string id_name =
+      ingest::upper_ascii(id_line.substr(0, id_line.find(':')));
   std::vector<std::string> open;
   int ids = 0;
   for (size_t i = 1; i + 1 < lines.size(); ++i) {
@@ -127,8 +122,8 @@ std::string invalid_block(std::string_view block, std::string_view component,
         return "the block's components do not nest";
       open.pop_back();
     } else if (open.empty() &&
-               upper(lines[i].substr(0, lines[i].find_first_of(":;"))) ==
-                   id_name) {
+               ingest::upper_ascii(lines[i].substr(
+                   0, lines[i].find_first_of(":;"))) == id_name) {
       if (lines[i] != id_line) return "the block has another " + id_name;
       ++ids;
     }
@@ -140,12 +135,16 @@ std::string invalid_block(std::string_view block, std::string_view component,
   return "";
 }
 
-enum InvitationState : int64_t { Unanswered = 0, Accepted = 1, Deleted = 2 };
+// Of an invitation; 0 is not answered
+enum InvitationState : int64_t { Accepted = 1, Deleted = 2 };
+
+// An invitation's event has a uid that starts so, and no other event
+const std::string_view k_invitation_prefix = "invitation-";
 
 // The line of an invitation's block that a cancellation changes: the block is
 // ours, so it has this line once, and no text in it holds a line break
-const std::string_view k_confirmed = "\r\nSTATUS:CONFIRMED\r\n";
-const std::string_view k_cancelled = "\r\nSTATUS:CANCELLED\r\n";
+const std::string k_confirmed = "\r\nSTATUS:CONFIRMED\r\n";
+const std::string k_cancelled = "\r\nSTATUS:CANCELLED\r\n";
 
 std::string invalid_event(const Event &event) {
   if (!plain_name(event.uid, k_max_uid, "@._-"))
@@ -220,18 +219,20 @@ std::string digest(const std::string &text) {
 
 // The uid of an invitation's event: only the same sender, naming the same
 // organizer and event, gets to it
-std::string invitation_uid(const std::string &sender,
-                           const ingest::Invitation &invitation) {
-  return "invitation-" +
-         digest(sender + "\n" + invitation.organizer + "\n" + invitation.uid);
+std::string invitation_uid(const ingest::Invitation &invitation) {
+  return std::string(k_invitation_prefix) +
+         digest(invitation.sender + "\n" + invitation.organizer + "\n" +
+                invitation.uid);
 }
 
-// The zones of an invitation, or nullopt when they cannot be read
-std::optional<std::vector<TimeZone>> invitation_zones(sqlite3 *file,
+const char *const k_select_invitation_zones =
+    "SELECT tzid, block FROM invitation_zones WHERE uid = ? ORDER BY tzid";
+
+// The zones of an invitation, or nullopt when they cannot be read. `select`
+// is k_select_invitation_zones, prepared once for many invitations.
+std::optional<std::vector<TimeZone>> invitation_zones(db::Stmt &select,
                                                       const std::string &uid) {
-  db::Stmt select(file, "SELECT tzid, block FROM invitation_zones "
-                        "WHERE uid = ? ORDER BY tzid");
-  if (!select) return std::nullopt;
+  select.reset();
   select.text(1, uid);
   std::vector<TimeZone> out;
   while (select.row())
@@ -246,11 +247,63 @@ void replace_first(std::string &text, const std::string &from,
   if (at != std::string::npos) text.replace(at, from.size(), to);
 }
 
-bool remove_invitation_event(sqlite3 *file, const std::string &uid) {
+// Removes the event; db::changes() then says whether there was one
+bool remove_event(sqlite3 *file, const std::string &uid) {
   db::Stmt zones(file, "DELETE FROM invitation_zones WHERE uid = ?");
   db::Stmt event(file, "DELETE FROM events WHERE uid = ?");
   return zones && event && zones.text(1, uid).done() &&
          event.text(1, uid).done();
+}
+
+bool remove_invitation(sqlite3 *file, const std::string &uid) {
+  db::Stmt row(file, "DELETE FROM invitations WHERE uid = ?");
+  return row && row.text(1, uid).done() && remove_event(file, uid);
+}
+
+// Leaves of an invitation's zones those the feed must have right before its
+// event: not the ones `served` has, by name. One whose name another zone has
+// gets a name of its own, in `vevent` too. False when that name is taken as
+// well, by a zone made up to have it.
+bool zones_to_serve(const std::map<std::string, std::string> &served,
+                    std::vector<TimeZone> &zones, std::string &vevent) {
+  std::vector<TimeZone> out;
+  for (TimeZone &zone : zones) {
+    auto taken = served.find(zone.tzid);
+    if (taken != served.end() && taken->second != zone.block) {
+      const std::string name =
+          zone.tzid + "-" + digest(zone.block).substr(0, 8);
+      for (const char *property : {"\r\nDTSTART", "\r\nDTEND"})
+        replace_first(vevent, property + (";TZID=" + zone.tzid + ":"),
+                      property + (";TZID=" + name + ":"));
+      replace_first(zone.block, "\r\nTZID:" + zone.tzid + "\r\n",
+                    "\r\nTZID:" + name + "\r\n");
+      zone.tzid = name;
+      taken = served.find(name);
+    }
+    if (taken == served.end()) out.push_back(std::move(zone));
+    else if (taken->second != zone.block) return false;
+  }
+  zones = std::move(out);
+  return true;
+}
+
+// Adds or replaces the event's row, and returns its id
+std::optional<int64_t> upsert_event(sqlite3 *file, const Event &event) {
+  db::Stmt upsert(file,
+                  "INSERT INTO events(uid, vevent, starts, ends, modified_ns) "
+                  "VALUES(?1, ?2, ?3, ?4, ?5) ON CONFLICT(uid) DO UPDATE SET "
+                  "vevent = ?2, starts = ?3, ends = ?4, modified_ns = ?5 "
+                  "RETURNING id");
+  if (!upsert || !upsert.text(1, event.uid)
+                      .text(2, event.vevent)
+                      .integer(3, event.starts)
+                      .integer(4, event.ends)
+                      .integer(5, event.modified_ns)
+                      .row())
+    return std::nullopt;
+  const int64_t id = upsert.column_integer(0);
+  if (!upsert.done()) return std::nullopt;
+  return id;
 }
 
 // Whether one more invitation fits. At the cap, an unanswered one that is
@@ -261,9 +314,7 @@ std::optional<bool> invitation_fits(sqlite3 *file, int64_t now_seconds) {
   db::Stmt over(file, "SELECT i.uid FROM invitations i JOIN events e "
                       "ON e.uid = i.uid WHERE i.state = 0 AND e.ends < ? "
                       "ORDER BY e.ends LIMIT 1");
-  db::Stmt remove(file, "DELETE FROM invitations WHERE uid = ?");
-  if (!events || !unanswered || !over || !remove || !events.row() ||
-      !unanswered.row())
+  if (!events || !unanswered || !over || !events.row() || !unanswered.row())
     return std::nullopt;
   if (events.column_integer(0) >= k_max_events) return false;
   if (unanswered.column_integer(0) < k_max_unanswered) return true;
@@ -273,8 +324,7 @@ std::optional<bool> invitation_fits(sqlite3 *file, int64_t now_seconds) {
   }
   const std::string uid = over.column_text(0);
   over.reset();
-  if (!remove_invitation_event(file, uid) || !remove.text(1, uid).done())
-    return std::nullopt;
+  if (!remove_invitation(file, uid)) return std::nullopt;
   return true;
 }
 
@@ -293,7 +343,8 @@ std::optional<EventPage> list_events(const Mailbox &box, int64_t from,
                   "WHERE ends >= ?1 "
                   "AND (ends > ?1 OR ends = starts) AND starts < ?2 "
                   "AND id > ?3 ORDER BY id LIMIT ?4");
-  if (!select) return std::nullopt;
+  db::Stmt select_zones(box.file, k_select_invitation_zones);
+  if (!select || !select_zones) return std::nullopt;
   select.integer(1, from).integer(2, to).integer(3, cursor.value_or(0));
   select.integer(4, limit + 1);
   EventPage page;
@@ -309,7 +360,7 @@ std::optional<EventPage> list_events(const Mailbox &box, int64_t from,
     size_t size = e.vevent.size();
     if (!select.column_is_null(6)) {
       std::optional<std::vector<TimeZone>> zones =
-          invitation_zones(box.file, e.uid);
+          invitation_zones(select_zones, e.uid);
       if (!zones) return std::nullopt;
       for (const TimeZone &z : *zones)
         size += z.block.size();
@@ -332,17 +383,15 @@ std::optional<EventPage> list_events(const Mailbox &box, int64_t from,
 
 std::optional<std::string> put_event(const Mailbox &box, const Event &event,
                                      const std::vector<TimeZone> &zones) {
+  if (event.uid.compare(0, k_invitation_prefix.size(), k_invitation_prefix) ==
+      0)
+    return "the event is an invitation, which only its sender changes";
   std::string why = invalid_event(event);
   if (why.empty()) why = invalid_zones(zones);
   if (!why.empty()) return why;
 
   MailboxWrite write(box);
   if (!write) return std::nullopt;
-  db::Stmt invited(box.file, "SELECT 1 FROM invitations WHERE uid = ?");
-  if (!invited) return std::nullopt;
-  if (invited.text(1, event.uid).row())
-    return "the event is an invitation, which only its sender changes";
-  if (invited.failed()) return std::nullopt;
   db::Stmt known(box.file, "SELECT id FROM events WHERE uid = ?");
   if (!known) return std::nullopt;
   if (!known.text(1, event.uid).row()) {
@@ -353,20 +402,8 @@ std::optional<std::string> put_event(const Mailbox &box, const Event &event,
       return "the calendar is full: it holds " + std::to_string(k_max_events) +
              " events";
   }
-  db::Stmt upsert(box.file,
-                  "INSERT INTO events(uid, vevent, starts, ends, modified_ns) "
-                  "VALUES(?1, ?2, ?3, ?4, ?5) ON CONFLICT(uid) DO UPDATE SET "
-                  "vevent = ?2, starts = ?3, ends = ?4, modified_ns = ?5 "
-                  "RETURNING id");
-  if (!upsert || !upsert.text(1, event.uid)
-                      .text(2, event.vevent)
-                      .integer(3, event.starts)
-                      .integer(4, event.ends)
-                      .integer(5, event.modified_ns)
-                      .row())
-    return std::nullopt;
-  const int64_t id = upsert.column_integer(0);
-  if (!upsert.done()) return std::nullopt;
+  const std::optional<int64_t> id = upsert_event(box.file, event);
+  if (!id) return std::nullopt;
 
   // The event names these zones now, and only these
   db::Stmt forget(box.file, "DELETE FROM event_zones WHERE event_id = ?");
@@ -377,13 +414,13 @@ std::optional<std::string> put_event(const Mailbox &box, const Event &event,
                 "INSERT OR IGNORE INTO zones(tzid, block) VALUES(?1, ?2)");
   db::Stmt name(box.file, "INSERT OR IGNORE INTO event_zones(event_id, tzid) "
                           "VALUES(?, ?)");
-  if (!forget || !zone || !name || !forget.integer(1, id).done())
+  if (!forget || !zone || !name || !forget.integer(1, *id).done())
     return std::nullopt;
   for (const TimeZone &z : zones) {
     zone.reset();
     name.reset();
     if (!zone.text(1, z.tzid).text(2, z.block).done() ||
-        !name.integer(1, id).text(2, z.tzid).done())
+        !name.integer(1, *id).text(2, z.tzid).done())
       return std::nullopt;
   }
   if (!drop_unused_zones(box.file)) return std::nullopt;
@@ -402,11 +439,8 @@ std::optional<bool> delete_event(const Mailbox &box, const std::string &uid) {
   db::Stmt names(box.file, "DELETE FROM event_zones WHERE event_id IN "
                            "(SELECT id FROM events WHERE uid = ?)");
   db::Stmt invited(box.file, "UPDATE invitations SET state = 2 WHERE uid = ?");
-  db::Stmt zones(box.file, "DELETE FROM invitation_zones WHERE uid = ?");
-  db::Stmt remove(box.file, "DELETE FROM events WHERE uid = ?");
-  if (!write || !names || !invited || !zones || !remove ||
-      !names.text(1, uid).done() || !invited.text(1, uid).done() ||
-      !zones.text(1, uid).done() || !remove.text(1, uid).done())
+  if (!write || !names || !invited || !names.text(1, uid).done() ||
+      !invited.text(1, uid).done() || !remove_event(box.file, uid))
     return std::nullopt;
   if (db::changes(box.file) == 0) return false; // rolled back: nothing changed
   if (!drop_unused_zones(box.file) || !write.commit()) return std::nullopt;
@@ -425,24 +459,18 @@ std::optional<bool> accept_invitation(const Mailbox &box,
 }
 
 Applied apply_invitation(sqlite3 *file, int64_t message_uid,
-                         const std::string &sender,
                          const ingest::Invitation &invitation, int64_t now_ns,
                          bool by_member) {
-  const std::string from = ingest::lower_ascii(sender);
-  const std::string uid = invitation_uid(from, invitation);
+  const std::string uid = invitation_uid(invitation);
+  const auto version = std::make_pair(invitation.sequence, invitation.stamp);
+  auto stored = version;
   std::optional<int64_t> state;
-  bool older = false;
-  bool newer = true;
   {
     db::Stmt known(file, "SELECT sequence, stamp, state FROM invitations "
                          "WHERE uid = ?");
     if (!known) return Applied::Failed;
     if (known.text(1, uid).row()) {
-      const auto stored =
-          std::make_pair(known.column_integer(0), known.column_integer(1));
-      const auto got = std::make_pair(invitation.sequence, invitation.stamp);
-      older = got < stored;
-      newer = got > stored;
+      stored = {known.column_integer(0), known.column_integer(1)};
       state = known.column_integer(2);
     } else if (known.failed()) {
       return Applied::Failed;
@@ -456,20 +484,17 @@ Applied apply_invitation(sqlite3 *file, int64_t message_uid,
 
   if (invitation.cancel) {
     if (!live) return Applied::Refused;
-    if (older) return Applied::Unchanged;
-    db::Stmt read(file, "SELECT vevent FROM events WHERE uid = ?");
-    db::Stmt change(file, "UPDATE events SET vevent = ?, modified_ns = ? "
-                          "WHERE uid = ?");
+    if (version < stored) return Applied::Unchanged;
+    db::Stmt change(file, "UPDATE events SET vevent = replace(vevent, ?, ?), "
+                          "modified_ns = ? WHERE uid = ?");
     db::Stmt number(file, "UPDATE invitations SET sequence = ?, stamp = ? "
                           "WHERE uid = ?");
-    if (!read || !change || !number) return Applied::Failed;
-    if (!read.text(1, uid).row()) {
-      return read.failed() ? Applied::Failed : Applied::Refused;
-    }
-    std::string vevent = read.column_text(0);
-    read.reset();
-    replace_first(vevent, std::string(k_confirmed), std::string(k_cancelled));
-    if (!change.text(1, vevent).integer(2, now_ns).text(3, uid).done() ||
+    if (!change || !number ||
+        !change.text(1, k_confirmed)
+             .text(2, k_cancelled)
+             .integer(3, now_ns)
+             .text(4, uid)
+             .done() ||
         !number.integer(1, invitation.sequence)
              .integer(2, invitation.stamp)
              .text(3, uid)
@@ -479,15 +504,15 @@ Applied apply_invitation(sqlite3 *file, int64_t message_uid,
     return Applied::Changed;
   }
 
-  if (live && !newer) {
+  if (live && version <= stored)
     return remember() ? Applied::Unchanged : Applied::Failed;
-  }
   if (state && !live && !by_member) return Applied::Unchanged;
 
   Event event;
   event.uid = uid;
   event.starts = invitation.starts;
   event.ends = invitation.ends;
+  event.modified_ns = now_ns;
   std::vector<std::string> lines = {"BEGIN:VEVENT", "UID:" + uid};
   lines.insert(lines.end(), invitation.lines.begin(), invitation.lines.end());
   lines.emplace_back("STATUS:CONFIRMED");
@@ -505,32 +530,20 @@ Applied apply_invitation(sqlite3 *file, int64_t message_uid,
     if (!*fits) return Applied::Refused;
   }
 
-  db::Stmt put(file,
-               "INSERT INTO events(uid, vevent, starts, ends, modified_ns) "
-               "VALUES(?1, ?2, ?3, ?4, ?5) ON CONFLICT(uid) DO UPDATE SET "
-               "vevent = ?2, starts = ?3, ends = ?4, modified_ns = ?5");
   // A deleted one a member adds again is not answered yet
   db::Stmt row(file,
-               "INSERT INTO invitations(uid, sender, organizer, source_uid, "
-               "sequence, stamp, state) VALUES(?1, ?2, ?3, ?4, ?5, ?6, 0) "
-               "ON CONFLICT(uid) DO UPDATE SET sequence = ?5, stamp = ?6, "
+               "INSERT INTO invitations(uid, sender, sequence, stamp, state) "
+               "VALUES(?1, ?2, ?3, ?4, 0) "
+               "ON CONFLICT(uid) DO UPDATE SET sequence = ?3, stamp = ?4, "
                "state = iif(state = 2, 0, state)");
   db::Stmt forget(file, "DELETE FROM invitation_zones WHERE uid = ?");
   db::Stmt zone(file, "INSERT INTO invitation_zones(uid, tzid, block) "
                       "VALUES(?, ?, ?)");
-  if (!put || !row || !forget || !zone ||
-      !put.text(1, uid)
-           .text(2, event.vevent)
-           .integer(3, event.starts)
-           .integer(4, event.ends)
-           .integer(5, now_ns)
-           .done() ||
+  if (!row || !forget || !zone || !upsert_event(file, event) ||
       !row.text(1, uid)
-           .text(2, from)
-           .text(3, invitation.organizer)
-           .text(4, invitation.uid)
-           .integer(5, invitation.sequence)
-           .integer(6, invitation.stamp)
+           .text(2, invitation.sender)
+           .integer(3, invitation.sequence)
+           .integer(4, invitation.stamp)
            .done() ||
       !forget.text(1, uid).done())
     return Applied::Failed;
@@ -542,17 +555,14 @@ Applied apply_invitation(sqlite3 *file, int64_t message_uid,
   return remember() ? Applied::Changed : Applied::Failed;
 }
 
-bool drop_unanswered(sqlite3 *file, int64_t message_uid) {
-  std::string uid;
+bool drop_unanswered(sqlite3 *file, const std::string &uid) {
   {
-    db::Stmt find(file, "SELECT i.uid FROM messages m JOIN invitations i "
-                        "ON i.uid = m.invite WHERE m.uid = ? AND i.state = 0");
+    db::Stmt find(file, "SELECT 1 FROM invitations WHERE uid = ? "
+                        "AND state = 0");
     if (!find) return false;
-    if (!find.integer(1, message_uid).row()) return !find.failed();
-    uid = find.column_text(0);
+    if (!find.text(1, uid).row()) return !find.failed();
   }
-  db::Stmt row(file, "DELETE FROM invitations WHERE uid = ?");
-  return row && remove_invitation_event(file, uid) && row.text(1, uid).done();
+  return remove_invitation(file, uid);
 }
 
 std::optional<std::string> feed_token(int64_t mailbox) {
@@ -616,41 +626,24 @@ std::optional<std::string> feed(sqlite3 *file, const std::string &name,
                         "AND (i.uid IS NULL OR i.state = 1) "
                         "ORDER BY e.starts DESC, e.id DESC");
   db::Stmt block(file, "SELECT vevent FROM events WHERE id = ?");
-  if (!events || !block) return std::nullopt;
+  db::Stmt select_zones(file, k_select_invitation_zones);
+  if (!events || !block || !select_zones) return std::nullopt;
   events.integer(1, now_seconds - k_feed_past_seconds);
   while (events.row()) {
     block.reset();
     if (!block.integer(1, events.column_integer(0)).row()) return std::nullopt;
     std::string text = block.column_text(0);
-    // An invitation's zones come right before the first event in them, under
-    // a name of their own when another zone in the file has theirs
     std::string before;
     std::vector<TimeZone> added;
-    bool readable = true;
     if (!events.column_is_null(1)) {
-      const std::optional<std::vector<TimeZone>> zones =
-          invitation_zones(file, events.column_text(1));
+      std::optional<std::vector<TimeZone>> zones =
+          invitation_zones(select_zones, events.column_text(1));
       if (!zones) return std::nullopt;
-      for (TimeZone zone : *zones) {
-        std::string name = zone.tzid;
-        const auto taken = served.find(name);
-        if (taken != served.end() && taken->second != zone.block) {
-          name += "-" + digest(zone.block).substr(0, 8);
-          for (const char *property : {"\r\nDTSTART", "\r\nDTEND"})
-            replace_first(text, property + (";TZID=" + zone.tzid + ":"),
-                          property + (";TZID=" + name + ":"));
-          replace_first(zone.block, "\r\nTZID:" + zone.tzid + "\r\n",
-                        "\r\nTZID:" + name + "\r\n");
-        }
-        const auto same = served.find(name);
-        if (same != served.end() && same->second == zone.block) continue;
-        // A zone made up to have that very name
-        if (same != served.end()) readable = false;
+      if (!zones_to_serve(served, *zones, text)) continue;
+      for (const TimeZone &zone : *zones)
         before += zone.block + "\r\n";
-        added.push_back({name, zone.block});
-      }
+      added = std::move(*zones);
     }
-    if (!readable) continue;
     if (out.size() + before.size() + text.size() + 2 + end.size() >
         k_max_feed_bytes)
       break;

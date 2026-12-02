@@ -1,7 +1,6 @@
 #include "invitation.h"
 
 #include <algorithm>
-#include <array>
 #include <string_view>
 #include <utility>
 
@@ -11,15 +10,14 @@ namespace ingest {
 
 namespace {
 
-const size_t k_max_depth = 8;        // components inside components
-const size_t k_max_observances = 20; // of one time zone
-const size_t k_max_zone_name = 32;   // so that no line naming it is folded
-const size_t k_max_summary = 1000;   // bytes
+const size_t k_max_depth = 8;       // components inside components
+const size_t k_max_observances = 8; // of one time zone
+const size_t k_max_zone_name = 32;  // so that no line naming it is folded
+const size_t k_max_summary = 1000;  // bytes
 const size_t k_max_location = 1000;
 const size_t k_max_description = 8000;
 const size_t k_max_source_uid = 1000;
 const size_t k_max_organizer = 320;
-const int64_t k_max_sequence = 1'000'000'000;
 const int64_t k_day = 86400;
 const int64_t k_max_length = 366 * k_day; // of an event
 // Times in no known offset are within this of the same times in UTC
@@ -52,9 +50,9 @@ struct Component {
   }
 };
 
-std::string upper(std::string s) {
+std::string lower_ascii(std::string s) {
   for (char &c : s) {
-    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
   }
   return s;
 }
@@ -77,7 +75,7 @@ std::optional<Line> parse_line(const std::string &text) {
   Line out;
   size_t at = text.find_first_of(":;");
   if (at == std::string::npos || at == 0) return std::nullopt;
-  out.name = upper(text.substr(0, at));
+  out.name = upper_ascii(text.substr(0, at));
   while (text[at] == ';') {
     const size_t equals = text.find_first_of("=:;", at + 1);
     if (equals == std::string::npos || text[equals] != '=') return std::nullopt;
@@ -90,7 +88,7 @@ std::optional<Line> parse_line(const std::string &text) {
       else value.push_back(text[i]);
     }
     if (i >= text.size()) return std::nullopt;
-    out.params.emplace_back(upper(text.substr(at + 1, equals - at - 1)),
+    out.params.emplace_back(upper_ascii(text.substr(at + 1, equals - at - 1)),
                             std::move(value));
     at = i;
   }
@@ -121,14 +119,14 @@ std::optional<Component> parse(const std::string &ics) {
     if (text.empty()) continue;
     std::optional<Line> line = parse_line(text);
     if (line && line->name == "BEGIN") {
-      const std::string name = upper(line->value);
+      const std::string name = upper_ascii(line->value);
       // One calendar, and nothing outside it
       if (open.empty() && (calendar || name != "VCALENDAR"))
         return std::nullopt;
       if (open.size() >= k_max_depth) return std::nullopt;
       open.push_back(Component{name, {}, {}});
     } else if (line && line->name == "END") {
-      if (open.empty() || open.back().name != upper(line->value))
+      if (open.empty() || open.back().name != upper_ascii(line->value))
         return std::nullopt;
       Component done = std::move(open.back());
       open.pop_back();
@@ -144,7 +142,7 @@ std::optional<Component> parse(const std::string &ics) {
 
 // A TEXT value as the sender escaped it, on one line and of `max` bytes at
 // most, cut inside no character and no escape
-std::string text_value(const std::string &value, size_t max) {
+std::string clean_text(const std::string &value, size_t max) {
   std::string out = value.substr(0, max);
   if (value.size() > max) {
     size_t cut = max;
@@ -161,6 +159,12 @@ std::string text_value(const std::string &value, size_t max) {
     ++slashes;
   if (slashes % 2 == 1) out.pop_back();
   return out;
+}
+
+int64_t days_in_month(int64_t year, int month) {
+  const int64_t next = month == 12 ? days_from_civil(year + 1, 1, 1)
+                                   : days_from_civil(year, month + 1, 1);
+  return next - days_from_civil(year, month, 1);
 }
 
 enum class Form { Date, Utc, Local };
@@ -184,14 +188,9 @@ std::optional<When> parse_time(const std::string &value, int64_t min_year) {
   const int64_t day = number(s.substr(6, 2));
   if (year < min_year || year > 2100 || month < 1 || month > 12)
     return std::nullopt;
-  const std::array<int, 12> lengths = {31, 28, 31, 30, 31, 30,
-                                       31, 31, 30, 31, 30, 31};
-  const bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-  const int64_t last =
-      lengths[static_cast<size_t>(month - 1)] + (month == 2 && leap ? 1 : 0);
-  if (day < 1 || day > last) return std::nullopt;
-  out.seconds = k_day * days_from_civil(year, static_cast<int>(month),
-                                        static_cast<int>(day));
+  const auto m = static_cast<int>(month);
+  if (day < 1 || day > days_in_month(year, m)) return std::nullopt;
+  out.seconds = k_day * days_from_civil(year, m, static_cast<int>(day));
   if (s.size() == 8) {
     out.form = Form::Date;
     return out;
@@ -270,65 +269,92 @@ bool is_offset(const std::string &value) {
          number(std::string_view(value).substr(3, 2)) < 60;
 }
 
+// A change of the clocks once a year, on the nth of a weekday in a month
+struct Yearly {
+  int month{0};
+  int nth{0};     // 1 to 4, or -1 to -4 from the month's end
+  int weekday{0}; // 0 is Sunday
+  std::string until;
+};
+
+const std::string_view k_weekdays = "SUMOTUWETHFRSA";
+
 // 2SU or -1SU
-bool is_nth_weekday(std::string_view s) {
+bool read_nth_weekday(std::string_view s, Yearly &out) {
+  const bool from_end = !s.empty() && s[0] == '-';
   if (!s.empty() && (s[0] == '-' || s[0] == '+')) s.remove_prefix(1);
-  if (s.size() != 3 || s[0] < '1' || s[0] > '5') return false;
-  const std::string_view day = s.substr(1);
-  return day == "SU" || day == "MO" || day == "TU" || day == "WE" ||
-         day == "TH" || day == "FR" || day == "SA";
+  if (s.size() != 3 || s[0] < '1' || s[0] > '4') return false;
+  const size_t at = k_weekdays.find(s.substr(1));
+  if (at == std::string_view::npos || at % 2 != 0) return false;
+  out.nth = from_end ? '0' - s[0] : s[0] - '0';
+  out.weekday = static_cast<int>(at / 2);
+  return true;
 }
 
-// A change of the clocks once a year, such as
-// FREQ=YEARLY;BYMONTH=3;BYDAY=2SU, written anew, or empty for any other rule:
-// a rule that never matches, or matches each second, would hang its reader
-std::string yearly_rule(const std::string &value) {
+// FREQ=YEARLY;BYMONTH=3;BYDAY=2SU, or nullopt for any other rule: one that
+// never matches, or matches each second, would hang its reader
+std::optional<Yearly> read_yearly(const std::string &value) {
+  Yearly out;
   bool yearly = false;
-  std::string month;
-  std::string day;
-  std::string until;
   size_t start = 0;
   while (start <= value.size()) {
     size_t end = value.find(';', start);
     if (end == std::string::npos) end = value.size();
-    const std::string part = upper(value.substr(start, end - start));
+    const std::string part = upper_ascii(value.substr(start, end - start));
     start = end + 1;
     const size_t equals = part.find('=');
-    if (equals == std::string::npos) return "";
+    if (equals == std::string::npos) return std::nullopt;
     const std::string key = part.substr(0, equals);
     const std::string rest = part.substr(equals + 1);
     if (key == "FREQ") {
-      if (rest != "YEARLY") return "";
+      if (rest != "YEARLY") return std::nullopt;
       yearly = true;
     } else if (key == "INTERVAL") {
-      if (rest != "1") return "";
+      if (rest != "1") return std::nullopt;
     } else if (key == "WKST") {
       continue; // says nothing of a yearly date
     } else if (key == "BYMONTH") {
       if (!digits(rest) || rest.size() > 2 || number(rest) < 1 ||
           number(rest) > 12)
-        return "";
-      month = rest;
+        return std::nullopt;
+      out.month = static_cast<int>(number(rest));
     } else if (key == "BYDAY") {
-      if (!is_nth_weekday(rest)) return "";
-      day = rest;
+      if (!read_nth_weekday(rest, out)) return std::nullopt;
     } else if (key == "UNTIL") {
-      if (!parse_time(rest, 1601)) return "";
-      until = rest;
+      // Events are from 1970 on
+      if (!parse_time(rest, 1970)) return std::nullopt;
+      out.until = rest;
     } else {
-      return "";
+      return std::nullopt;
     }
   }
-  if (!yearly || month.empty() || day.empty()) return "";
-  return "FREQ=YEARLY;BYMONTH=" + month + ";BYDAY=" + day +
-         (until.empty() ? "" : ";UNTIL=" + until);
+  if (!yearly || out.month == 0 || out.nth == 0) return std::nullopt;
+  return out;
 }
 
-std::optional<InvitationZone> zone_of(const Component &zone) {
-  const Line *tzid = zone.line("TZID");
-  if (tzid == nullptr) return std::nullopt;
+// The day the rule names in 1970, as iCalendar writes it. 1 January 1970 is a
+// Thursday.
+std::string day_in_1970(const Yearly &rule) {
+  const int64_t first = days_from_civil(1970, rule.month, 1);
+  const int64_t length = days_in_month(1970, rule.month);
+  int64_t day = 0;
+  if (rule.nth > 0) {
+    const int64_t weekday = (first + 4) % 7;
+    day = 1 + (rule.weekday - weekday + 7) % 7 + 7 * (rule.nth - 1);
+  } else {
+    const int64_t weekday = (first + length - 1 + 4) % 7;
+    day = length - (weekday - rule.weekday + 7) % 7 + 7 * (rule.nth + 1);
+  }
+  const auto two = [](int64_t n) {
+    return (n < 10 ? "0" : "") + std::to_string(n);
+  };
+  return "1970" + two(rule.month) + two(day);
+}
+
+std::optional<InvitationZone> zone_of(const Component &zone,
+                                      const std::string &name) {
   InvitationZone out;
-  out.tzid = zone_name(tzid->value);
+  out.tzid = name;
   out.lines = {"BEGIN:VTIMEZONE", "TZID:" + out.tzid};
   size_t observances = 0;
   for (const Component &part : zone.children) {
@@ -343,18 +369,28 @@ std::optional<InvitationZone> zone_of(const Component &zone) {
       return std::nullopt;
     const std::optional<When> begins = parse_time(start->value, 1601);
     if (!begins || begins->form != Form::Local) return std::nullopt;
+    std::string start_value = begins->value;
+    std::string rule_line;
+    if (const Line *rule = part.line("RRULE")) {
+      const std::optional<Yearly> yearly = read_yearly(rule->value);
+      if (!yearly) return std::nullopt;
+      // Some zones begin in 1601, and each year costs whoever reads the rule
+      if (begins->seconds < 0)
+        start_value = day_in_1970(*yearly) + start_value.substr(8);
+      rule_line = "RRULE:FREQ=YEARLY;BYMONTH=" + std::to_string(yearly->month) +
+                  ";BYDAY=" + std::to_string(yearly->nth) +
+                  std::string(k_weekdays.substr(
+                      static_cast<size_t>(yearly->weekday) * 2, 2));
+      if (!yearly->until.empty()) rule_line += ";UNTIL=" + yearly->until;
+    }
     out.lines.push_back("BEGIN:" + part.name);
-    out.lines.push_back("DTSTART:" + begins->value);
+    out.lines.push_back("DTSTART:" + start_value);
     out.lines.push_back("TZOFFSETFROM:" + from->value);
     out.lines.push_back("TZOFFSETTO:" + to->value);
-    if (const Line *rule = part.line("RRULE")) {
-      const std::string yearly = yearly_rule(rule->value);
-      if (yearly.empty()) return std::nullopt;
-      out.lines.push_back("RRULE:" + yearly);
-    }
+    if (!rule_line.empty()) out.lines.push_back(rule_line);
     out.lines.push_back("END:" + part.name);
   }
-  if (observances == 0 || out.tzid.empty()) return std::nullopt;
+  if (observances == 0) return std::nullopt;
   out.lines.push_back("END:VTIMEZONE");
   return out;
 }
@@ -368,7 +404,7 @@ bool add_zone(const Component &calendar, const When &time, Invitation &out) {
     if (c.name != "VTIMEZONE") continue;
     const Line *tzid = c.line("TZID");
     if (tzid == nullptr || tzid->value != time.tzid) continue;
-    std::optional<InvitationZone> zone = zone_of(c);
+    std::optional<InvitationZone> zone = zone_of(c, name);
     if (!zone) return false;
     for (const InvitationZone &known : out.zones) {
       if (known.tzid == name) return known.lines == zone->lines;
@@ -434,20 +470,20 @@ bool read_times(const Component &calendar, const Component &event,
 
 } // namespace
 
-std::string lower_ascii(std::string s) {
+std::string upper_ascii(std::string s) {
   for (char &c : s) {
-    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
   }
   return s;
 }
 
-std::optional<Invitation> read_invitation(const std::string &ics) {
-  if (ics.size() > k_max_invitation_bytes) return std::nullopt;
+std::optional<Invitation> read_invitation(const std::string &ics,
+                                          const std::string &sender) {
   const std::optional<Component> calendar = parse(ics);
   if (!calendar) return std::nullopt;
   const Line *method = calendar->line("METHOD");
   if (method == nullptr) return std::nullopt;
-  const std::string kind = upper(method->value);
+  const std::string kind = upper_ascii(method->value);
   if (kind != "REQUEST" && kind != "CANCEL") return std::nullopt;
 
   const Component *event = nullptr;
@@ -466,11 +502,11 @@ std::optional<Invitation> read_invitation(const std::string &ics) {
 
   Invitation out;
   out.cancel = kind == "CANCEL";
+  out.sender = lower_ascii(sender);
   out.uid = uid->value;
   out.organizer = address_of(event->line("ORGANIZER"));
   if (const Line *sequence = event->line("SEQUENCE")) {
-    if (!digits(sequence->value) || sequence->value.size() > 10 ||
-        number(sequence->value) > k_max_sequence)
+    if (!digits(sequence->value) || sequence->value.size() > 9)
       return std::nullopt;
     out.sequence = number(sequence->value);
   }
@@ -491,7 +527,7 @@ std::optional<Invitation> read_invitation(const std::string &ics) {
   const auto add_text = [&](const char *name, size_t max) {
     const Line *line = event->line(name);
     if (line == nullptr) return;
-    const std::string value = text_value(line->value, max);
+    const std::string value = clean_text(line->value, max);
     if (!value.empty()) out.lines.push_back(std::string(name) + ":" + value);
   };
   add_text("SUMMARY", k_max_summary);
