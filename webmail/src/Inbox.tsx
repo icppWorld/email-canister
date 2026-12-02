@@ -19,6 +19,7 @@ import {
   MESSAGE_QUARANTINED,
   MESSAGE_QUEUED,
   type Mailbox,
+  type Retention,
   type SeenBy,
   type Summary,
 } from './api'
@@ -35,6 +36,7 @@ import {
 } from './format'
 import { Icon, type IconName } from './Icon'
 import { MessageBody } from './MessageBody'
+import { ExpiryBadge, RetentionLine } from './Retention'
 import {
   deliveredVia,
   frameBody,
@@ -92,9 +94,9 @@ type MoreAction = {
 }
 
 // What a move did, as the canister replied: the uids it moved, how many it
-// deleted for good instead (mail moved into Spam more than 30 days after it
-// arrived), and how many it did neither to, being no longer in the folder, as
-// when another member moved them
+// deleted for good instead (mail moved into Spam that arrived longer ago than
+// Spam keeps mail), and how many it did neither to, being no longer in the
+// folder, as when another member moved them
 type Moved = { moved: bigint[]; deleted: number; gone: number }
 
 // A move of many messages, in parts the canister takes. Returns the uids it
@@ -129,7 +131,10 @@ function movedText(
   const text = noteOf(
     [
       [moved.length, `moved to ${to}${also && ` and ${also}`}`],
-      [deleted, `deleted for good: ${they} arrived more than 30 days ago`],
+      [
+        deleted,
+        `deleted for good: ${they} arrived longer ago than Spam keeps mail`,
+      ],
       [gone, noLongerHere(gone)],
     ],
     'Message'
@@ -143,8 +148,8 @@ function movedText(
 // went with them, only once all are back. A move refused before anything
 // moved leaves all as it was, so the same Undo can be tried again; after
 // that, the note says what was done and what was not. Mail moved back into
-// Spam more than 30 days after it arrived is deleted instead, which the note
-// says. Without messages it changes only the blocks, and the caller gives it
+// Spam that arrived longer ago than Spam keeps mail is deleted instead, which
+// the note says. Without messages it changes only the blocks, and the caller gives it
 // a label that promises no mail. Made here, so the toast holds only what it
 // needs.
 function undo(
@@ -574,6 +579,8 @@ export function Inbox({
   refresh,
   onRefresh,
   onBlocked,
+  onRetention,
+  retention,
   domain,
 }: {
   backend: Mailbox
@@ -586,6 +593,8 @@ export function Inbox({
   refresh: number
   onRefresh: () => void // the folder and the mailboxes' counts again
   onBlocked: () => void // to the Blocked senders page
+  onRetention: () => void // to the Retention page
+  retention: Retention | null // how long each box keeps mail
   domain: string // the mailbox's own, whose addresses Spam never blocks
 }) {
   const here = FOLDERS[folder].number
@@ -1076,6 +1085,11 @@ export function Inbox({
             </>
           )}
         </ListBar>
+        <RetentionLine
+          retention={retention}
+          box={folder}
+          onChange={onRetention}
+        />
         {error && (
           <p className="error" role="alert">
             {error}
@@ -1108,7 +1122,10 @@ export function Inbox({
                   {...select.row(m.uid, () => setSelected(m))}
                 >
                   <span className="who">{senderOf(m)}</span>
-                  <span className="date">{when(m)}</span>
+                  <span className="date">
+                    <ExpiryBadge expires={m.expires_ns} box={folder} />
+                    {when(m)}
+                  </span>
                   <span className="subject">
                     {title}
                     {m.attachments > 0n ? (

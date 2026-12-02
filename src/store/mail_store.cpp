@@ -1,20 +1,21 @@
 #include "mail_store.h"
 
 #include <algorithm>
+#include <array>
 #include <limits>
+#include <utility>
 
 #include "allowlist.h"
 #include "db.h"
 #include "ic_api.h"
 #include "mime_extract.h"
+#include "outbox_store.h"
 #include "queue_store.h"
 
 namespace {
 
 const size_t k_preview_chars = 200;
-// Mail in Trash or Spam is deleted after 30 days, a few messages per turn of
-// the ingest pump
-const int64_t k_keep_filed_ns = 30LL * 24 * 3600 * 1'000'000'000;
+// Expired mail is moved or deleted a few messages per turn of the ingest pump
 const int64_t k_expired_per_write = 20;
 uint64_t g_search_budget = 3'000'000'000; // a query may use 5B
 int64_t g_purge_step_bytes = 1LL << 30;
@@ -29,7 +30,10 @@ const size_t k_max_query_words = 16;
 
 #define SUMMARY_COLUMNS                                                        \
   "uid, state, flags, modseq, received_ns, sent_at, envelope_from, subject, "  \
-  "sender, attachments, preview, raw_bytes, folder, sender_address"
+  "sender, attachments, preview, raw_bytes, folder, sender_address, "          \
+  "folder_ns"
+// How many: a query that selects more after them reads those from here on
+const int k_summary_columns = 15;
 
 // The From address in a sender text, "Name <address>" or the address alone:
 // mail parsed before messages had a sender_address column has only that
@@ -59,6 +63,7 @@ store::Summary read_summary(db::Stmt &row) {
   const std::string address = stored.empty() ? address_in(s.sender) : stored;
   // Only an address mail_block takes, so the list can block what it shows
   s.sender_address = store::valid_address(address) ? address : "";
+  s.folder_ns = row.column_integer(14);
   return s;
 }
 
@@ -200,7 +205,10 @@ bool add_unseen(int64_t mailbox, int64_t unseen) {
 namespace store {
 
 static bool file_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
-                          int64_t folder, int64_t now_ns, Moved &done);
+                          int64_t folder, int64_t now_ns,
+                          std::optional<int64_t> spam_before, Moved &done);
+static std::optional<int64_t> cutoff(int64_t days, int64_t now_ns,
+                                     int64_t since_ns = 0);
 
 std::string domain() {
   db::Stmt select(db::control(),
@@ -372,11 +380,15 @@ bool process(int64_t mailbox, int64_t id) {
                 .text(4, text)
                 .done() &&
             count.integer(1, mailbox).done();
-  // Mail that arrived more than 30 days ago is deleted instead
-  Moved filed;
-  if (ok && *spam)
-    ok = file_messages(box, {static_cast<uint64_t>(uid)}, Spam,
-                       static_cast<int64_t>(IC_API::time()), filed);
+  // Mail that arrived longer ago than Spam keeps mail is deleted instead
+  if (ok && *spam) {
+    const auto now_ns = static_cast<int64_t>(IC_API::time());
+    // Unread windows delete nothing: the mail still goes to Spam
+    const std::optional<Retention> r = retention(mailbox);
+    Moved filed;
+    ok = file_messages(box, {static_cast<uint64_t>(uid)}, Spam, now_ns,
+                       r ? cutoff(r->spam_days, now_ns) : std::nullopt, filed);
+  }
   return ok && write.commit();
 }
 
@@ -450,7 +462,8 @@ bool get_message(const Mailbox &box, int64_t uid, Summary &summary,
   if (!select || !select.integer(1, uid).row()) return false;
   summary = read_summary(select);
   db::Stmt body(box.file, "SELECT raw FROM bodies WHERE id = ?");
-  if (!body || !body.integer(1, select.column_integer(14)).row()) return false;
+  if (!body || !body.integer(1, select.column_integer(k_summary_columns)).row())
+    return false;
   const auto *bytes = static_cast<const uint8_t *>(body.column_blob(0));
   raw.assign(bytes, bytes + body.column_bytes(0));
   return true;
@@ -585,39 +598,178 @@ int64_t delete_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
   return deleted >= 0 && write.commit() ? deleted : -1;
 }
 
-// Deletes up to a write's worth of the mail that has been in Trash or Spam
-// too long, in the caller's write. Returns how many it found, or -1.
-static int64_t delete_expired(const Mailbox &box, int64_t now_ns) {
-  std::vector<uint64_t> uids;
-  {
-    db::Stmt select(box.file, "SELECT uid FROM messages WHERE folder != 0 "
-                              "AND folder_ns < ? LIMIT ?");
-    if (!select) return -1;
-    select.integer(1, now_ns - k_keep_filed_ns).integer(2, k_expired_per_write);
-    while (select.row())
-      uids.push_back(static_cast<uint64_t>(select.column_integer(0)));
-    if (select.failed()) return -1;
+// The one rule of the windows: a box's mail expires `days` after its window
+// started, for the Inbox when it arrived or a member put it back, for sent
+// mail when it was written, resent or done with, both no sooner than
+// since_ns, for Trash when it left the Inbox and for Spam when it arrived. 0
+// days keeps it for ever.
+
+// When the window that started at `start_ns` ends, or nullopt
+static std::optional<int64_t> window_end(int64_t days, int64_t start_ns) {
+  if (days <= 0) return std::nullopt;
+  return start_ns + days * k_day_ns;
+}
+
+// The start before which a window has ended, or nullopt when none has: the
+// box keeps mail for ever, or its windows started at since_ns too recently
+static std::optional<int64_t> cutoff(int64_t days, int64_t now_ns,
+                                     int64_t since_ns) {
+  if (days <= 0) return std::nullopt;
+  const int64_t before = now_ns - days * k_day_ns;
+  if (since_ns >= before) return std::nullopt;
+  return before;
+}
+
+// On messages_folder_age: `folder != 0` lets SQLite use the partial index
+const char *const k_expired_filed =
+    "SELECT uid FROM messages WHERE folder != 0 AND folder = ?1 "
+    "AND folder_ns < ?2 LIMIT ?3";
+// On messages_inbox_age, by the start of each message's window. It has no ?1:
+// select_expired binds one all the same, which SQLite allows.
+const char *const k_expired_inbox =
+    "SELECT uid FROM messages WHERE folder = 0 "
+    "AND max(received_ns, folder_ns) < ?2 LIMIT ?3";
+
+// Adds up to `limit` uids of one of the queries above to `uids`. False on
+// failure.
+static bool select_expired(const Mailbox &box, const char *sql, int64_t folder,
+                           int64_t before_ns, int64_t limit,
+                           std::vector<uint64_t> &uids) {
+  db::Stmt select(box.file, sql);
+  if (!select) return false;
+  select.integer(1, folder).integer(2, before_ns).integer(3, limit);
+  while (select.row())
+    uids.push_back(static_cast<uint64_t>(select.column_integer(0)));
+  return !select.failed();
+}
+
+// Finds up to `limit` expired messages, in Trash, Spam, the Inbox and then
+// sent mail, in the caller's write. With `act` it deletes them, and moves the
+// Inbox's to Trash, where Trash's window starts. Returns how many it found,
+// or -1.
+static int64_t expire(const Mailbox &box, const Retention &r, int64_t now_ns,
+                      int64_t limit, bool act) {
+  int64_t found = 0;
+  const std::array<std::pair<int64_t, int64_t>, 2> filed = {
+      {{Trash, r.trash_days}, {Spam, r.spam_days}}};
+  for (const auto &[folder, days] : filed) {
+    const std::optional<int64_t> before = cutoff(days, now_ns);
+    if (!before || found >= limit) continue;
+    std::vector<uint64_t> uids;
+    if (!select_expired(box, k_expired_filed, folder, *before, limit - found,
+                        uids) ||
+        (act && !uids.empty() && remove_messages(box, uids) < 0))
+      return -1;
+    found += static_cast<int64_t>(uids.size());
   }
-  if (!uids.empty() && remove_messages(box, uids) < 0) return -1;
-  return static_cast<int64_t>(uids.size());
+  const std::optional<int64_t> inbox = cutoff(r.inbox_days, now_ns, r.since_ns);
+  if (inbox && found < limit) {
+    std::vector<uint64_t> uids;
+    Moved moved;
+    if (!select_expired(box, k_expired_inbox, Inbox, *inbox, limit - found,
+                        uids) ||
+        (act && !uids.empty() &&
+         !file_messages(box, uids, Trash, now_ns, std::nullopt, moved)))
+      return -1;
+    found += static_cast<int64_t>(uids.size());
+  }
+  const std::optional<int64_t> sent = cutoff(r.sent_days, now_ns, r.since_ns);
+  if (sent && found < limit) {
+    const int64_t expired = outbox_expire(box, *sent, limit - found, act);
+    if (expired < 0) return -1;
+    found += expired;
+  }
+  return found;
+}
+
+std::optional<Retention> retention(int64_t mailbox) {
+  db::Stmt select(db::control(),
+                  "SELECT inbox_days, sent_days, spam_days, trash_days, "
+                  "coalesce((SELECT CAST(value AS INTEGER) FROM settings "
+                  "WHERE key = 'retention_since_ns'), 0) "
+                  "FROM mailboxes WHERE id = ?");
+  if (!select || !select.integer(1, mailbox).row()) return std::nullopt;
+  Retention r;
+  r.inbox_days = select.column_integer(0);
+  r.sent_days = select.column_integer(1);
+  r.spam_days = select.column_integer(2);
+  r.trash_days = select.column_integer(3);
+  r.since_ns = select.column_integer(4);
+  return r;
+}
+
+bool set_retention(int64_t mailbox, const Retention &r) {
+  const std::optional<Retention> before = retention(mailbox);
+  if (!before) return false;
+  // Only a shorter window can have mail past it now
+  const auto shorter = [](int64_t was, int64_t is) {
+    return is > 0 && (was == 0 || is < was);
+  };
+  const bool due = shorter(before->inbox_days, r.inbox_days) ||
+                   shorter(before->sent_days, r.sent_days) ||
+                   shorter(before->spam_days, r.spam_days) ||
+                   shorter(before->trash_days, r.trash_days);
+  db::Stmt update(db::control(),
+                  "UPDATE mailboxes SET inbox_days = ?, sent_days = ?, "
+                  "spam_days = ?, trash_days = ? WHERE id = ?");
+  return update &&
+         update.integer(1, r.inbox_days)
+             .integer(2, r.sent_days)
+             .integer(3, r.spam_days)
+             .integer(4, r.trash_days)
+             .integer(5, mailbox)
+             .done() &&
+         (!due || clean_soon(mailbox));
+}
+
+std::optional<int64_t> expires_ns(const Retention &r, const Summary &s) {
+  switch (s.folder) {
+  case Inbox:
+    return window_end(r.inbox_days,
+                      std::max({s.received_ns, s.folder_ns, r.since_ns}));
+  case Spam:
+    return window_end(r.spam_days, s.folder_ns);
+  case Trash:
+    return window_end(r.trash_days, s.folder_ns);
+  default:
+    return std::nullopt;
+  }
+}
+
+std::optional<int64_t> sent_expires_ns(const Retention &r, int64_t state,
+                                       int64_t created_ns, int64_t done_ns) {
+  if (state == OutQueued || state == OutSending) return std::nullopt;
+  return window_end(r.sent_days, std::max({created_ns, done_ns, r.since_ns}));
+}
+
+bool mark_retention_due() {
+  db::Stmt mark(db::control(),
+                "UPDATE mailboxes SET clean_due = clean_due + 1 "
+                "WHERE vacant = 0 AND purging = 0 AND disabled = 0 AND "
+                "(inbox_days > 0 OR "
+                "sent_days > 0 OR spam_days > 0 OR trash_days > 0)");
+  return mark && mark.done();
 }
 
 bool clean_soon(int64_t mailbox) {
   // Each mark counts, so that a failed cleanup clears only the marks it saw
-  db::Stmt mark(db::control(), "UPDATE mailboxes SET clean_due = clean_due + 1 "
-                               "WHERE id = ? AND vacant = 0 AND purging = 0");
+  // A disabled mailbox keeps its mail as it was
+  db::Stmt mark(db::control(),
+                "UPDATE mailboxes SET clean_due = clean_due + 1 "
+                "WHERE id = ? AND vacant = 0 AND purging = 0 AND disabled = 0");
   return mark && mark.integer(1, mailbox).done();
 }
 
+// Marks the mailbox when its file holds expired mail. A probe that fails
+// marks too: the cleanup, in a write of its own, finds out.
+static bool mark_if_expired(const Mailbox &box, const Retention &r,
+                            int64_t now_ns) {
+  return expire(box, r, now_ns, 1, false) == 0 || clean_soon(box.id);
+}
+
 bool clean_if_expired(const Mailbox &box, int64_t now_ns) {
-  // On the index of the mail out of the Inbox, messages_expiring. A probe
-  // that fails marks too: the cleanup, in a write of its own, finds out.
-  db::Stmt probe(box.file, "SELECT 1 FROM messages WHERE folder != 0 AND "
-                           "folder_ns < ? LIMIT 1");
-  const bool expired = !probe ||
-                       probe.integer(1, now_ns - k_keep_filed_ns).row() ||
-                       probe.failed();
-  return !expired || clean_soon(box.id);
+  const std::optional<Retention> r = retention(box.id);
+  return r ? mark_if_expired(box, *r, now_ns) : clean_soon(box.id);
 }
 
 bool stop_cleaning(int64_t mailbox, int64_t due) {
@@ -629,7 +781,7 @@ bool stop_cleaning(int64_t mailbox, int64_t due) {
 bool clean_pending() {
   // A query that fails may hide a due mailbox: it counts as one
   db::Stmt select(db::control(), "SELECT 1 FROM mailboxes WHERE clean_due > 0 "
-                                 "AND retry_after_ns < ?");
+                                 "AND retry_after_ns < ? AND disabled = 0");
   return !select || select.integer(1, k_held_ns).row() || select.failed();
 }
 
@@ -641,7 +793,7 @@ Claim claim_clean(int64_t now_ns, int64_t defer_ns, int64_t &mailbox,
     db::Stmt select(db::control(),
                     "SELECT id, clean_due FROM mailboxes WHERE clean_due > 0 "
                     "AND retry_after_ns <= ?1 AND schema = ?2 AND vacant = 0 "
-                    "AND purging = 0 AND needs_repair = '' "
+                    "AND purging = 0 AND needs_repair = '' AND disabled = 0 "
                     "ORDER BY id <= ?3, id LIMIT 1");
     if (!select) return Claim::Failed;
     if (!select.integer(1, now_ns)
@@ -658,12 +810,26 @@ Claim claim_clean(int64_t now_ns, int64_t defer_ns, int64_t &mailbox,
   return open_for_pump(mailbox, now_ns + defer_ns, file);
 }
 
+// A disabled mailbox keeps its mail as it was, even from a cleanup claimed
+// before it was disabled. Unknown counts as disabled: the cleanup fails.
+static std::optional<bool> is_disabled(int64_t mailbox) {
+  db::Stmt select(db::control(), "SELECT disabled FROM mailboxes WHERE id = ?");
+  if (!select || !select.integer(1, mailbox).row()) return std::nullopt;
+  return select.column_integer(0) != 0;
+}
+
 bool clean_expired(int64_t mailbox, int64_t now_ns) {
   // A download holds the file: the cleanup waits, still due, until it ends
   if (exporting(mailbox)) return true;
+  const std::optional<bool> disabled = is_disabled(mailbox);
+  if (!disabled) return false;
+  if (*disabled) return true;
+  const std::optional<Retention> r = retention(mailbox);
+  if (!r) return false;
   MailboxWrite write(mailbox);
   if (!write) return false;
-  const int64_t found = delete_expired(Mailbox{mailbox, write.file()}, now_ns);
+  const int64_t found = expire(Mailbox{mailbox, write.file()}, *r, now_ns,
+                               k_expired_per_write, true);
   if (found < 0) return false;
   // Fewer than a write takes: none is left, whatever marks came since
   if (found < k_expired_per_write) {
@@ -674,15 +840,16 @@ bool clean_expired(int64_t mailbox, int64_t now_ns) {
   return write.commit();
 }
 
-// Puts the messages in `folder`, in the caller's write. Mail that arrived more
-// than 30 days ago is deleted instead of going to Spam. Adds the uids to
+// Puts the messages in `folder`, in the caller's write. Mail moved into Spam
+// that arrived before `spam_before` is deleted instead. Adds the uids to
 // `done`. False on failure.
 static bool file_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
-                          int64_t folder, int64_t now_ns, Moved &done) {
+                          int64_t folder, int64_t now_ns,
+                          std::optional<int64_t> spam_before, Moved &done) {
   db::Stmt find(
       box.file,
       "SELECT folder, flags, received_ns FROM messages WHERE uid = ?");
-  // Spam's 30 days count from the message's arrival, Trash's from when it
+  // Spam's window counts from the message's arrival, Trash's from when it
   // left the Inbox, so a move from Spam to Trash keeps its time. In the Inbox
   // it marks mail a member put there, which the parse leaves there.
   db::Stmt update(box.file, "UPDATE messages SET folder = ?1, folder_ns = CASE "
@@ -705,7 +872,7 @@ static bool file_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
     const int64_t received_ns = find.column_integer(2);
     find.reset();
     if (from == folder) continue;
-    if (folder == Spam && received_ns < now_ns - k_keep_filed_ns) {
+    if (folder == Spam && spam_before && received_ns < *spam_before) {
       // A uid named twice is deleted, and reported, once
       if (std::find(expired.begin(), expired.end(), uids[i]) == expired.end())
         expired.push_back(uids[i]);
@@ -729,11 +896,17 @@ static bool file_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
 
 bool move_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
                    int64_t folder, int64_t now_ns, Moved &done) {
+  // Unread windows stop no move: none of it is deleted, and the cleanup
+  // finds out what expired
+  const std::optional<Retention> r = retention(box.id);
   MailboxWrite write(box);
   // Expired mail the cleanup has not reached is still listed, and moves like
   // any other: the pump deletes the rest in a write of its own
-  return write && file_messages(box, uids, folder, now_ns, done) &&
-         clean_if_expired(box, now_ns) && write.commit();
+  return write &&
+         file_messages(box, uids, folder, now_ns,
+                       r ? cutoff(r->spam_days, now_ns) : std::nullopt, done) &&
+         (r ? mark_if_expired(box, *r, now_ns) : clean_soon(box.id)) &&
+         write.commit();
 }
 
 Page search(const Mailbox &box, int64_t folder, const std::string &query,

@@ -534,6 +534,28 @@ button.star.on .icon {
   padding: 8px 0;
   border-bottom: 1px solid var(--border);
 }
+/* A message about to move to Trash or be deleted */
+.expiry {
+  display: inline-flex;
+  margin-right: 4px;
+  vertical-align: middle;
+  color: var(--ink-muted);
+}
+.expiry.soon {
+  color: var(--warning);
+}
+/* Above a folder's list: how long it keeps mail */
+.retention-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 4px 12px;
+  font-size: 0.85em;
+}
+.retention select {
+  flex: 0 0 auto;
+}
 .blocked-address {
   flex: 1 1 200px;
   font-weight: 500;

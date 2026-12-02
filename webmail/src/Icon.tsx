@@ -74,6 +74,7 @@ const PATHS = {
   ],
   block: [CIRCLE, 'M4.929 4.929 19.07 19.071'],
   unblock: [CIRCLE, 'm9 12 2 2 4-4'],
+  clock: [CIRCLE, 'M12 6v6l4 2'],
   signIn: [
     'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4',
     'm10 17 5-5-5-5',

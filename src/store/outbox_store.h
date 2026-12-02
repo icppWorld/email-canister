@@ -56,7 +56,15 @@ struct OutboxSummary {
   int64_t bytes{0};
   std::string last_error;
   std::string sent_by;
+  int64_t done_ns{0}; // when it was sent, rejected or became unknown
 };
+
+// Finds up to `limit` messages, neither queued nor being sent, written and
+// done with before `before_ns`, and with `remove` deletes them in the
+// caller's MailboxWrite and gives their bytes back to the quota. Returns how
+// many, or -1.
+int64_t outbox_expire(const Mailbox &box, int64_t before_ns, int64_t limit,
+                      bool remove);
 
 struct OutboxPage {
   std::vector<OutboxSummary> items;

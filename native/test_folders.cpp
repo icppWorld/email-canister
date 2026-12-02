@@ -36,8 +36,8 @@ void later_by_days(int days) {
                                 static_cast<uint64_t>(k_day_ns));
 }
 
-// Sets when the messages arrived, `days` ago: seeded mail arrived at 0, which
-// the clock, counted natively from boot, may or may not be 30 days past
+// Sets when the messages arrived, `days` ago: seeded mail arrives at the
+// clock's time, which a test before may have moved on
 void arrived(const std::string &test, const std::string &uids, int days) {
   const int64_t at = static_cast<int64_t>(IC_API::time()) - days * k_day_ns;
   CALL(test, dev_file_exec,
@@ -116,6 +116,12 @@ void test_folders(MockIC &mock_ic) {
     mock_ic.register_method(name, method);
   }
   add_mailbox("fox's mailbox", USER_A, "fox");
+  // These tests are of Trash and Spam: fox's Inbox and sent mail stay, as the
+  // clock moves on (test_retention.cpp has the rest)
+  CALL("fox keeps its Inbox and sent mail", mail_retention_set,
+       "(\"fox\", record { inbox_days = 0; sent_days = 0; spam_days = 30; "
+       "trash_days = 30 })",
+       USER_A);
   CALL("seed fox's mailbox", dev_seed, "(\"fox\", 1, 4)", CONTROLLER);
   arrived("fox's mail arrived now", "1, 2, 3, 4", 0);
   {

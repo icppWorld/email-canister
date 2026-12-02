@@ -169,6 +169,7 @@ void admin_set_disabled() {
   const std::string refused = store::set_disabled(lower(local), disabled);
   if (!refused.empty()) IC_API::trap(refused);
   outbox::arm(); // mail queued while it was disabled
+  ingest::arm(); // the cleanup of mail that expired meanwhile
   ic_api.to_wire();
 }
 
@@ -526,6 +527,8 @@ void dev_seed() {
   if (!write) IC_API::trap("cannot begin");
   uint64_t stored = 0;
   const std::string filler(900, 'f');
+  // Arrived now, so that no window has run out on it yet
+  const auto now_ns = static_cast<int64_t>(IC_API::time());
   {
     db::Stmt counters(db::control(),
                       "UPDATE mailboxes SET next_uid = next_uid + 1, "
@@ -537,7 +540,7 @@ void dev_seed() {
         box.file,
         "INSERT INTO messages(uid, state, modseq, received_ns, "
         "envelope_from, rfc_message_id, dedupe_key, raw_bytes, subject) "
-        "VALUES(?,1,?,0,'seed@sender.example',?,?,?,?)");
+        "VALUES(?,1,?,?,'seed@sender.example',?,?,?,?)");
     db::Stmt body(box.file, "INSERT INTO bodies(id, raw) VALUES(?, ?)");
     db::Stmt index(
         box.file,
@@ -564,10 +567,11 @@ void dev_seed() {
       if (!counters.done() ||
           !insert.integer(1, uid)
                .integer(2, modseq)
-               .text(3, message_id)
-               .text(4, dedupe_key)
-               .integer(5, static_cast<int64_t>(text.size()))
-               .text(6, subject)
+               .integer(3, now_ns)
+               .text(4, message_id)
+               .text(5, dedupe_key)
+               .integer(6, static_cast<int64_t>(text.size()))
+               .text(7, subject)
                .done()) {
         IC_API::trap("seed failed");
       }
@@ -690,6 +694,28 @@ void dev_clean_due() {
                   "SELECT clean_due FROM mailboxes WHERE local = ?");
   if (!select || !select.text(1, local).row()) IC_API::trap("no such mailbox");
   ic_api.to_wire(CandidTypeBool{select.column_integer(0) != 0});
+}
+
+// Runs the daily sweep of the windows now
+void dev_retention_sweep() {
+  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
+  require_controller(ic_api);
+  ingest::sweep();
+  ic_api.to_wire();
+}
+
+// Sets when the windows of the Inbox and sent mail started, as an upgrade
+// from a release without them does
+void dev_retention_since() {
+  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
+  require_controller(ic_api);
+  uint64_t since_ns = 0;
+  ic_api.from_wire(CandidTypeNat64{&since_ns});
+  db::Stmt set(db::control(), "INSERT OR REPLACE INTO settings "
+                              "VALUES('retention_since_ns', ?)");
+  if (!set || !set.text(1, std::to_string(since_ns)).done())
+    IC_API::trap("cannot set the start");
+  ic_api.to_wire();
 }
 
 // Damages the root page of one of a mailbox file's tables

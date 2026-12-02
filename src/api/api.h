@@ -80,6 +80,9 @@ void mail_cal_feed_reset()
     WASM_SYMBOL_EXPORTED("canister_update mail_cal_feed_reset");
 void mail_cal_feed_stop()
     WASM_SYMBOL_EXPORTED("canister_update mail_cal_feed_stop");
+void mail_retention() WASM_SYMBOL_EXPORTED("canister_query mail_retention");
+void mail_retention_set()
+    WASM_SYMBOL_EXPORTED("canister_update mail_retention_set");
 
 // The calendar feed, for anyone who has its address
 void http_request() WASM_SYMBOL_EXPORTED("canister_query http_request");
@@ -120,4 +123,8 @@ void dev_damage_file() WASM_SYMBOL_EXPORTED("canister_update dev_damage_file");
 void dev_fail_statements()
     WASM_SYMBOL_EXPORTED("canister_update dev_fail_statements");
 void dev_clean_due() WASM_SYMBOL_EXPORTED("canister_query dev_clean_due");
+void dev_retention_sweep()
+    WASM_SYMBOL_EXPORTED("canister_update dev_retention_sweep");
+void dev_retention_since()
+    WASM_SYMBOL_EXPORTED("canister_update dev_retention_since");
 #endif

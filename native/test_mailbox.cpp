@@ -72,6 +72,18 @@ void test_mailbox(MockIC &) {
     CALL(test, admin_set_disabled, "(\"bob\", false)", CONTROLLER);
     expect(test, CALL(test, mail_me, "()", USER_B),
            "address = \"bob@mail.example\"");
+    // Mail may have expired while it was disabled: a cleanup is due, and
+    // takes no turn from the mailboxes of later tests
+    const std::string due =
+        "SELECT clean_due FROM mailboxes WHERE local = 'bob'";
+    check(test, control_integer(due) > 0, "enabling did not mark the mailbox");
+    CALL(test, ingest_clean,
+         "(" +
+             std::to_string(control_integer(
+                 "SELECT id FROM mailboxes WHERE local = 'bob'")) +
+             ")",
+         SELF);
+    check(test, control_integer(due) == 0, "the cleanup kept the mark");
   }
 
   CALL("seed alice's mailbox", dev_seed, "(\"alice\", 1, 150)", CONTROLLER);

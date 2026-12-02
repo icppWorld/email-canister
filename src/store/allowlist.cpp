@@ -95,12 +95,14 @@ std::string create_mailbox(const std::string &local, int64_t quota_bytes,
     db::Stmt assign(db::control(),
                     "UPDATE mailboxes SET vacant = 0, disabled = 0, "
                     "quota_bytes = ?, uidvalidity = max(?, uidvalidity + 1), "
-                    "schema = ?, needs_repair = '', retry_after_ns = 0 "
-                    "WHERE id = ?");
+                    "schema = ?, needs_repair = '', retry_after_ns = 0, "
+                    "inbox_days = ?5, sent_days = ?5, spam_days = ?5, "
+                    "trash_days = ?5 WHERE id = ?4");
     if (!assign || !assign.integer(1, quota_bytes)
                         .integer(2, now_seconds)
                         .integer(3, db::mailbox_version())
                         .integer(4, existing.id)
+                        .integer(5, k_default_retention_days)
                         .done()) {
       return "could not create the mailbox";
     }
@@ -241,8 +243,11 @@ std::string set_disabled(const std::string &local, bool disabled) {
   if (entry.purging && !disabled)
     return "the entry is being purged: finish the purge first";
   db::Transaction write(db::control());
+  // A disabled mailbox keeps its mail as it was: it drops the cleanups it
+  // was due, and is cleaned once it is enabled again
   db::Stmt update(db::control(),
-                  "UPDATE mailboxes SET disabled = ? WHERE id = ?");
+                  "UPDATE mailboxes SET disabled = ?1, "
+                  "clean_due = iif(?1, 0, clean_due + 1) WHERE id = ?2");
   // A disabled mailbox's calendar address ends, and is not back when it is
   // enabled again
   return write && update &&

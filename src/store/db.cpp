@@ -262,6 +262,18 @@ CREATE TABLE event_zones(
 ) WITHOUT ROWID;
 CREATE INDEX event_zones_by_zone ON event_zones(tzid);
 )sql",
+    // Version 6: each box keeps mail for a window of its own. The cleanup
+    // reads the expired mail of one folder at a time, the Inbox mail by its
+    // arrival or by when a member put it back, and the sent mail by when it
+    // was written or, later, done with; messages_folder_age
+    // replaces messages_expiring, which read Trash and Spam together.
+    R"sql(
+DROP INDEX messages_expiring;
+CREATE INDEX messages_folder_age ON messages(folder, folder_ns) WHERE folder != 0;
+CREATE INDEX messages_inbox_age ON messages(max(received_ns, folder_ns)) WHERE folder = 0;
+ALTER TABLE outbox ADD COLUMN done_ns INTEGER NOT NULL DEFAULT 0; -- when it was sent, rejected or became unknown
+CREATE INDEX outbox_age ON outbox(max(created_ns, done_ns)) WHERE state NOT IN (0, 1);
+)sql",
 };
 
 // The changes to control.db after version 1: step i takes it from version
@@ -279,7 +291,20 @@ CREATE INDEX mailboxes_clean_due ON mailboxes(id) WHERE clean_due > 0;
     R"sql(
 CREATE TABLE feeds(mailbox_id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE);
 )sql",
+    // Version 4: how many days each box keeps mail, 0 for ever. Inbox and
+    // sent mail were kept for ever before: their windows count from the
+    // setting retention_since_ns, which open() sets to the upgrade's time, so
+    // that no old mail goes at the first cleanup.
+    R"sql(
+ALTER TABLE mailboxes ADD COLUMN inbox_days INTEGER NOT NULL DEFAULT 30; -- then it moves to Trash
+ALTER TABLE mailboxes ADD COLUMN sent_days INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE mailboxes ADD COLUMN spam_days INTEGER NOT NULL DEFAULT 30; -- from its arrival
+ALTER TABLE mailboxes ADD COLUMN trash_days INTEGER NOT NULL DEFAULT 30; -- from when it left the Inbox
+)sql",
 };
+
+// The control.db version that added each box's window
+const int64_t k_retention_control_version = 4;
 
 int64_t control_version() {
   return 1 + static_cast<int64_t>(k_control_steps.size());
@@ -387,6 +412,7 @@ void open() {
   }
   g_control = open_or_trap("control.db", k_control_cache_kib);
   int64_t schema = user_version(g_control);
+  const bool upgraded = schema != 0; // not a new canister
   if (schema > control_version())
     IC_API::trap("control.db is from a newer release");
   if (schema == 0) {
@@ -405,6 +431,12 @@ void open() {
     for (int64_t version = schema; version < control_version(); ++version)
       exec_or_trap(g_control,
                    k_control_steps[static_cast<size_t>(version - 1)]);
+    if (upgraded && schema < k_retention_control_version) {
+      Stmt since(g_control,
+                 "INSERT INTO settings VALUES('retention_since_ns', ?)");
+      if (!since || !since.text(1, std::to_string(IC_API::time())).done())
+        IC_API::trap("cannot start the windows of the Inbox and sent mail");
+    }
     const std::string set =
         "PRAGMA user_version = " + std::to_string(control_version());
     exec_or_trap(g_control, set.c_str());

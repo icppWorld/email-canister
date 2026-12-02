@@ -83,8 +83,24 @@ type Summary = record {
     // The From address alone, as mail_block takes it. Empty when the message
     // is not parsed yet, or has no such address.
     sender_address : text;
+    // When an Inbox message moves to Trash, or a Spam or Trash message is
+    // deleted, under the mailbox's Retention; null when its box keeps it for
+    // ever. The daily cleanup may take up to a day longer.
+    expires_ns : opt nat64;
 };
 type ListRequest = record { cursor : opt nat64; limit : nat64 };
+// How many days each box keeps mail, 0 for ever, at most 3650. Inbox mail
+// then moves to Trash, counted from its arrival or from when a member put it
+// back; sent mail is deleted, counted from when it was written or last
+// resent, or later sent, rejected or found unknown; Spam mail is
+// deleted, counted from its arrival, and Trash mail from when it left the
+// Inbox. A new mailbox keeps 30 days in each.
+type Retention = record {
+    inbox_days : nat64;
+    sent_days : nat64;
+    spam_days : nat64;
+    trash_days : nat64;
+};
 type FolderRequest = record { folder : nat64; cursor : opt nat64; limit : nat64 };
 type SearchRequest = record { "query" : text; folder : nat64; cursor : opt nat64; limit : nat64 };
 // Mail from a blocked address goes to Spam
@@ -120,6 +136,9 @@ type OutboxSummary = record {
     last_error : text;
     sent_by : principal; // the member who sent it
     sent_by_name : opt text;
+    // When it is deleted under the mailbox's Retention; null while it is
+    // queued or being sent, or when sent mail is kept for ever
+    expires_ns : opt nat64;
 };
 type OutboxPage = record { items : vec OutboxSummary; cursor : opt nat64 };
 type OutboxMessage = record {
@@ -225,8 +244,8 @@ service : () -> {
     "mail_set_flags" : (text, vec nat64, nat64, nat64) -> ();
     // for good: uids and the folder they are in; one that left it stays
     "mail_delete" : (text, vec nat64, nat64) -> (nat64);
-    // uids and the folder to move them to. Trash keeps mail 30 days, Spam
-    // until 30 days after it arrived: older mail moved there is deleted.
+    // uids and the folder to move them to. Mail that arrived longer ago
+    // than Spam keeps mail is deleted instead of going to Spam.
     // Replies how many moved, the uids moved, and the uids deleted; a uid in
     // neither was not there, or was in the folder already. A client that
     // reads only the count still works.
@@ -236,6 +255,10 @@ service : () -> {
     "mail_block" : (text, text) -> (bool);
     "mail_unblock" : (text, text) -> (bool); // true when it was blocked
     "mail_blocked" : (text) -> (vec Blocked) query;
+    "mail_retention" : (text) -> (Retention) query;
+    // A shorter window applies within minutes: the mail past it moves to
+    // Trash or is deleted then
+    "mail_retention_set" : (text, Retention) -> ();
     "mail_send" : (text, SendRequest) -> (nat64);
     "mail_outbox_list" : (text, ListRequest) -> (OutboxPage) query;
     "mail_outbox_get" : (text, nat64) -> (OutboxMessage) query;
