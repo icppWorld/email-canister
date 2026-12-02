@@ -1935,24 +1935,22 @@ test('an Undo keeps again more kept mail than one call takes', async ({
   const note = page.getByTestId('toast')
   await expect(note.locator('span')).toHaveText('210 messages moved to Trash')
   await undo(page)
-  await expect(note.locator('span')).toHaveText(
-    '210 messages moved to the Inbox',
-    {
-      timeout: 60_000,
+  // A clean Undo closes the note: all back in the Inbox, and kept again
+  const keptInInbox = async () => {
+    let kept = 0
+    for (let cursor: [] | [bigint] = []; ; ) {
+      const listed = await brambling.mail_list('brambling', {
+        folder: FOLDER_INBOX,
+        cursor,
+        limit: 100n,
+      })
+      kept += listed.items.filter((m) => m.kept).length
+      if (listed.cursor.length === 0) return kept
+      cursor = listed.cursor
     }
-  )
-  let kept = 0
-  for (let cursor: [] | [bigint] = []; ; ) {
-    const listed = await brambling.mail_list('brambling', {
-      folder: FOLDER_INBOX,
-      cursor,
-      limit: 100n,
-    })
-    kept += listed.items.filter((m) => m.kept).length
-    if (listed.cursor.length === 0) break
-    cursor = listed.cursor
   }
-  expect(kept).toBe(210)
+  await expect.poll(keptInInbox, { timeout: 60_000 }).toBe(210)
+  await expect(note).toBeHidden()
   await context.close()
 })
 
