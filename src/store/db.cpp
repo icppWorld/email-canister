@@ -290,7 +290,7 @@ CREATE TABLE invitations(
   date TEXT NOT NULL, -- and the date, as its EXDATE line names it
   sequence INTEGER NOT NULL,
   stamp INTEGER NOT NULL, -- DTSTAMP, in UTC seconds
-  state INTEGER NOT NULL -- 0 not answered, 1 accepted, 2 deleted by a member
+  state INTEGER NOT NULL -- 0 not answered, 1 accepted, 2 deleted by a member, 3 a date its sender took out
 ) WITHOUT ROWID;
 CREATE INDEX invitations_series ON invitations(series) WHERE series != '';
 CREATE INDEX invitations_unanswered ON invitations(uid) WHERE state = 0;

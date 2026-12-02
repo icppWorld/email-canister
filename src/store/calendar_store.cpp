@@ -135,8 +135,14 @@ std::string invalid_block(std::string_view block, std::string_view component,
   return "";
 }
 
-// Of an invitation; 0 is not answered
-enum InvitationState : int64_t { Accepted = 1, Deleted = 2 };
+// Of an invitation. A date its sender took out of a repeat, and one a member
+// deleted, have a row and no event.
+enum InvitationState : int64_t {
+  Unanswered = 0,
+  Accepted = 1,
+  Deleted = 2,
+  CalledOff = 3
+};
 
 // An invitation's event has a uid that starts so, and no other event
 const std::string_view k_invitation_prefix = "invitation-";
@@ -257,74 +263,71 @@ bool remove_event(sqlite3 *file, const std::string &uid) {
          event.text(1, uid).done();
 }
 
-// The dates of a repeating event that are events of their own
-std::optional<std::vector<std::string>>
-dates_of(sqlite3 *file, const std::string &series, bool accepted) {
-  db::Stmt select(file, "SELECT uid FROM invitations WHERE series = ?1 "
-                        "AND series != '' AND (?2 OR state != 1)");
-  if (!select) return std::nullopt;
-  select.text(1, series).integer(2, accepted ? 1 : 0);
-  std::vector<std::string> out;
-  while (select.row())
-    out.push_back(select.column_text(0));
-  if (select.failed()) return std::nullopt;
-  return out;
-}
-
 bool remove_invitation(sqlite3 *file, const std::string &uid) {
   db::Stmt row(file, "DELETE FROM invitations WHERE uid = ?");
   return row && row.text(1, uid).done() && remove_event(file, uid);
 }
 
-// With `accepted` false, the accepted ones stay
-bool remove_dates(sqlite3 *file, const std::string &series, bool accepted) {
-  const std::optional<std::vector<std::string>> dates =
-      dates_of(file, series, accepted);
-  return dates &&
-         std::all_of(dates->begin(), dates->end(), [&](const std::string &uid) {
-           return remove_invitation(file, uid);
-         });
+// Removes the events of a repeat's dates, or with `rows` their rows too: the
+// dates `which` holds for
+bool remove_dates(sqlite3 *file, const std::string &series,
+                  const std::string &which, bool rows) {
+  const std::string dates = "series = ?1 AND series != '' AND (" + which + ")";
+  const std::string listed =
+      " WHERE uid IN (SELECT uid FROM invitations WHERE " + dates + ")";
+  db::Stmt zones(file, ("DELETE FROM invitation_zones" + listed).c_str());
+  db::Stmt events(file, ("DELETE FROM events" + listed).c_str());
+  db::Stmt row(file, ("DELETE FROM invitations WHERE " + dates).c_str());
+  return zones && events && row && zones.text(1, series).done() &&
+         events.text(1, series).done() && (!rows || row.text(1, series).done());
 }
 
-// Takes the date out of the repeating event, or with `out` false puts it back.
-// Whether the event changed. A date in a zone the event does not have stays.
-std::optional<bool> exclude_date(sqlite3 *file, const std::string &series,
-                                 const std::string &date, bool out,
-                                 int64_t now_ns) {
-  db::Stmt read(file, "SELECT vevent FROM events WHERE uid = ?");
-  db::Stmt change(file, "UPDATE events SET vevent = ?, modified_ns = ? "
-                        "WHERE uid = ?");
-  if (!read || !change) return std::nullopt;
-  if (!read.text(1, series).row()) {
-    if (read.failed()) return std::nullopt;
-    return false;
-  }
-  std::string vevent = read.column_text(0);
-  read.reset();
-  const std::string tzid = ";TZID=";
-  if (out && date.compare(0, tzid.size(), tzid) == 0) {
-    db::Stmt zone(file, "SELECT 1 FROM invitation_zones WHERE uid = ? "
-                        "AND tzid = ?");
-    const std::string name =
-        date.substr(tzid.size(), date.find(':') - tzid.size());
-    if (!zone) return std::nullopt;
-    if (!zone.text(1, series).text(2, name).row()) {
-      if (zone.failed()) return std::nullopt;
-      return false;
-    }
-  }
+const char *const k_select_dates = "SELECT date FROM invitations WHERE "
+                                   "series = ?1 AND series != ''";
+
+// Takes the dates with a row of their own out of a repeat as it is served.
+// `select` is k_select_dates, prepared once for many events. A date in a zone
+// the event has not is left.
+bool add_exceptions(db::Stmt &select, const std::string &uid,
+                    const std::vector<TimeZone> &zones, std::string &vevent) {
   // The block is ours: no text in it holds a line break, and these lines are
   // too short to be folded
-  const std::string line = "\r\nEXDATE" + date;
-  const size_t at = vevent.find(line + "\r\n");
-  const size_t status = vevent.find("\r\nSTATUS:");
-  if ((at != std::string::npos) == out || status == std::string::npos)
-    return false;
-  if (out) vevent.insert(status, line);
-  else vevent.erase(at, line.size());
-  if (vevent.size() > k_max_event_bytes) return false;
-  if (!change.text(1, vevent).integer(2, now_ns).text(3, series).done())
-    return std::nullopt;
+  const size_t at = vevent.find("\r\nSTATUS:");
+  if (at == std::string::npos || vevent.find("\r\nRRULE:") == std::string::npos)
+    return true;
+  std::string lines;
+  select.reset();
+  select.text(1, uid);
+  while (select.row()) {
+    const std::string date = select.column_text(0);
+    const bool known =
+        date.compare(0, 6, ";TZID=") != 0 ||
+        std::any_of(zones.begin(), zones.end(), [&](const TimeZone &zone) {
+          return date.compare(6, zone.tzid.size() + 1, zone.tzid + ":") == 0;
+        });
+    const std::string line = "\r\nEXDATE" + date;
+    if (known && vevent.find(line + "\r\n") == std::string::npos) lines += line;
+  }
+  if (select.failed()) return false;
+  vevent.insert(at, lines);
+  return true;
+}
+
+// What is stored of an invitation
+struct Known {
+  std::pair<int64_t, int64_t> version; // SEQUENCE, DTSTAMP
+  int64_t state{Unanswered};
+};
+
+// False on failure; `out` stays empty when there is none
+bool known_invitation(sqlite3 *file, const std::string &uid,
+                      std::optional<Known> &out) {
+  db::Stmt select(file, "SELECT sequence, stamp, state FROM invitations "
+                        "WHERE uid = ?");
+  if (!select) return false;
+  if (!select.text(1, uid).row()) return !select.failed();
+  out = Known{{select.column_integer(0), select.column_integer(1)},
+              select.column_integer(2)};
   return true;
 }
 
@@ -430,7 +433,8 @@ std::optional<EventPage> list_events(const Mailbox &box, int64_t from,
                   "AND (ends > ?1 OR ends = starts) AND starts < ?2 "
                   "AND id > ?3 ORDER BY id LIMIT ?4");
   db::Stmt select_zones(box.file, k_select_invitation_zones);
-  if (!select || !select_zones) return std::nullopt;
+  db::Stmt select_dates(box.file, k_select_dates);
+  if (!select || !select_zones || !select_dates) return std::nullopt;
   select.integer(1, from).integer(2, to).integer(3, cursor.value_or(0));
   select.integer(4, limit + 1);
   EventPage page;
@@ -447,7 +451,9 @@ std::optional<EventPage> list_events(const Mailbox &box, int64_t from,
     if (!select.column_is_null(6)) {
       std::optional<std::vector<TimeZone>> zones =
           invitation_zones(select_zones, e.uid);
-      if (!zones) return std::nullopt;
+      if (!zones || !add_exceptions(select_dates, e.uid, *zones, e.vevent))
+        return std::nullopt;
+      size = e.vevent.size();
       for (const TimeZone &z : *zones)
         size += z.block.size();
       e.invitation = InvitationInfo{select.column_text(6),
@@ -525,16 +531,13 @@ std::optional<bool> delete_event(const Mailbox &box, const std::string &uid) {
   db::Stmt names(box.file, "DELETE FROM event_zones WHERE event_id IN "
                            "(SELECT id FROM events WHERE uid = ?)");
   // With a repeating event go the dates of it that differ
-  db::Stmt invited(box.file, "UPDATE invitations SET state = 2 "
-                             "WHERE uid = ?1 OR series = ?1");
-  const std::optional<std::vector<std::string>> dates =
-      dates_of(box.file, uid, true);
-  if (!write || !names || !invited || !dates || !names.text(1, uid).done() ||
-      !invited.text(1, uid).done())
+  db::Stmt invited(box.file,
+                   "UPDATE invitations SET state = 2 WHERE state < 2 AND "
+                   "(uid = ?1 OR (series = ?1 AND series != ''))");
+  if (!write || !names || !invited || !names.text(1, uid).done() ||
+      !invited.text(1, uid).done() ||
+      !remove_dates(box.file, uid, "state = 2", false))
     return std::nullopt;
-  for (const std::string &date : *dates) {
-    if (!remove_event(box.file, date)) return std::nullopt;
-  }
   if (!remove_event(box.file, uid)) return std::nullopt;
   if (db::changes(box.file) == 0) return false; // rolled back: nothing changed
   if (!drop_unused_zones(box.file) || !write.commit()) return std::nullopt;
@@ -545,11 +548,65 @@ std::optional<bool> accept_invitation(const Mailbox &box,
                                       const std::string &uid) {
   MailboxWrite write(box);
   db::Stmt accept(box.file, "UPDATE invitations SET state = 1 "
-                            "WHERE (uid = ?1 OR series = ?1) AND state = 0");
+                            "WHERE (uid = ?1 OR (series = ?1 AND "
+                            "series != '')) AND state = 0");
   if (!write || !accept || !accept.text(1, uid).done()) return std::nullopt;
   if (db::changes(box.file) == 0) return false; // rolled back: nothing changed
   if (!write.commit()) return std::nullopt;
   return true;
+}
+
+// Marks the event cancelled, and the dates of a repeat with it
+static bool call_off(sqlite3 *file, const std::string &uid,
+                     const ingest::Invitation &invitation, int64_t now_ns) {
+  const std::string rows = "(uid = ?1 OR (series = ?1 AND series != ''))";
+  db::Stmt change(file,
+                  ("UPDATE events SET vevent = replace(vevent, ?2, ?3), "
+                   "modified_ns = ?4 WHERE uid IN (SELECT uid FROM invitations "
+                   "WHERE " +
+                   rows + ")")
+                      .c_str());
+  db::Stmt record(file, ("UPDATE invitations SET sequence = ?2, stamp = ?3 "
+                         "WHERE (sequence, stamp) < (?2, ?3) AND " +
+                         rows)
+                            .c_str());
+  return change && record &&
+         change.text(1, uid)
+             .text(2, k_confirmed)
+             .text(3, k_cancelled)
+             .integer(4, now_ns)
+             .done() &&
+         record.text(1, uid)
+             .integer(2, invitation.sequence)
+             .integer(3, invitation.stamp)
+             .done();
+}
+
+// The row of an invitation. One deleted or called off before gets `state`.
+static bool put_row(sqlite3 *file, const std::string &uid,
+                    const std::string &series,
+                    const ingest::Invitation &invitation, int64_t state) {
+  db::Stmt row(file,
+               "INSERT INTO invitations(uid, sender, series, date, sequence, "
+               "stamp, state) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7) "
+               "ON CONFLICT(uid) DO UPDATE SET sequence = ?5, stamp = ?6, "
+               "state = iif(state >= 2, ?7, state)");
+  return row && row.text(1, uid)
+                    .text(2, invitation.sender)
+                    .text(3, series)
+                    .text(4, invitation.date)
+                    .integer(5, invitation.sequence)
+                    .integer(6, invitation.stamp)
+                    .integer(7, state)
+                    .done();
+}
+
+// Whether the repeat may have one more date of its own
+static std::optional<bool> date_fits(sqlite3 *file, const std::string &series) {
+  db::Stmt count(file, "SELECT count(*) FROM invitations WHERE series = ?1 "
+                       "AND series != ''");
+  if (!count || !count.text(1, series).row()) return std::nullopt;
+  return count.column_integer(0) < k_max_dates_of_repeat;
 }
 
 // apply_invitation for the event, or for one date of it, which came with the
@@ -557,90 +614,65 @@ std::optional<bool> accept_invitation(const Mailbox &box,
 static Applied apply_one(sqlite3 *file, int64_t message_uid,
                          const ingest::Invitation &invitation, int64_t now_ns,
                          bool by_member, bool alone) {
+  const std::string whole_uid = invitation_uid(invitation, "");
   const std::string uid = invitation_uid(invitation, invitation.date);
-  const std::string series =
-      invitation.date.empty() ? "" : invitation_uid(invitation, "");
+  const bool is_date = !invitation.date.empty();
   const auto version = std::make_pair(invitation.sequence, invitation.stamp);
-  auto stored = version;
-  std::optional<int64_t> state;
-  {
-    db::Stmt known(file, "SELECT sequence, stamp, state FROM invitations "
-                         "WHERE uid = ?");
-    if (!known) return Applied::Failed;
-    if (known.text(1, uid).row()) {
-      stored = {known.column_integer(0), known.column_integer(1)};
-      state = known.column_integer(2);
-    } else if (known.failed()) {
-      return Applied::Failed;
-    }
-  }
+  std::optional<Known> own;
+  std::optional<Known> whole; // the repeat a date is one of
+  if (!known_invitation(file, uid, own) ||
+      (is_date && !known_invitation(file, whole_uid, whole)))
+    return Applied::Failed;
+  const bool live = own && own->state < Deleted;
+  const bool whole_live = whole && whole->state < Deleted;
   const auto remember = [&] {
+    // Moved to Spam, a message takes along all it brought
     db::Stmt brought(file, "UPDATE messages SET invite = ? WHERE uid = ?");
-    return brought && brought.text(1, uid).integer(2, message_uid).done();
+    return brought && brought.text(1, alone ? uid : whole_uid)
+                          .integer(2, message_uid)
+                          .done();
   };
-  const auto record = [&] {
-    db::Stmt number(file, "UPDATE invitations SET sequence = ?, stamp = ? "
-                          "WHERE uid = ?");
-    return number && number.integer(1, invitation.sequence)
-                         .integer(2, invitation.stamp)
-                         .text(3, uid)
-                         .done();
-  };
-  const bool live = state && *state != Deleted;
-  // The repeating event a date is one of, while the calendar has it
-  bool in_series = false;
-  int64_t series_state = 0;
-  if (!series.empty()) {
-    db::Stmt whole(file, "SELECT sequence, stamp, state FROM invitations "
-                         "WHERE uid = ?");
-    if (!whole) return Applied::Failed;
-    if (whole.text(1, series).row()) {
-      series_state = whole.column_integer(2);
-      in_series = series_state != Deleted;
-      if (!in_series && !by_member) return Applied::Unchanged;
-      // Sent before the event was last changed
-      if (in_series && alone && !state &&
-          version <
-              std::make_pair(whole.column_integer(0), whole.column_integer(1)))
-        return Applied::Unchanged;
-    } else if (whole.failed()) {
-      return Applied::Failed;
+
+  // Sent before the event was last changed
+  if (alone && whole && !own && version < whole->version)
+    return by_member ? Applied::Outdated : Applied::Unchanged;
+  if (own && !live) {
+    // A deleted one stays deleted, and the version counts: a member adds no
+    // older one. One called off comes back with a later version.
+    const bool later = version > own->version;
+    if (own->state == Deleted && !by_member) {
+      const bool ok = (!later || put_row(file, uid, is_date ? whole_uid : "",
+                                         invitation, Deleted)) &&
+                      // The dates a member added of a deleted repeat
+                      (!invitation.cancel || is_date ||
+                       call_off(file, uid, invitation, now_ns));
+      return ok ? Applied::Unchanged : Applied::Failed;
     }
+    const bool outdated = version < own->version ||
+                          (own->state == CalledOff && !later) ||
+                          (whole && !whole_live && version < whole->version);
+    if (outdated) return by_member ? Applied::Outdated : Applied::Unchanged;
   }
-  const auto exclude = [&] {
-    return exclude_date(file, series, invitation.date, true, now_ns);
-  };
-  if (state && !live) {
-    // It stays deleted, and the version counts: a member adds no older one
-    if (!by_member)
-      return version <= stored || record() ? Applied::Unchanged
-                                           : Applied::Failed;
-    if (version < stored) return Applied::Outdated;
-  }
+  // A date of a deleted repeat
+  if (whole && !whole_live && !live && !by_member) return Applied::Unchanged;
 
   if (invitation.cancel) {
-    if (!live && in_series) {
-      const std::optional<bool> excluded = exclude();
-      if (!excluded || !remember()) return Applied::Failed;
-      return *excluded ? Applied::Changed : Applied::Unchanged;
+    if (live) {
+      if (version < own->version) return Applied::Unchanged;
+      return call_off(file, uid, invitation, now_ns) && remember()
+                 ? Applied::Changed
+                 : Applied::Failed;
     }
-    if (!live) return Applied::Refused;
-    if (version < stored) return Applied::Unchanged;
-    db::Stmt change(file, "UPDATE events SET vevent = replace(vevent, ?1, ?2), "
-                          "modified_ns = ?3 WHERE uid IN (SELECT uid FROM "
-                          "invitations WHERE uid = ?4 OR series = ?4)");
-    if (!change ||
-        !change.text(1, k_confirmed)
-             .text(2, k_cancelled)
-             .integer(3, now_ns)
-             .text(4, uid)
-             .done() ||
-        !record() || !remember())
-      return Applied::Failed;
-    return Applied::Changed;
+    if (!whole) return Applied::Refused;
+    const std::optional<bool> fits = own ? true : date_fits(file, whole_uid);
+    if (!fits) return Applied::Failed;
+    if (!*fits) return Applied::Refused;
+    return put_row(file, uid, whole_uid, invitation, CalledOff) && remember()
+               ? Applied::Changed
+               : Applied::Failed;
   }
 
-  if (live && version <= stored)
+  if (live && version <= own->version)
     return remember() ? Applied::Unchanged : Applied::Failed;
 
   Event event;
@@ -650,22 +682,6 @@ static Applied apply_one(sqlite3 *file, int64_t message_uid,
   event.modified_ns = now_ns;
   std::vector<std::string> lines = {"BEGIN:VEVENT", "UID:" + uid};
   lines.insert(lines.end(), invitation.lines.begin(), invitation.lines.end());
-  if (state && series.empty()) {
-    // A repeat whose dates stay keeps those that are out of it; moved, or
-    // added again, it starts over
-    const std::optional<std::vector<std::string>> before =
-        live ? stored_lines(file, uid) : std::nullopt;
-    if (live && !before) return Applied::Failed;
-    if (before && times_in(*before) == times_in(invitation.lines)) {
-      for (const std::string &line : *before) {
-        if (line.compare(0, 6, "EXDATE") == 0 &&
-            std::find(lines.begin(), lines.end(), line) == lines.end())
-          lines.push_back(line);
-      }
-    } else if (!remove_dates(file, uid, true)) {
-      return Applied::Failed;
-    }
-  }
   lines.emplace_back("STATUS:CONFIRMED");
   lines.emplace_back("END:VEVENT");
   event.vevent = block_of(lines);
@@ -675,30 +691,41 @@ static Applied apply_one(sqlite3 *file, int64_t message_uid,
   if (!invalid_event(event).empty() || !invalid_zones(zones).empty())
     return Applied::Refused;
   if (!live) {
-    const std::optional<bool> fits =
-        invitation_fits(file, now_ns / 1'000'000'000);
+    std::optional<bool> fits = invitation_fits(file, now_ns / 1'000'000'000);
+    if (fits && *fits && is_date && !own) fits = date_fits(file, whole_uid);
     if (!fits) return Applied::Failed;
     if (!*fits) return Applied::Refused;
   }
+  if (own && !is_date) {
+    // Moved to other times, a repeat has no more dates that differ; added
+    // again, it has those back that were deleted with it
+    const std::optional<std::vector<std::string>> before =
+        live ? stored_lines(file, uid) : std::nullopt;
+    if (live && !before) return Applied::Failed;
+    if (!live) {
+      if (!remove_dates(file, uid, "state = 2", true)) return Applied::Failed;
+    } else if (times_in(*before) != times_in(invitation.lines)) {
+      if (!remove_dates(file, uid, "1", true)) return Applied::Failed;
+    }
+  }
+  // A date of an accepted repeat is accepted with it. An event that does not
+  // repeat has no dates to accept.
+  int64_t state = Unanswered;
+  if (whole_live && whole->state == Accepted) {
+    const std::optional<std::vector<std::string>> repeat =
+        stored_lines(file, whole_uid);
+    if (!repeat) return Applied::Failed;
+    if (std::any_of(repeat->begin(), repeat->end(), [](const std::string &l) {
+          return l.compare(0, 6, "RRULE:") == 0;
+        }))
+      state = Accepted;
+  }
 
-  // A deleted one a member adds again is not answered yet
-  db::Stmt row(file,
-               "INSERT INTO invitations(uid, sender, series, date, sequence, "
-               "stamp, state) VALUES(?1, ?2, ?5, ?6, ?3, ?4, ?7) "
-               "ON CONFLICT(uid) DO UPDATE SET sequence = ?3, stamp = ?4, "
-               "state = iif(state = 2, 0, state)");
   db::Stmt forget(file, "DELETE FROM invitation_zones WHERE uid = ?");
   db::Stmt zone(file, "INSERT INTO invitation_zones(uid, tzid, block) "
                       "VALUES(?, ?, ?)");
-  if (!row || !forget || !zone || !upsert_event(file, event) ||
-      !row.text(1, uid)
-           .text(2, invitation.sender)
-           .integer(3, invitation.sequence)
-           .integer(4, invitation.stamp)
-           .text(5, series)
-           .text(6, invitation.date)
-           .integer(7, in_series ? series_state : 0)
-           .done() ||
+  if (!forget || !zone || !upsert_event(file, event) ||
+      !put_row(file, uid, is_date ? whole_uid : "", invitation, state) ||
       !forget.text(1, uid).done())
     return Applied::Failed;
   for (const TimeZone &z : zones) {
@@ -706,50 +733,51 @@ static Applied apply_one(sqlite3 *file, int64_t message_uid,
     if (!zone.text(1, uid).text(2, z.tzid).text(3, z.block).done())
       return Applied::Failed;
   }
-  if (in_series && !exclude()) return Applied::Failed;
   return remember() ? Applied::Changed : Applied::Failed;
 }
 
 Applied apply_invitation(sqlite3 *file, int64_t message_uid,
                          const ingest::Invitation &invitation, int64_t now_ns,
                          bool by_member) {
+  std::optional<Known> before;
+  if (!known_invitation(file, invitation_uid(invitation, ""), before))
+    return Applied::Failed;
   Applied out = apply_one(file, message_uid, invitation, now_ns, by_member,
                           !invitation.date.empty());
+  // The dates of an event that is refused, or has changed since, do not count
   if (out == Applied::Failed || out == Applied::Outdated ||
-      (out == Applied::Refused && invitation.date.empty()))
+      out == Applied::Refused ||
+      (before &&
+       std::make_pair(invitation.sequence, invitation.stamp) < before->version))
     return out;
   for (const ingest::Invitation &date : invitation.dates) {
-    const Applied one = apply_one(file, message_uid, date, now_ns, by_member,
-                                  !invitation.date.empty());
+    const Applied one =
+        apply_one(file, message_uid, date, now_ns, by_member, false);
     if (one == Applied::Failed) return one;
     if (one == Applied::Changed) out = one;
-  }
-  // Moved to Spam, the message takes all it brought along
-  if (!invitation.dates.empty() && invitation.date.empty()) {
-    db::Stmt brought(file, "UPDATE messages SET invite = ? WHERE uid = ? "
-                           "AND invite != ''");
-    if (!brought || !brought.text(1, invitation_uid(invitation, ""))
-                         .integer(2, message_uid)
-                         .done())
-      return Applied::Failed;
   }
   return out;
 }
 
-bool drop_unanswered(sqlite3 *file, const std::string &uid, int64_t now_ns) {
-  std::string series;
-  std::string date;
-  {
-    db::Stmt find(file, "SELECT series, date FROM invitations WHERE uid = ? "
-                        "AND state = 0");
-    if (!find) return false;
-    if (!find.text(1, uid).row()) return !find.failed();
-    series = find.column_text(0);
-    date = find.column_text(1);
-  }
-  // A date that had moved is one of its repeat's again
-  return remove_dates(file, uid, false) && remove_invitation(file, uid) &&
-         (series.empty() || exclude_date(file, series, date, false, now_ns));
+bool drop_unanswered(sqlite3 *file, const std::string &uid) {
+  std::optional<Known> known;
+  if (!known_invitation(file, uid, known)) return false;
+  if (!known || known->state != Unanswered) return true;
+  // A date that was called off stays out of its repeat; one that had moved is
+  // one of its repeat's again
+  const std::string dates = "state = 0 AND series != '' AND "
+                            "(uid = ?1 OR series = ?1)";
+  db::Stmt off(file, ("UPDATE invitations SET state = 3 WHERE " + dates +
+                      " AND uid IN (SELECT uid FROM events WHERE "
+                      "instr(vevent, ?2) > 0)")
+                         .c_str());
+  if (!off || !off.text(1, uid).text(2, k_cancelled).done() ||
+      !remove_dates(file, uid, "state = 3", false) ||
+      !remove_dates(file, uid, "state = 0", true) ||
+      !known_invitation(file, uid, known))
+    return false;
+  return known->state == Unanswered ? remove_invitation(file, uid)
+                                    : remove_event(file, uid);
 }
 
 std::optional<std::string> feed_token(int64_t mailbox) {
@@ -814,7 +842,8 @@ std::optional<std::string> feed(sqlite3 *file, const std::string &name,
                         "ORDER BY e.starts DESC, e.id DESC");
   db::Stmt block(file, "SELECT vevent FROM events WHERE id = ?");
   db::Stmt select_zones(file, k_select_invitation_zones);
-  if (!events || !block || !select_zones) return std::nullopt;
+  db::Stmt select_dates(file, k_select_dates);
+  if (!events || !block || !select_zones || !select_dates) return std::nullopt;
   events.integer(1, now_seconds - k_feed_past_seconds);
   while (events.row()) {
     block.reset();
@@ -825,7 +854,9 @@ std::optional<std::string> feed(sqlite3 *file, const std::string &name,
     if (!events.column_is_null(1)) {
       std::optional<std::vector<TimeZone>> zones =
           invitation_zones(select_zones, events.column_text(1));
-      if (!zones) return std::nullopt;
+      if (!zones ||
+          !add_exceptions(select_dates, events.column_text(1), *zones, text))
+        return std::nullopt;
       if (!zones_to_serve(served, *zones, text)) continue;
       for (const TimeZone &zone : *zones)
         before += zone.block + "\r\n";

@@ -213,8 +213,8 @@ std::optional<When> parse_time(const std::string &value, int64_t min_year) {
 }
 
 // An event's start or end
-std::optional<When> when_of(const Line &line) {
-  std::optional<When> out = parse_time(line.value, 1970);
+std::optional<When> when_of(const Line &line, const std::string &value) {
+  std::optional<When> out = parse_time(value, 1970);
   if (!out) return std::nullopt;
   const std::string *tzid = line.param("TZID");
   if (tzid != nullptr && out->form == Form::Local) out->tzid = *tzid;
@@ -447,7 +447,8 @@ bool is_weekdays(const std::string &value, bool nth) {
     if (nth) {
       if (!day.empty() && (day[0] == '-' || day[0] == '+'))
         day.remove_prefix(1);
-      if (day.empty() || day[0] < '1' || day[0] > '5') return false;
+      // Not the fifth, which some months lack: some rules come to none
+      if (day.empty() || day[0] < '1' || day[0] > '4') return false;
       day.remove_prefix(1);
     }
     const size_t at = k_weekdays.find(day);
@@ -466,11 +467,10 @@ struct Repeat {
 // rules that always come to a next date are taken, as a reader looks for it
 // without end.
 std::optional<Repeat> read_repeat(const std::string &value, const When &start) {
-  const std::array<const char *, 8> names = {
-      "FREQ",  "INTERVAL", "COUNT",      "UNTIL",
-      "BYDAY", "BYMONTH",  "BYMONTHDAY", "BYSETPOS"};
+  const std::array<const char *, 9> names = {
+      "FREQ",    "INTERVAL",   "COUNT",    "UNTIL", "BYDAY",
+      "BYMONTH", "BYMONTHDAY", "BYSETPOS", "WKST"};
   std::map<std::string, std::string> parts;
-  std::string wkst;
   size_t at = 0;
   while (at <= value.size()) {
     size_t end = value.find(';', at);
@@ -482,11 +482,6 @@ std::optional<Repeat> read_repeat(const std::string &value, const When &start) {
     if (equals == std::string::npos) return std::nullopt;
     const std::string key = part.substr(0, equals);
     const std::string rest = part.substr(equals + 1);
-    if (key == "WKST") {
-      if (rest.size() != 2 || !is_weekdays(rest, false)) return std::nullopt;
-      wkst = rest;
-      continue;
-    }
     if (std::find(names.begin(), names.end(), key) == names.end() ||
         !parts.emplace(key, rest).second)
       return std::nullopt;
@@ -520,13 +515,10 @@ std::optional<Repeat> read_repeat(const std::string &value, const When &start) {
     return n == day && (!has("BYMONTH") || number(parts["BYMONTH"]) == month);
   };
   const std::string freq = parts["FREQ"];
-  if (freq == "DAILY") {
+  if (freq == "DAILY" || freq == "WEEKLY") {
     if (has("BYMONTH") || has("BYMONTHDAY") || has("BYSETPOS") ||
-        (has("BYDAY") && (!each || !is_weekdays(parts["BYDAY"], false))))
-      return std::nullopt;
-  } else if (freq == "WEEKLY") {
-    if (has("BYMONTH") || has("BYMONTHDAY") || has("BYSETPOS") ||
-        (has("BYDAY") && !is_weekdays(parts["BYDAY"], false)))
+        (has("BYDAY") &&
+         ((freq == "DAILY" && !each) || !is_weekdays(parts["BYDAY"], false))))
       return std::nullopt;
   } else if (freq == "MONTHLY" || freq == "YEARLY") {
     // A date of the year is of a month the rule names
@@ -538,6 +530,9 @@ std::optional<Repeat> read_repeat(const std::string &value, const When &start) {
         number(parts["BYMONTH"]) != month)
       return std::nullopt;
     if (has("BYDAY") && has("BYMONTHDAY")) return std::nullopt;
+    // 29 February is not a date of each year
+    if (freq == "YEARLY" && month == 2 && day == 29 && !has("BYDAY"))
+      return std::nullopt;
     if (has("BYMONTHDAY") && !comes_again()) return std::nullopt;
     if (has("BYSETPOS")) {
       const std::string &n = parts["BYSETPOS"];
@@ -553,31 +548,15 @@ std::optional<Repeat> read_repeat(const std::string &value, const When &start) {
     return std::nullopt;
   }
   if (has("BYDAY") && parts["BYDAY"].size() > 40) return std::nullopt;
+  if (has("WKST") &&
+      (parts["WKST"].size() != 2 || !is_weekdays(parts["WKST"], false)))
+    return std::nullopt;
   for (const char *name : names) {
     if (has(name))
       out.rule +=
           (out.rule.empty() ? "" : ";") + std::string(name) + "=" + parts[name];
   }
-  if (!wkst.empty()) out.rule += ";WKST=" + wkst;
   return out;
-}
-
-// The dates an EXDATE or a RECURRENCE-ID names
-std::optional<std::vector<When>> read_dates(const Line &line) {
-  std::vector<When> dates;
-  size_t at = 0;
-  while (at <= line.value.size()) {
-    size_t end = line.value.find(',', at);
-    if (end == std::string::npos) end = line.value.size();
-    std::optional<When> date =
-        parse_time(line.value.substr(at, end - at), 1970);
-    at = end + 1;
-    if (!date || dates.size() >= k_max_exceptions) return std::nullopt;
-    const std::string *tzid = line.param("TZID");
-    if (tzid != nullptr && date->form == Form::Local) date->tzid = *tzid;
-    dates.push_back(std::move(*date));
-  }
-  return dates;
 }
 
 // mailto:Someone@example.org as someone@example.org
@@ -596,25 +575,28 @@ bool read_repeats(const Component &calendar, const Component &event,
   // A date of a repeat does not repeat itself
   if (event.line("RDATE") != nullptr || event.line("EXRULE") != nullptr)
     return false;
-  size_t rules = 0;
   size_t exceptions = 0;
   for (const Line &line : event.lines) {
     if (line.name == "RRULE") {
       const std::optional<Repeat> repeat = read_repeat(line.value, start);
-      if (!repeat || ++rules > 1 || !out.date.empty()) return false;
+      if (!repeat || out.repeats || !out.date.empty()) return false;
       out.repeats = true;
       out.lines.push_back("RRULE:" + repeat->rule);
       // Each date is as long as the first
       out.ends = std::min(k_far_ahead, std::max(out.ends, repeat->last) +
                                            (out.ends - out.starts));
     } else if (line.name == "EXDATE" && out.date.empty()) {
-      const std::optional<std::vector<When>> dates = read_dates(line);
-      if (!dates) return false;
-      exceptions += dates->size();
-      if (exceptions > k_max_exceptions) return false;
-      for (const When &date : *dates) {
-        if (!add_zone(calendar, date, out)) return false;
-        out.lines.push_back(time_line("EXDATE", date));
+      size_t at = 0;
+      while (at <= line.value.size()) {
+        const size_t end =
+            std::min(line.value.find(',', at), line.value.size());
+        const std::optional<When> date =
+            when_of(line, line.value.substr(at, end - at));
+        at = end + 1;
+        if (!date || ++exceptions > k_max_exceptions ||
+            !add_zone(calendar, *date, out))
+          return false;
+        out.lines.push_back(time_line("EXDATE", *date));
       }
     }
   }
@@ -626,14 +608,14 @@ bool read_times(const Component &calendar, const Component &event,
                 Invitation &out) {
   const Line *start_line = event.line("DTSTART");
   if (start_line == nullptr) return false;
-  const std::optional<When> start = when_of(*start_line);
+  const std::optional<When> start = when_of(*start_line, start_line->value);
   if (!start || !add_zone(calendar, *start, out)) return false;
   const bool date = start->form == Form::Date;
   out.lines.push_back(time_line("DTSTART", *start));
   const int64_t margin = start->form == Form::Utc ? 0 : k_margin;
   out.starts = std::max<int64_t>(0, start->seconds - margin);
   if (const Line *end_line = event.line("DTEND")) {
-    const std::optional<When> end = when_of(*end_line);
+    const std::optional<When> end = when_of(*end_line, end_line->value);
     if (!end || (end->form == Form::Date) != date ||
         !add_zone(calendar, *end, out))
       return false;
@@ -687,11 +669,9 @@ std::optional<Invitation> read_event(const Component &calendar,
   if (const Line *line = event.line("RECURRENCE-ID")) {
     // Not the dates after it too
     if (line->param("RANGE") != nullptr) return std::nullopt;
-    const std::optional<std::vector<When>> dates = read_dates(*line);
-    if (!dates || dates->size() != 1) return std::nullopt;
-    out.date = time_line("", dates->front());
-    if (!dates->front().tzid.empty())
-      out.date_tzid = zone_name(dates->front().tzid);
+    const std::optional<When> date = when_of(*line, line->value);
+    if (!date) return std::nullopt;
+    out.date = time_line("", *date);
   }
   if (out.cancel) return out;
 
@@ -740,7 +720,8 @@ std::optional<Invitation> read_invitation(const std::string &ics,
     found.insert(one->date.empty() ? found.begin() : found.end(),
                  std::move(*one));
   }
-  if (found.empty() || events > 1) return std::nullopt;
+  if (found.empty() || events > 1 || (events == 0 && found.size() > 1))
+    return std::nullopt;
   Invitation out = std::move(found.front());
   for (size_t i = 1; i < found.size(); ++i) {
     // All of one event

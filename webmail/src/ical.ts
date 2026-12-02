@@ -292,10 +292,20 @@ function occurrencesOf(
       zonesOf(invitation.vtimezones).addSubcomponent(component)
     const event = new ICAL.Event(component)
     if (!event.startDate) return []
+    const within = ({ start, end }: { start: Date; end: Date }) =>
+      overlaps(start, end, from, to)
     if (!invitation || !event.isRecurring()) {
-      const one = shownAs(stored, event, event.startDate, event.endDate)
-      return overlaps(one, from, to) ? [one] : []
+      const span = shownSpan(event.startDate, event.endDate)
+      return within(span) ? [shownAs(stored, event, event.startDate, span)] : []
     }
+    // ical.js reads exceptions in order and misses one after another it does
+    // not come to
+    const out = new Set(
+      component.getAllProperties('exdate').map((p) => {
+        return shownDate(p.getFirstValue() as ICAL.Time).getTime()
+      })
+    )
+    component.removeAllProperties('exdate')
     const found: Occurrence[] = []
     const dates = event.iterator()
     for (let steps = 0; ; steps++) {
@@ -303,9 +313,10 @@ function occurrencesOf(
       const next = dates.next()
       if (!next) return found
       const { startDate, endDate } = event.getOccurrenceDetails(next)
-      const one = shownAs(stored, event, startDate, endDate)
-      if (one.start >= to) return found
-      if (overlaps(one, from, to)) found.push(one)
+      const span = shownSpan(startDate, endDate)
+      if (span.start >= to) return found
+      if (within(span) && !out.has(span.start.getTime()))
+        found.push(shownAs(stored, event, startDate, span))
     }
   } catch {
     return []
@@ -313,21 +324,23 @@ function occurrencesOf(
 }
 
 // An event with no length still shows on its day
-function overlaps({ start, end }: Occurrence, from: Date, to: Date): boolean {
+function overlaps(start: Date, end: Date, from: Date, to: Date): boolean {
   const last = end > start ? end : new Date(start.getTime() + 1)
   return start < to && last > from
+}
+
+function shownSpan(startDate: ICAL.Time, endDate: ICAL.Time | null) {
+  return { start: shownDate(startDate), end: shownDate(endDate ?? startDate) }
 }
 
 function shownAs(
   stored: CalendarEvent,
   event: ICAL.Event,
   startDate: ICAL.Time,
-  endDate: ICAL.Time | null
+  { start, end }: { start: Date; end: Date }
 ): Occurrence {
   const { component } = event
   const invitation = stored.invitation[0]
-  const start = shownDate(startDate)
-  const end = shownDate(endDate ?? startDate)
   // The form's end date is an all-day event's last day
   const lastDay = startDate.isDate
     ? new Date(end.getFullYear(), end.getMonth(), end.getDate() - 1)

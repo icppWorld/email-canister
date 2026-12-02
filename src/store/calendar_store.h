@@ -23,6 +23,7 @@ const int64_t k_max_zones = 100;                // per calendar
 const size_t k_max_zones_per_event = 4;         // in one put
 const size_t k_max_uid = 255;                   // characters
 const int64_t k_max_unanswered = 500;           // invitations, per calendar
+const int64_t k_max_dates_of_repeat = 100;      // that differ
 const size_t k_max_feed_bytes = 1'900'000;      // under the IC's 2 MB reply
 const int64_t k_feed_past_seconds = 31'536'000; // a year of past events
 
@@ -94,7 +95,7 @@ Applied apply_invitation(sqlite3 *file, int64_t message_uid,
 // Takes an invitation's event out of the calendar while no member has accepted
 // it, with the dates of it that differ, in the caller's write. False on
 // failure.
-bool drop_unanswered(sqlite3 *file, const std::string &uid, int64_t now_ns);
+bool drop_unanswered(sqlite3 *file, const std::string &uid);
 
 // The token of the mailbox's feed, empty while it is not shared, or nullopt
 // when the registry failed

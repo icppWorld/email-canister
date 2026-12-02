@@ -31,11 +31,9 @@ struct Invitation {
   std::vector<InvitationZone> zones;
   bool repeats{false};
   // The one date of a repeating event this is about, as what follows EXDATE
-  // on the line that takes the date out of the repeat, and the zone it names
+  // on the line that takes the date out of the repeat, or empty
   std::string date;
-  std::string date_tzid;
-  // The dates that differ, or more dates when this is about one
-  std::vector<Invitation> dates;
+  std::vector<Invitation> dates; // of a repeat, the ones that differ
 };
 
 // The event a REQUEST or a CANCEL from `sender` is about, or nullopt for
