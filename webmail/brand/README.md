@@ -57,7 +57,7 @@ The folder holds `brand.json` and the files it names. Every field is optional:
 }
 ```
 
-- `name` is the browser tab's title. `label` is shown beside the logo and on the sign-in page, and defaults to `name`.
+- `name` is the browser tab's title. `label` is shown on the sign-in page, and in the navigation when there is no logo, and defaults to `name`.
 - `logo.dark` is shown when the system is in dark mode. Logos can be SVG, PNG, JPG or WebP. Icons can be SVG, PNG or ICO, and fonts WOFF2 or WOFF.
 - `tokens` names a token file in the design-system format: `color.themes` with `light` and `dark`, and lists of `{ "name", "value" }` under `color`, `radius`, `shadow` and so on. A value is a string or `{ "light", "dark" }`.
 - `roles` sets the webmail's own variables. A value is a literal, `{ "light", "dark" }`, or `"{token}"` for a token in the tokens file. Roles left out keep their greyscale default, except `action-text`, which follows the brand's `action`. `default.json` lists every role.

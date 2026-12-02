@@ -104,6 +104,15 @@ test('the navigation, pinned beside the page, holds the folders and the account 
     'title',
     new RegExp(`^Mailbox alice@${DOMAIN}(,|$)`)
   )
+  // The logo at its full size, with no label beside it
+  const logo = navigation.locator('.brand .logo')
+  await expect(navigation.locator('.brand')).toHaveText('')
+  await expect
+    .poll(async () => {
+      const box = await logo.boundingBox()
+      return [box?.width, box?.height]
+    })
+    .toEqual([112, 28])
   // All of it fits the panel's width, the brand beside the pin included
   expect(
     await navigation

@@ -581,8 +581,7 @@ export function App() {
   const address = shown?.address ?? 'Administrator'
   const brand = (
     <strong className="brand">
-      <Logo />
-      {deployment().brand.label}
+      {deployment().brand.logo ? <Logo /> : deployment().brand.label}
     </strong>
   )
   // The navigation, pinned beside the page or in the ☰ drawer: the

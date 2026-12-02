@@ -198,17 +198,16 @@ nav.navigation {
 }
 .brand {
   margin-right: auto;
-  padding: 4px 8px;
+  padding: 4px 0;
   display: flex;
   align-items: center;
-  gap: 10px;
   font: 600 18px/1.2 var(--font-heading);
 }
 .brand picture,
 .card picture {
   display: contents;
 }
-/* Beside the pin, a wide logo gives way */
+/* Only a logo too wide for the room beside the pin gives way */
 .brand,
 .brand .logo {
   min-width: 0;
@@ -216,7 +215,6 @@ nav.navigation {
 .logo {
   height: 28px;
   width: auto;
-  max-width: 160px;
   object-fit: contain;
 }
 .logo.large {
