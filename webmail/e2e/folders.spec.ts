@@ -1901,17 +1901,17 @@ test('an Undo whose move back is refused part way says what moved back, and leav
   await context.close()
 })
 
-const SKUA = '5d'.repeat(32)
+const BRAMBLING = '5d'.repeat(32)
 
 test('an Undo keeps again more kept mail than one call takes', async ({
   browser,
 }) => {
-  joinMailbox('skua', SKUA)
-  backend('dev_seed', '("skua", 1 : nat64, 210 : nat64)')
-  const skua = await asUser(SKUA, env.url, env.backend)
+  joinMailbox('brambling', BRAMBLING)
+  backend('dev_seed', '("brambling", 1 : nat64, 210 : nat64)')
+  const brambling = await asUser(BRAMBLING, env.url, env.backend)
   const uids: bigint[] = []
   for (let cursor: [] | [bigint] = []; ; ) {
-    const page = await skua.mail_list('skua', {
+    const page = await brambling.mail_list('brambling', {
       folder: FOLDER_INBOX,
       cursor,
       limit: 100n,
@@ -1922,8 +1922,8 @@ test('an Undo keeps again more kept mail than one call takes', async ({
   }
   expect(uids.length).toBe(210)
   for (let at = 0; at < uids.length; at += 100)
-    await skua.mail_keep('skua', uids.slice(at, at + 100), true)
-  const { context, page } = await signedIn(browser, SKUA)
+    await brambling.mail_keep('brambling', uids.slice(at, at + 100), true)
+  const { context, page } = await signedIn(browser, BRAMBLING)
   for (const shown of [100, 200, 210]) {
     await page.getByRole('button', { name: 'Older mail' }).click()
     await expect(page.locator('button.message')).toHaveCount(shown)
@@ -1943,7 +1943,7 @@ test('an Undo keeps again more kept mail than one call takes', async ({
   )
   let kept = 0
   for (let cursor: [] | [bigint] = []; ; ) {
-    const listed = await skua.mail_list('skua', {
+    const listed = await brambling.mail_list('brambling', {
       folder: FOLDER_INBOX,
       cursor,
       limit: 100n,
