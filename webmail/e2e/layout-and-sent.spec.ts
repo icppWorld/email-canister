@@ -113,6 +113,24 @@ test('the navigation, pinned beside the page, holds the folders and the account 
       return [box?.width, box?.height]
     })
     .toEqual([112, 28])
+  await expect(logo).toHaveAttribute('alt', 'Test')
+  // A logo with no alt of its own is named by the label
+  const unnamed = await context.newPage()
+  await unnamed.route('**/*', async (route) => {
+    if (route.request().resourceType() !== 'document') return route.fallback()
+    const html = await (await route.fetch()).text()
+    expect(html).toContain('"alt":"Test"')
+    await route.fulfill({
+      contentType: 'text/html',
+      body: html.replace('"alt":"Test"', '"alt":""'),
+    })
+  })
+  await unnamed.goto(page.url())
+  await expect(nav(unnamed).locator('.brand .logo')).toHaveAttribute(
+    'alt',
+    'Test Mail'
+  )
+  await unnamed.close()
   // All of it fits the panel's width, the brand beside the pin included
   expect(
     await navigation
