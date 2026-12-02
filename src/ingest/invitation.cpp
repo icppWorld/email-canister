@@ -723,7 +723,8 @@ std::string upper_ascii(std::string s) {
 }
 
 std::optional<Invitation> read_invitation(const std::string &ics,
-                                          const std::string &sender) {
+                                          const std::string &sender,
+                                          const std::string &domain) {
   const std::optional<Component> calendar = parse(ics);
   if (!calendar) return std::nullopt;
   const Line *method = calendar->line("METHOD");
@@ -739,6 +740,7 @@ std::optional<Invitation> read_invitation(const std::string &ics,
     std::optional<Invitation> one = read_event(*calendar, c, kind == "CANCEL");
     if (!one || found.size() > k_max_dates) return std::nullopt;
     one->sender = lower_ascii(sender);
+    one->domain = domain;
     if (one->date.empty()) ++events;
     found.insert(one->date.empty() ? found.begin() : found.end(),
                  std::move(*one));
