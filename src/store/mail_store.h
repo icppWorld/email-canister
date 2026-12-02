@@ -122,6 +122,7 @@ int64_t delete_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
 struct Moved {
   std::vector<uint64_t> moved;
   std::vector<uint64_t> deleted;
+  std::vector<uint64_t> unkept; // of `moved`, those the move kept no longer
 };
 // Moves the messages to `folder`, and marks the mailbox for a cleanup when it
 // holds expired mail. Mail that arrived longer ago than Spam keeps mail is

@@ -897,6 +897,7 @@ static bool file_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
                            .integer(4, uid)
                            .done();
     done.moved.push_back(uids[i]);
+    if (kept && folder != Inbox) done.unkept.push_back(uids[i]);
   }
   ok = ok && add_unseen(box.id, unseen) &&
        (expired.empty() || remove_messages(box, expired) >= 0);

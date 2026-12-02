@@ -262,6 +262,7 @@ void mail_move() {
   results.append(nat64(static_cast<int64_t>(done.moved.size())));
   results.append(CandidTypeVecNat64{done.moved});
   results.append(CandidTypeVecNat64{done.deleted});
+  results.append(CandidTypeVecNat64{done.unkept});
   ic_api.to_wire(results);
 }
 

@@ -231,7 +231,8 @@ void test_retention(MockIC &) {
     const std::string test = "mail marked as Spam past Spam's window is "
                              "deleted at once";
     arrived(test, 5, 8);
-    expect(test, move(test, 5, 2), "(0 : nat64, vec {}, vec { 5 : nat64 })");
+    expect(test, move(test, 5, 2),
+           "(0 : nat64, vec {}, vec { 5 : nat64 }, vec {})");
   }
   {
     const std::string test = "sent mail past its window is deleted, and gives "
@@ -371,7 +372,10 @@ void test_retention(MockIC &) {
     expect(test, move(test, uid, 0), "(1 : nat64");
     keep(test, uid, true);
     check(test, kept(uid) == 1, "Inbox mail was not kept");
-    expect(test, move(test, uid, 1), "(1 : nat64");
+    // The reply names it, for an Undo to keep it again
+    const std::string one = "vec { " + std::to_string(uid) + " : nat64 }";
+    expect_equal(test, move(test, uid, 1),
+                 "(1 : nat64, " + one + ", vec {}, " + one + ")");
     check(test, kept(uid) == 0, "mail in Trash is still kept");
   }
   {
@@ -381,7 +385,9 @@ void test_retention(MockIC &) {
     expect(test, move(test, uid, 0), "(1 : nat64");
     arrived(test, uid, 40);
     keep(test, uid, true);
-    expect(test, move(test, uid, 2), "(1 : nat64, vec { ");
+    const std::string one = "vec { " + std::to_string(uid) + " : nat64 }";
+    expect_equal(test, move(test, uid, 2),
+                 "(1 : nat64, " + one + ", vec {}, " + one + ")");
     check(test, folder_of(uid) == 2, "the move deleted kept mail");
     check(test, kept(uid) == 0, "mail in Spam is still kept");
     clean(test);

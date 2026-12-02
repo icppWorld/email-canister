@@ -1924,7 +1924,7 @@ test('an Undo keeps again more kept mail than one call takes', async ({
   for (let at = 0; at < uids.length; at += 100)
     await brambling.mail_keep('brambling', uids.slice(at, at + 100), true)
   const { context, page } = await signedIn(browser, BRAMBLING)
-  for (const shown of [100, 200, 210]) {
+  for (const shown of [100, 150, 200, 210]) {
     await page.getByRole('button', { name: 'Older mail' }).click()
     await expect(page.locator('button.message')).toHaveCount(shown)
   }
@@ -2102,6 +2102,31 @@ test('Spam from the reader of mail kept after it opened, then Undo, keeps it aga
     .click()
   const note = page.getByTestId('toast')
   await expect(note).toHaveText(/moved to Spam/)
+  await note.getByRole('button', { name: 'Undo' }).click()
+  await expect
+    .poll(async () => (await alice.mail_get('alice', uid)).summary.kept)
+    .toBe(true)
+  await context.close()
+})
+
+test('a Delete while a Keep is under way, then Undo, keeps the mail again', async ({
+  browser,
+}) => {
+  deliver({ subject: 'Hasty shearwater', body: '<p>A shearwater.</p>' })
+  await waitDrained()
+  const alice = await asAlice()
+  const uid = await uidOf(alice, 'alice', 'Hasty shearwater')
+  const { context, page } = await signedIn(browser, USER_A)
+  await openMail(page, 'shearwater')
+  // The canister keeps it, and its reply waits
+  const keeping = await hold(page, 'mail_keep', { late: true })
+  await page.getByRole('button', { name: 'Keep for ever', exact: true }).click()
+  await keeping.seen
+  await messageRow(page, 'Hasty shearwater').hover()
+  await page.getByRole('button', { name: 'Delete: Hasty shearwater' }).click()
+  const note = page.getByTestId('toast')
+  await expect(note).toHaveText(/moved to Trash/)
+  keeping.release()
   await note.getByRole('button', { name: 'Undo' }).click()
   await expect
     .poll(async () => (await alice.mail_get('alice', uid)).summary.kept)

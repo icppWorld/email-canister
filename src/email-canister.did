@@ -250,10 +250,11 @@ service : () -> {
     "mail_delete" : (text, vec nat64, nat64) -> (nat64);
     // uids and the folder to move them to. Mail that arrived longer ago
     // than Spam keeps mail is deleted instead of going to Spam.
-    // Replies how many moved, the uids moved, and the uids deleted; a uid in
-    // neither was not there, or was in the folder already. A client that
+    // Replies how many moved, the uids moved, the uids deleted, and the uids
+    // moved whose keeping for ever the move ended; a uid in neither of the
+    // first two was not there, or was in the folder already. A client that
     // reads only the count still works.
-    "mail_move" : (text, vec nat64, nat64) -> (nat64, vec nat64, vec nat64);
+    "mail_move" : (text, vec nat64, nat64) -> (nat64, vec nat64, vec nat64, vec nat64);
     // true when this call blocked the address, false when it was already;
     // at 1,000 addresses the oldest block makes room
     "mail_block" : (text, text) -> (bool);

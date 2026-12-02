@@ -104,7 +104,13 @@ type MoreAction = {
 // deleted for good instead (mail moved into Spam that arrived longer ago than
 // Spam keeps mail), and how many it did neither to, being no longer in the
 // folder, as when another member moved them
-type Moved = { moved: bigint[]; deleted: number; gone: number }
+// `unkept`: of `moved`, the mail the move kept for ever no longer
+type Moved = {
+  moved: bigint[]
+  deleted: number
+  gone: number
+  unkept: bigint[]
+}
 
 // A move of many messages, in parts the canister takes. Returns the uids it
 // got through, what it did to them, and the refusal that stopped it.
@@ -114,14 +120,19 @@ async function moveAll(
   to: Folder
 ): Promise<{ done: bigint[]; result: Moved; error?: unknown }> {
   const moved: bigint[] = []
+  const unkept: bigint[] = []
   let deleted = 0
   const { done, error } = await inBatches(uids, async (part) => {
-    const [, these, gone] = await backend.mail_move(part, FOLDERS[to].number)
+    const [, these, gone, ended] = await backend.mail_move(
+      part,
+      FOLDERS[to].number
+    )
     moved.push(...these)
+    unkept.push(...ended)
     deleted += gone.length
   })
   const gone = done.length - moved.length - deleted
-  return { done, result: { moved, deleted, gone }, error }
+  return { done, result: { moved, deleted, gone, unkept }, error }
 }
 
 // The flags that star a message, or take its star off
@@ -157,8 +168,8 @@ function movedText(
 // that, the note says what was done and what was not. Mail moved back into
 // Spam that arrived longer ago than Spam keeps mail is deleted instead, which
 // the note says. Without messages it changes only the blocks, and the caller gives it
-// a label that promises no mail. Mail kept for ever before the move, `keep`,
-// is kept again: the move ended its keeping. Made here, so the toast holds
+// a label that promises no mail. `keep`, the mail whose keeping for ever the
+// move ended, as the canister replied, is kept again. Made here, so the toast holds
 // only what it needs.
 function undo(
   backend: Mailbox,
@@ -798,12 +809,7 @@ export function Inbox({
     return outcome
   }
 
-  // The uids of the mail kept for ever among `uids`, as listed now
-  const keptOf = (snapshot: Map<bigint, Summary>, uids: bigint[]) =>
-    uids.filter((uid) => snapshot.get(uid)?.kept)
-
   const move = async (uids: bigint[], to: Folder) => {
-    const before = listed()
     const { done, result, error } = await moveOut(uids, to)
     if (done.length > 0) {
       notify({
@@ -815,7 +821,7 @@ export function Inbox({
           result.moved.length > 0
             ? [
                 undo(backend, result.moved, folder, {
-                  keep: keptOf(before, result.moved),
+                  keep: result.unkept,
                 }),
               ]
             : undefined,
@@ -838,13 +844,7 @@ export function Inbox({
   ) => {
     const spam = to === 'spam'
     const before = listed()
-    // Only its sender: the list's copy holds what changed since, its keep
-    if (read?.sender_address) {
-      before.set(read.uid, {
-        ...(before.get(read.uid) ?? read),
-        sender_address: read.sender_address,
-      })
-    }
+    if (read?.sender_address) before.set(read.uid, read)
     const { done, result, error } = await moveOut(uids, to)
     const ours = (address: string) =>
       address.endsWith(`@${kept(domain)}`) ||
@@ -886,7 +886,7 @@ export function Inbox({
         actions = [
           undo(backend, result.moved, folder, {
             ...changes,
-            keep: keptOf(before, result.moved),
+            keep: result.unkept,
           }),
         ]
       } else if (changed.length > 0) {
