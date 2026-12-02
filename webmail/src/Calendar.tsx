@@ -21,7 +21,7 @@ import {
   feedUrl,
   invalidFields,
   newUid,
-  occurrence,
+  occurrences,
   type EventFields,
   type Occurrence,
 } from './ical'
@@ -185,11 +185,10 @@ export function Calendar({
     load()
   }, [load])
 
-  const byDay = useMemo(() => {
+  const { byDay, cut } = useMemo(() => {
     const days = new Map<string, Occurrence[]>()
-    for (const e of events ?? []) {
-      const o = occurrence(e, grid.start, grid.end)
-      if (!o) continue
+    const { items, cut } = occurrences(events ?? [], grid.start, grid.end)
+    for (const o of items) {
       for (const key of daysOf(o, grid)) {
         const list = days.get(key) ?? []
         list.push(o)
@@ -204,7 +203,7 @@ export function Calendar({
           a.start.getTime() - b.start.getTime()
       )
     }
-    return days
+    return { byDay: days, cut }
   }, [events, grid])
 
   const today = dayKey(new Date())
@@ -282,6 +281,12 @@ export function Calendar({
           </p>
           <IconButton label="Try again" icon="refresh" onClick={load} />
         </div>
+      )}
+      {cut && (
+        <p className="hint" role="status">
+          Not all dates of repeating invitations are shown: they take too long
+          to work out.
+        </p>
       )}
       <div className="month" role="grid" aria-label={monthTitle(month)}>
         {WEEKDAYS.map((w) => (
@@ -489,6 +494,8 @@ function EventDialog({
             {invitationText(f)}
             {f.invitation.state === 'unanswered' &&
               ' Accepting it puts it in the calendar’s secret address too. The sender is told nothing.'}
+            {f.invitation.repeats &&
+              ' It repeats: Accept and Delete are for all its dates.'}
           </p>
         )}
         {f.readOnly && !f.invitation && (

@@ -32,7 +32,7 @@ email-canister grows in small releases, driven by running it for real mailboxes.
 
 ## Next
 
-- The calendar, further: repeating events, also in invitations by mail, and a time zone per event; subscribing to other calendars; and answers to invitations, and sending them, once the relay can send a `text/calendar` part.
+- The calendar, further: repeating events of one's own and a time zone per event; subscribing to other calendars; and answers to invitations, and sending them, once the relay can send a `text/calendar` part.
 - Aliases: several addresses for one mailbox, and a choice of sending address.
 - Members a mailbox's own owners can manage, roles if they are wanted (`read`, `write`, `owner`), and an audit log of who was added and removed.
 - The user's mailbox experience, further:

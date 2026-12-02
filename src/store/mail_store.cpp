@@ -947,7 +947,7 @@ static bool file_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
     find.reset();
     if (from == folder) continue;
     if (folder == Spam && !invite.empty() &&
-        !drop_unanswered(box.file, invite)) {
+        !drop_unanswered(box.file, invite, now_ns)) {
       ok = false;
       continue;
     }

@@ -114,6 +114,44 @@ def ics(
     return "\r\n".join(lines)
 
 
+# Rules that may come to no next date, or to too many
+REFUSED_RULES = [
+    "FREQ=SECONDLY",
+    "FREQ=HOURLY",
+    "FREQ=DAILY;BYHOUR=1,2,3",
+    "FREQ=DAILY;INTERVAL=7;BYDAY=TU",
+    "FREQ=DAILY;INTERVAL=0",
+    "FREQ=DAILY;COUNT=0",
+    "FREQ=DAILY;COUNT=2;UNTIL=20270101T000000Z",
+    "FREQ=WEEKLY;BYDAY=1MO",
+    "FREQ=MONTHLY;BYMONTHDAY=31",
+    "FREQ=MONTHLY;BYMONTHDAY=1,2",
+    "FREQ=MONTHLY;BYDAY=MO,TU;BYSETPOS=9",
+    "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30",
+    "FREQ=YEARLY;BYMONTH=3",
+    "FREQ=YEARLY;BYDAY=MO",
+    "FREQ=YEARLY;BYYEARDAY=366",
+    "FREQ=WEEKLY;FREQ=DAILY",
+    "BYDAY=MO",
+]
+TAKEN_RULES = [
+    "FREQ=DAILY",
+    "FREQ=DAILY;COUNT=10",
+    "FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR",
+    "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;WKST=SU",
+    "FREQ=WEEKLY;UNTIL=20270101T000000Z",
+    "FREQ=MONTHLY",
+    "FREQ=MONTHLY;BYMONTHDAY=2",
+    "FREQ=MONTHLY;BYMONTHDAY=-1",
+    "FREQ=MONTHLY;BYDAY=1WE",
+    "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+    "FREQ=YEARLY",
+    "FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=2",
+    "FREQ=YEARLY;BYMONTH=12;BYDAY=1WE",
+]
+DAILY = ["RRULE:FREQ=DAILY"]
+
+
 def send(
     text: str, subject: str = "Invitation", sender: str = "org@sender.example"
 ) -> None:
@@ -446,9 +484,12 @@ def test__marking_mail_as_spam_removes_its_unanswered_event() -> None:
         ics("x", method="PUBLISH"),
         ics("x", method="REPLY"),
         ics("x").replace("METHOD:REQUEST\r\n", ""),
-        ics("x", extra=["RRULE:FREQ=DAILY"]),
+        *(ics("x", extra=[f"RRULE:{rule}"]) for rule in REFUSED_RULES),
         ics("x", extra=["RDATE:20261203T210000Z"]),
-        ics("x", extra=["RECURRENCE-ID:20261202T210000Z"]),
+        ics("x", extra=["RRULE:FREQ=DAILY", "RRULE:FREQ=WEEKLY"]),
+        ics("x", extra=["RRULE:FREQ=DAILY", "EXDATE:oops"]),
+        ics("x", extra=["RECURRENCE-ID:20261202T210000Z", "RRULE:FREQ=DAILY"]),
+        ics("x", extra=["RECURRENCE-ID;RANGE=THISANDFUTURE:20261202T210000Z"]),
         ics("x", times=[]),
         ics("x", times=["DTSTART:20261302T210000Z"]),
         ics("x", times=["DTSTART:99991202T210000Z"]),
@@ -483,6 +524,107 @@ def test__anything_else_is_mail_like_any_other(text: str) -> None:
     assert uids_in(events()) == []
     # Processed all the same
     assert message_uid(subject) > 0
+
+
+@pytest.mark.parametrize("rule", TAKEN_RULES)
+def test__a_repeat_is_kept(rule: str) -> None:
+    send(ics(f"rule{next(MESSAGES)}@sender.example", extra=[f"RRULE:{rule}"]))
+    assert set(re.findall(r"RRULE:([^\\]+)", events())) == {rule}
+    # A month later it is still on the calendar
+    late = listed(1_798_800_000, 1_798_800_000 + 60)  # 2027-01-01
+    assert (only_event() in uids_in(late)) != ("UNTIL" in rule)
+
+
+def one_date(uid: str, hour: int, sequence: int = 1, method: str = "REQUEST") -> str:
+    """The date 3 December 2026, 21:00 UTC, of a repeat, changed or cancelled"""
+    return ics(
+        uid,
+        "Moved",
+        method,
+        sequence,
+        times=[f"DTSTART:20261203T{hour}0000Z", f"DTEND:20261203T{hour}3000Z"],
+        extra=["RECURRENCE-ID:20261203T210000Z"],
+    )
+
+
+def test__a_changed_date_is_an_event_of_its_own() -> None:
+    token = address()
+    send(ics("daily@sender.example", "Daily", extra=DAILY))
+    uid = only_event()
+    assert "(true)" in accept(uid)
+    send(one_date("daily@sender.example", 23), subject="Movedate")
+    output = events()
+    (moved,) = set(uids_in(output)) - {uid}
+    assert "EXDATE:20261203T210000Z" in output and "RRULE:FREQ=DAILY" in output
+    # Accepted with its repeat
+    assert "accepted = false" not in output
+    assert "DTSTART:20261203T230000Z" in feed(token)
+    # Not its sender's last word: it moves on
+    send(one_date("daily@sender.example", 22, sequence=2))
+    assert "DTSTART:20261203T220000Z" in events() and len(uids_in(events())) == 2
+    # A new text of the repeat keeps the date, and a new rule starts over
+    send(ics("daily@sender.example", "Daily too", sequence=3, extra=DAILY))
+    assert "EXDATE:20261203T210000Z" in events() and moved in uids_in(events())
+    send(
+        ics("daily@sender.example", "W", sequence=4, extra=["RRULE:FREQ=WEEKLY"]),
+    )
+    assert "EXDATE" not in events() and only_event() == uid
+
+
+def test__a_cancelled_date_leaves_the_repeat() -> None:
+    send(ics("some@sender.example", "Some", extra=DAILY))
+    uid = only_event()
+    send(one_date("some@sender.example", 21, method="CANCEL"))
+    assert only_event() == uid and "EXDATE:20261203T210000Z" in events()
+    assert "STATUS:CONFIRMED" in events()
+    # One its sender does not own changes nothing
+    send(
+        one_date("some@sender.example", 21, 5, "CANCEL").replace(
+            "20261203", "20261204"
+        ),
+        sender="other@elsewhere.example",
+    )
+    assert "EXDATE:20261204" not in events()
+
+
+def test__a_repeat_arrives_with_the_dates_that_differ() -> None:
+    both = ics("both@sender.example", "Both", extra=DAILY)
+    moved = one_date("both@sender.example", 23)
+    start = moved.index("BEGIN:VEVENT")
+    text = both.replace("END:VCALENDAR", moved[start:].strip())
+    send(text, subject="Bothmail")
+    assert len(uids_in(events())) == 2 and "EXDATE:20261203T210000Z" in events()
+    # Cancelled, all of it is, and deleted too
+    send(ics("both@sender.example", method="CANCEL", sequence=9))
+    assert events().count("STATUS:CANCELLED") == 2
+    whole = next(u for u in uids_in(events()) if f"UID:{u}" in both_block(events()))
+    mail("mail_cal_delete", "alice", f'("{whole}")', USER_A)
+    assert uids_in(events()) == []
+
+
+def both_block(output: str) -> str:
+    """The event that repeats, as listed"""
+    blocks = output.replace("\\r\\n ", "").split("BEGIN:VEVENT")
+    return next(block for block in blocks if "RRULE" in block)
+
+
+def test__spam_takes_a_moved_date_back_to_its_repeat() -> None:
+    send(ics("back@sender.example", "Back", extra=DAILY))
+    uid = only_event()
+    send(one_date("back@sender.example", 23), subject="Spamdate")
+    assert len(uids_in(events())) == 2
+    move(message_uid("Spamdate"), 2)
+    assert only_event() == uid and "EXDATE" not in events()
+
+
+def test__accepting_a_repeat_accepts_its_dates() -> None:
+    token = address()
+    send(ics("all@sender.example", "All", extra=DAILY))
+    uid = only_event()
+    send(one_date("all@sender.example", 23))
+    assert "(true)" in accept(uid)
+    assert "accepted = false" not in events()
+    assert feed(token).count("BEGIN:VEVENT") == 2
 
 
 def test__all_day_and_other_spans() -> None:

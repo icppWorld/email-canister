@@ -29,10 +29,18 @@ struct Invitation {
   int64_t ends{0}; // UTC seconds, widened when the times are in no known offset
   std::vector<std::string> lines; // the VEVENT's after its UID, unfolded
   std::vector<InvitationZone> zones;
+  bool repeats{false};
+  // The one date of a repeating event this is about, as what follows EXDATE
+  // on the line that takes the date out of the repeat, and the zone it names
+  std::string date;
+  std::string date_tzid;
+  // The dates that differ, or more dates when this is about one
+  std::vector<Invitation> dates;
 };
 
-// The one event a REQUEST or a CANCEL from `sender` is about, or nullopt for anything else,
-// and for an event that repeats or is one date of a repeat
+// The event a REQUEST or a CANCEL from `sender` is about, or nullopt for
+// anything else, and for an event whose repeat could hang its reader. An event
+// that repeats comes with the dates of it that differ.
 std::optional<Invitation> read_invitation(const std::string &ics,
                                           const std::string &sender);
 

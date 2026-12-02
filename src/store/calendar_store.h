@@ -92,8 +92,9 @@ Applied apply_invitation(sqlite3 *file, int64_t message_uid,
                          bool by_member);
 
 // Takes an invitation's event out of the calendar while no member has accepted
-// it, in the caller's write. False on failure.
-bool drop_unanswered(sqlite3 *file, const std::string &uid);
+// it, with the dates of it that differ, in the caller's write. False on
+// failure.
+bool drop_unanswered(sqlite3 *file, const std::string &uid, int64_t now_ns);
 
 // The token of the mailbox's feed, empty while it is not shared, or nullopt
 // when the registry failed
