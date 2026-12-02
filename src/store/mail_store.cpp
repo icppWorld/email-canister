@@ -447,6 +447,10 @@ std::optional<bool> add_invitation(const Mailbox &box, int64_t uid,
     refused = "the calendar is full, or cannot hold this invitation";
     return false;
   }
+  if (applied == Applied::Outdated) {
+    refused = "its sender has changed or cancelled this invitation since";
+    return false;
+  }
   // Also when the calendar has it: the message remembers its invitation
   if (!write.commit()) return std::nullopt;
   return applied == Applied::Changed;

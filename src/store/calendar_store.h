@@ -83,6 +83,7 @@ std::optional<bool> accept_invitation(const Mailbox &box,
 enum class Applied {
   Failed,    // the database did
   Refused,   // it cannot be stored, as when the calendar is full
+  Outdated,  // a member adds a deleted one that its sender changed since
   Unchanged, // the calendar has it, or a later one
   Changed,
 };

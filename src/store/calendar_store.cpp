@@ -480,33 +480,41 @@ Applied apply_invitation(sqlite3 *file, int64_t message_uid,
     db::Stmt brought(file, "UPDATE messages SET invite = ? WHERE uid = ?");
     return brought && brought.text(1, uid).integer(2, message_uid).done();
   };
+  const auto record = [&] {
+    db::Stmt number(file, "UPDATE invitations SET sequence = ?, stamp = ? "
+                          "WHERE uid = ?");
+    return number && number.integer(1, invitation.sequence)
+                         .integer(2, invitation.stamp)
+                         .text(3, uid)
+                         .done();
+  };
   const bool live = state && *state != Deleted;
+  if (state && !live) {
+    // It stays deleted, and the version counts: a member adds no older one
+    if (!by_member)
+      return version <= stored || record() ? Applied::Unchanged
+                                           : Applied::Failed;
+    if (version < stored) return Applied::Outdated;
+  }
 
   if (invitation.cancel) {
     if (!live) return Applied::Refused;
     if (version < stored) return Applied::Unchanged;
     db::Stmt change(file, "UPDATE events SET vevent = replace(vevent, ?, ?), "
                           "modified_ns = ? WHERE uid = ?");
-    db::Stmt number(file, "UPDATE invitations SET sequence = ?, stamp = ? "
-                          "WHERE uid = ?");
-    if (!change || !number ||
+    if (!change ||
         !change.text(1, k_confirmed)
              .text(2, k_cancelled)
              .integer(3, now_ns)
              .text(4, uid)
              .done() ||
-        !number.integer(1, invitation.sequence)
-             .integer(2, invitation.stamp)
-             .text(3, uid)
-             .done() ||
-        !remember())
+        !record() || !remember())
       return Applied::Failed;
     return Applied::Changed;
   }
 
   if (live && version <= stored)
     return remember() ? Applied::Unchanged : Applied::Failed;
-  if (state && !live && !by_member) return Applied::Unchanged;
 
   Event event;
   event.uid = uid;

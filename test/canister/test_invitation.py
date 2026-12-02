@@ -395,6 +395,17 @@ def test__a_message_adds_a_deleted_invitation_again() -> None:
     assert only_event() == uid and "accepted = false" in events()
 
 
+@pytest.mark.parametrize("method", ["REQUEST", "CANCEL"])
+def test__a_message_adds_no_outdated_invitation(method: str) -> None:
+    name = f"Outdated{method.lower()}"
+    send(ics(f"{name}@sender.example", "Before"), subject=name)
+    mail("mail_cal_delete", "alice", f'("{only_event()}")', USER_A)
+    # What its sender sends after the delete counts
+    send(ics(f"{name}@sender.example", "After", method, sequence=1), subject="Later")
+    assert "changed or cancelled" in add(message_uid(name))
+    assert uids_in(events()) == []
+
+
 def test__mail_without_an_invitation_adds_none() -> None:
     assert re.search(OK, deliver("Plainmail", "<plain@sender.example>"))
     wait_until_drained()

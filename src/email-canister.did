@@ -301,7 +301,8 @@ service : () -> {
     // was not accepted before
     "mail_cal_accept" : (text, text) -> (bool);
     // Adds the invitation in the message with this uid, unless it is in Spam;
-    // false when the calendar has it already. A deleted one is added again.
+    // false when the calendar has it already. A deleted one is added again, unless
+    // its sender has changed or cancelled it since.
     "mail_cal_add" : (text, nat64) -> (bool);
     // The token of the calendar's secret address, /cal/<token>.ics on this
     // canister, or null while it is not shared. Whoever has the address
