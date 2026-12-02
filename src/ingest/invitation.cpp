@@ -215,11 +215,16 @@ std::optional<When> when_of(const Line &line) {
   return out;
 }
 
-// P1W, P1DT2H, PT30M: the seconds, of an event no longer than k_max_length
-std::optional<int64_t> parse_duration(const std::string &value) {
+struct Duration {
+  int64_t days{0};    // of the calendar: 23 hours where the clocks go forward
+  int64_t seconds{0}; // on top of the days
+};
+
+// P1W, P1DT2H, PT30M: of an event no longer than k_max_length
+std::optional<Duration> parse_duration(const std::string &value) {
   size_t at = !value.empty() && value[0] == '+' ? 1 : 0;
   if (at >= value.size() || value[at] != 'P') return std::nullopt;
-  int64_t total = 0;
+  Duration out;
   bool time = false;
   bool any = false;
   for (++at; at < value.size(); ++at) {
@@ -239,12 +244,15 @@ std::optional<int64_t> parse_duration(const std::string &value) {
     else if (value[at] == 'M' && time) unit = 60;
     else if (value[at] == 'S' && time) unit = 1;
     else return std::nullopt;
-    total += unit * number(std::string_view(value).substr(start, at - start));
-    if (total > k_max_length) return std::nullopt;
+    const int64_t length =
+        unit * number(std::string_view(value).substr(start, at - start));
+    if (time) out.seconds += length;
+    else out.days += length / k_day;
+    if (out.days * k_day + out.seconds > k_max_length) return std::nullopt;
     any = true;
   }
   if (!any) return std::nullopt;
-  return total;
+  return out;
 }
 
 // A zone's name where only letters, digits and /_+- may be, as the calendar
@@ -260,12 +268,12 @@ std::string zone_name(const std::string &tzid) {
   return out;
 }
 
-// +0100 or -043000
+// +0100 or -043000, no more than k_margin
 bool is_offset(const std::string &value) {
   return (value.size() == 5 || value.size() == 7) &&
          (value[0] == '+' || value[0] == '-') &&
          digits(std::string_view(value).substr(1)) &&
-         number(std::string_view(value).substr(1, 2)) < 24 &&
+         number(std::string_view(value).substr(1, 4)) <= 1400 &&
          number(std::string_view(value).substr(3, 2)) < 60;
 }
 
@@ -322,7 +330,8 @@ std::optional<Yearly> read_yearly(const std::string &value) {
       if (!read_nth_weekday(rest, out)) return std::nullopt;
     } else if (key == "UNTIL") {
       // Events are from 1970 on
-      if (!parse_time(rest, 1970)) return std::nullopt;
+      const std::optional<When> until = parse_time(rest, 1970);
+      if (!until || until->form != Form::Utc) return std::nullopt;
       out.until = rest;
     } else {
       return std::nullopt;
@@ -454,12 +463,14 @@ bool read_times(const Component &calendar, const Component &event,
     out.lines.push_back(time_line("DTEND", *end));
     out.ends = end->seconds + (end->form == Form::Utc ? 0 : k_margin);
   } else if (const Line *length_line = event.line("DURATION")) {
-    const std::optional<int64_t> length = parse_duration(length_line->value);
-    if (!length || (date && *length % k_day != 0)) return false;
-    out.lines.push_back(date ? "DURATION:P" + std::to_string(*length / k_day) +
-                                   "D"
-                             : "DURATION:PT" + std::to_string(*length) + "S");
-    out.ends = start->seconds + *length + margin;
+    const std::optional<Duration> length = parse_duration(length_line->value);
+    if (!length || (date && length->seconds != 0)) return false;
+    std::string line = "DURATION:P";
+    if (date || length->days != 0) line += std::to_string(length->days) + "D";
+    if (!date && (length->days == 0 || length->seconds != 0))
+      line += "T" + std::to_string(length->seconds) + "S";
+    out.lines.push_back(line);
+    out.ends = start->seconds + length->days * k_day + length->seconds + margin;
   } else {
     // A day, or no length
     out.ends = start->seconds + (date ? k_day : 0) + margin;

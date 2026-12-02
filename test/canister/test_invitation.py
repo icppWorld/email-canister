@@ -460,6 +460,14 @@ def test__marking_mail_as_spam_removes_its_unanswered_event() -> None:
         ics("x", times=ZONED, zones=[l.replace("YEARLY", "SECONDLY") for l in ZONE]),
         ics("x", times=ZONED, zones=[l.replace("BYMONTH=3;", "") for l in ZONE]),
         ics("x", times=ZONED, zones=[l.replace("-0500", "oops") for l in ZONE]),
+        # Farther from UTC than the span of an event allows for
+        ics("x", times=ZONED, zones=[l.replace("-0500", "+1500") for l in ZONE]),
+        # Not in UTC
+        ics(
+            "x",
+            times=ZONED,
+            zones=[l.replace("2SU", "2SU;UNTIL=20301202T210000") for l in ZONE],
+        ),
         ics("x", extra=["END:VEVENT", "BEGIN:VEVENT", "UID:y", *UTC]),
         ics("x").replace("END:VEVENT", "END:VTODO"),
         ics("x").replace("UID:x\r\n", ""),
@@ -487,7 +495,7 @@ def test__all_day_and_other_spans() -> None:
             times=["DTSTART:20261202T210000Z", "DURATION:P1DT1H"],
         )
     )
-    assert "DURATION:PT90000S" in events()
+    assert "DURATION:P1DT3600S" in events()
     # A sender's zone name is written anew
     zone = [l.replace("TZID:America/New_York", "TZID:(UTC-05:00) East") for l in ZONE]
     send(

@@ -744,7 +744,7 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
       <div class="prose">
         <ul>
           <li>Messages over about 2 MB, or about 1.4 MB of attachments, are refused by the SMTP gateway.</li>
-          <li>An empty mailbox file takes 132 KiB (33 pages), with the indexes of the retention cleanup, plus the file system's own overhead in stable memory.</li>
+          <li>An empty mailbox file takes 144 KiB (36 pages), with the indexes of the retention cleanup and the tables of the invitations, plus the file system's own overhead in stable memory.</li>
           <li>Parsing: 5,000 generated messages, 10% malformed, parsed in wasm with results matching native; 100,000 native mutations under AddressSanitizer and UndefinedBehaviorSanitizer found no error. Nesting of 5,000 levels is rejected cleanly.</li>
           <li>Charsets decoded: UTF-8, US-ASCII, ISO-8859-1 to -16, Windows-1250 to -1258, KOI8-R and -U, ISO-2022-JP, Shift_JIS, EUC-JP, GB2312, GBK, GB18030, Big5 and EUC-KR. Others fall back to ISO-8859-1.</li>
         </ul>
