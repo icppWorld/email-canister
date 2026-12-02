@@ -80,6 +80,11 @@ MAILBOX_CALLS = {
     "mail_block": '("x@example.com")',
     "mail_unblock": '("x@example.com")',
     "mail_blocked": "()",
+    "mail_retention": "()",
+    "mail_retention_set": (
+        "(record { inbox_days = 30 : nat64; sent_days = 30 : nat64; "
+        "spam_days = 30 : nat64; trash_days = 30 : nat64 })"
+    ),
     "mail_send": (
         '(record { client_id = "c"; to = vec { "a@b.example" }; '
         "cc = vec {}; bcc = vec {}; "

@@ -47,6 +47,10 @@ export type Summary = {
   raw_bytes: bigint
   folder: bigint
   sender_address: string // the From address alone, or empty while not parsed
+  // When an Inbox message moves to Trash, or a Spam or Trash message is
+  // deleted; empty when its box keeps it for ever. Absent from a backend that
+  // has no Retention.
+  expires_ns?: [] | [bigint]
 }
 
 export type Page = { items: Summary[]; cursor: [] | [bigint] }
@@ -94,6 +98,9 @@ export type OutboxSummary = {
   last_error: string
   sent_by: Principal // the member who sent it
   sent_by_name: [] | [string]
+  // When it is deleted; empty while queued or being sent, or when sent mail
+  // is kept for ever
+  expires_ns?: [] | [bigint]
 }
 
 export type OutboxPage = { items: OutboxSummary[]; cursor: [] | [bigint] }
@@ -138,13 +145,20 @@ export type StorageTotals = {
   stable_memory_bytes: bigint
 }
 export type Settings = { domain: string; bridge: [] | [Principal] }
+// How many days each box keeps mail, 0 for ever: Inbox mail then moves to
+// Trash, the rest is deleted
+export type Retention = {
+  inbox_days: bigint
+  sent_days: bigint
+  spam_days: bigint
+  trash_days: bigint
+}
 
 export const MESSAGE_QUEUED = 0n
 export const MESSAGE_QUARANTINED = 2n
 export const FLAG_SEEN = 1n
 export const FLAG_FLAGGED = 2n
-// Trash keeps mail for 30 days from when it left the Inbox, Spam for 30 days
-// from its arrival
+// How long each keeps mail is the mailbox's Retention
 export const FOLDER_INBOX = 0n
 export const FOLDER_TRASH = 1n
 export const FOLDER_SPAM = 2n
@@ -217,7 +231,7 @@ export type Mailbox = {
   // For good, the messages still in `folder`: mail_move puts mail in Trash
   mail_delete(uids: bigint[], folder: bigint): Promise<bigint>
   // How many moved, the uids moved, and the uids deleted instead: mail moved
-  // into Spam that arrived more than 30 days ago. A vec nat64 in a reply
+  // into Spam that arrived longer ago than Spam keeps mail. A vec nat64 in a reply
   // decodes to a BigUint64Array.
   mail_move(
     uids: bigint[],
@@ -228,6 +242,8 @@ export type Mailbox = {
   // Whether the address was blocked
   mail_unblock(address: string): Promise<boolean>
   mail_blocked(): Promise<Blocked[]>
+  mail_retention(): Promise<Retention>
+  mail_retention_set(retention: Retention): Promise<void>
   mail_send(request: SendRequest): Promise<bigint>
   mail_outbox_list(request: {
     cursor: [] | [bigint]

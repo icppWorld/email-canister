@@ -161,6 +161,11 @@ def test__nothing_changes_the_file_while_it_is_downloaded() -> None:
         ("mail_cal_delete", '("x")'),
         ("mail_cal_feed_reset", "()"),
         ("mail_cal_feed_stop", "()"),
+        (
+            "mail_retention_set",
+            "(record { inbox_days = 1 : nat64; sent_days = 1 : nat64; "
+            "spam_days = 1 : nat64; trash_days = 1 : nat64 })",
+        ),
     ]:
         assert "downloading:" in mail(method, "alice", argument, USER_A), method
 

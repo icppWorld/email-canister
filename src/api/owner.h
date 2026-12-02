@@ -8,12 +8,20 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "allowlist.h"
 #include "ic_api.h"
 #include "mail_store.h"
+
+// A time in nanoseconds as an opt nat64, null when there is none
+inline CandidTypeOptNat64 opt_time(const std::optional<int64_t> &ns) {
+  std::optional<uint64_t> value;
+  if (ns) value = static_cast<uint64_t>(std::max<int64_t>(*ns, 0));
+  return CandidTypeOptNat64{value};
+}
 
 inline CandidTypeNat64 nat64(int64_t value) {
   return CandidTypeNat64{static_cast<uint64_t>(value)};

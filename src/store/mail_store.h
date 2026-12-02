@@ -77,6 +77,7 @@ struct Summary {
   std::string preview;
   int64_t raw_bytes{0};
   int64_t folder{Inbox};
+  int64_t folder_ns{0}; // when it left the Inbox, or a member put it back
   // The From address alone, as mail_block takes it. Empty when the message
   // is not parsed yet, or has no such address.
   std::string sender_address;
@@ -121,15 +122,49 @@ struct Moved {
   std::vector<uint64_t> deleted;
 };
 // Moves the messages to `folder`, and marks the mailbox for a cleanup when it
-// holds expired mail. Mail that arrived more than 30 days ago is deleted
-// instead of going to Spam. Fills `done`; false on failure, when nothing
-// changed.
+// holds expired mail. Mail that arrived longer ago than Spam keeps mail is
+// deleted instead of going to Spam. Fills `done`; false on failure, when
+// nothing changed.
 bool move_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
                    int64_t folder, int64_t now_ns, Moved &done);
 
-// Mail in Trash is deleted 30 days after it left the Inbox, and mail in Spam
-// 30 days after it arrived, by turns of the ingest pump, each a write of its
-// own, so a message that cannot be deleted never stops delivery.
+// How many days each box keeps mail, 0 for ever, as the mailbox's members set
+// it. Inbox mail then moves to Trash, counted from its arrival or from when a
+// member put it back there. Sent mail is deleted, counted from when it was
+// written or last resent, or later when it was done with: sent, rejected
+// or unknown; mail still queued or being sent stays. Spam mail is deleted,
+// counted from its arrival, and Trash mail, counted from when it left the
+// Inbox. Inbox and sent mail expire no sooner than their windows after
+// since_ns, the upgrade that brought the windows in, so that it moves or
+// deletes no old mail at once. The ingest pump does it, in turns that are
+// each a write of their own, so a message that cannot be moved or deleted
+// never stops delivery.
+const int64_t k_default_retention_days = 30; // as control.db's DEFAULT
+const int64_t k_max_retention_days = 3650;
+const int64_t k_day_ns = 86'400'000'000'000;
+struct Retention {
+  int64_t inbox_days{k_default_retention_days};
+  int64_t sent_days{k_default_retention_days};
+  int64_t spam_days{k_default_retention_days};
+  int64_t trash_days{k_default_retention_days};
+  int64_t since_ns{0};
+};
+// The mailbox's windows, from control.db; nullopt when they cannot be read
+std::optional<Retention> retention(int64_t mailbox);
+// Stores the windows, each 0 or 1 to k_max_retention_days as the caller
+// checked, and marks the mailbox for a cleanup so that a shorter one applies
+// soon. Keeps since_ns. False on failure.
+bool set_retention(int64_t mailbox, const Retention &r);
+// When the message moves to Trash or is deleted, or nullopt when its box keeps
+// it for ever. The daily sweep may take up to a day longer.
+std::optional<int64_t> expires_ns(const Retention &r, const Summary &s);
+// The same for sent mail, by its state, when it was written or resent, and
+// when it was done with
+std::optional<int64_t> sent_expires_ns(const Retention &r, int64_t state,
+                                       int64_t created_ns, int64_t done_ns);
+// Marks every mailbox with a window for a cleanup: the daily sweep, which
+// finds the mail that expired since the last. False on failure.
+bool mark_retention_due();
 
 // Marks the mailbox for a cleanup, as a delivery refused for its quota does.
 // In control.db alone. False on failure.
@@ -147,9 +182,9 @@ bool clean_pending();
 // open_for_pump does
 Claim claim_clean(int64_t now_ns, int64_t defer_ns, int64_t &mailbox,
                   int64_t &due);
-// Deletes up to 20 expired messages, and ends the mailbox's cleanups once
-// none is left. Waits, still marked, while a download holds the file. False
-// on failure.
+// Moves or deletes up to 20 expired messages, and ends the mailbox's
+// cleanups once none is left. Waits, still marked, while a download holds the
+// file. False on failure.
 bool clean_expired(int64_t mailbox, int64_t now_ns);
 
 // Words in the query must all match, and are never read as FTS5 syntax. A page

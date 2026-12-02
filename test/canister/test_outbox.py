@@ -397,8 +397,17 @@ def test__mail_sending_for_a_day_becomes_unknown_without_a_call() -> None:
     crash("after_call")
     message = send()
     wait_for_sends(1)
+    # Written long ago: its sent window counts from when it became unknown
+    call(
+        "dev_file_exec",
+        f'("alice", "UPDATE outbox SET created_ns = created_ns - {31 * DAY_NS} '
+        f'WHERE id = {message}")',
+    )
     timing(RETRY_NS, DEADLINE_NS, 1)
     wait_for(message, UNKNOWN)
+    expires = re.search(r"expires_ns = opt ([\d_]+)", get(message))
+    assert expires, get(message)
+    assert int(expires.group(1).replace("_", "")) > time.time_ns() + 29 * DAY_NS
     calls = stats()["calls"]
     crash("")
     time.sleep(3)

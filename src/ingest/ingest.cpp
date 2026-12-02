@@ -31,6 +31,9 @@ const uint64_t k_watchdog_ns = 60'000'000'000;
 // A pump still marked as running after this trapped after its call: a call to
 // this canister itself returns much sooner
 const uint64_t k_stuck_ns = 600'000'000'000;
+// How often the sweep marks every mailbox for a cleanup of the mail that
+// expired since: the shortest window is a day
+const auto k_sweep_ns = static_cast<uint64_t>(store::k_day_ns);
 
 std::string g_self;
 bool g_armed = false;
@@ -367,10 +370,20 @@ void start(const std::string &canister_self) {
   g_self = canister_self;
   const auto now = static_cast<int64_t>(IC_API::time());
   int64_t deferred = 0;
+  // The daily sweep's timer starts afresh: a sweep now, so that upgrades
+  // less than a day apart never keep expired mail. A failed mark waits for
+  // the next sweep.
+  store::mark_retention_due();
   // -1, a failed count, arms too
   if (store::backlog(now) != 0 || store::deferred_until(now, deferred) ||
       store::upgrade_pending() || store::clean_pending())
     arm();
+  IC_API::set_timer_recurring(k_sweep_ns, sweep);
+}
+
+void sweep() {
+  // A failed mark waits for the next sweep, or for new mail or a move
+  if (store::mark_retention_due()) arm();
 }
 
 void arm() { arm_after(0); }

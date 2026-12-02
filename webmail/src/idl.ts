@@ -35,6 +35,7 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     raw_bytes: IDL.Nat64,
     folder: IDL.Nat64,
     sender_address: IDL.Text,
+    expires_ns: IDL.Opt(IDL.Nat64),
   })
   const ListRequest = IDL.Record({
     cursor: IDL.Opt(IDL.Nat64),
@@ -50,6 +51,12 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     folder: IDL.Nat64,
     cursor: IDL.Opt(IDL.Nat64),
     limit: IDL.Nat64,
+  })
+  const Retention = IDL.Record({
+    inbox_days: IDL.Nat64,
+    sent_days: IDL.Nat64,
+    spam_days: IDL.Nat64,
+    trash_days: IDL.Nat64,
   })
   const Blocked = IDL.Record({
     address: IDL.Text,
@@ -98,6 +105,7 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     last_error: IDL.Text,
     sent_by: IDL.Principal,
     sent_by_name: IDL.Opt(IDL.Text),
+    expires_ns: IDL.Opt(IDL.Nat64),
   })
   const OutboxPage = IDL.Record({
     items: IDL.Vec(OutboxSummary),
@@ -204,6 +212,8 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     mail_block: IDL.Func([IDL.Text, IDL.Text], [IDL.Bool], []),
     mail_unblock: IDL.Func([IDL.Text, IDL.Text], [IDL.Bool], []),
     mail_blocked: IDL.Func([IDL.Text], [IDL.Vec(Blocked)], ['query']),
+    mail_retention: IDL.Func([IDL.Text], [Retention], ['query']),
+    mail_retention_set: IDL.Func([IDL.Text, Retention], [], []),
     mail_send: IDL.Func([IDL.Text, SendRequest], [IDL.Nat64], []),
     mail_outbox_list: IDL.Func(
       [IDL.Text, ListRequest],

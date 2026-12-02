@@ -14,6 +14,7 @@ import { createSession, type Session } from './auth'
 import { AdminPanel } from './AdminPanel'
 import { AppBar, PageBar, usePhone } from './AppBar'
 import { BlockedSenders } from './Blocked'
+import { RetentionSettings, useRetention } from './Retention'
 import { IconButton } from './Buttons'
 import { formatBytes } from './format'
 import { Icon, type IconName } from './Icon'
@@ -67,6 +68,7 @@ const PAGES = {
   trash: 'Trash',
   calendar: 'Calendar',
   blocked: 'Blocked senders',
+  retention: 'Retention',
 } as const
 type Page = keyof typeof PAGES
 type View = Page | 'admin'
@@ -79,11 +81,13 @@ const PAGE_ICONS: Record<Page, IconName> = {
   trash: 'trash',
   calendar: 'calendar',
   blocked: 'block',
+  retention: 'clock',
 }
 
-// The folders and the calendar: Blocked senders is in the menu
+// The pages in the menu; the rest are the folders and the calendar
+const MENU_PAGES: Page[] = ['blocked', 'retention']
 const FOLDER_PAGES = (Object.keys(PAGES) as Page[]).filter(
-  (page) => page !== 'blocked'
+  (page) => !MENU_PAGES.includes(page)
 )
 
 // How long a note about what was just done stays shown
@@ -272,6 +276,7 @@ export function App() {
     [backend, local]
   )
   const current = box !== null ? view : 'admin'
+  const [retention, setRetention] = useRetention(box ?? undefined)
   const download = useDownload(box, shown?.address ?? '', backend)
 
   // The webmail's Reload asks first while a message is being written or a copy
@@ -559,13 +564,16 @@ export function App() {
             ))}
           </ul>
           <hr />
-          <button
-            aria-current={current === 'blocked'}
-            onClick={() => setView('blocked')}
-          >
-            <Icon name={PAGE_ICONS.blocked} />
-            Blocked senders
-          </button>
+          {MENU_PAGES.map((page) => (
+            <button
+              key={page}
+              aria-current={current === page}
+              onClick={() => setView(page)}
+            >
+              <Icon name={PAGE_ICONS[page]} />
+              {PAGES[page]}
+            </button>
+          ))}
           <button onClick={download.start} disabled={download.busy}>
             <Icon name="download" />
             Download a copy
@@ -647,6 +655,8 @@ export function App() {
             refresh={refresh}
             onRefresh={refreshFolder}
             onBlocked={() => setView('blocked')}
+            onRetention={() => setView('retention')}
+            retention={retention}
             domain={shown.address.slice(shown.address.indexOf('@') + 1)}
           />
         )}
@@ -659,7 +669,12 @@ export function App() {
             refresh={sends}
             notify={notify}
             onUsage={reloadMailboxes}
+            onRetention={() => setView('retention')}
+            retention={retention}
           />
+        )}
+        {current === 'retention' && box && (
+          <RetentionSettings key={local} backend={box} onSaved={setRetention} />
         )}
         {current === 'blocked' && box && (
           <BlockedSenders

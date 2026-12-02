@@ -14,11 +14,16 @@ struct IC_CallError;
 
 namespace ingest {
 
-// Heap state does not survive an upgrade: call from init and post_upgrade
+// Heap state and timers do not survive an upgrade: call from init and
+// post_upgrade
 void start(const std::string &canister_self);
 
 // Schedules a pump if none is pending. Safe to call repeatedly.
 void arm();
+
+// Marks every mailbox with a window for a cleanup, and arms the pump: what the
+// daily timer start() sets does
+void sweep();
 
 // Whether a failed call to this canister may have run, and so counts as an
 // attempt. One that was never sent, that the IC refused before it ran, or

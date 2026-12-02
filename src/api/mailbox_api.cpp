@@ -17,7 +17,10 @@ namespace {
 
 const uint64_t k_max_page = 100;
 
-CandidType summary_value(const store::Summary &s) {
+// `retention` is the mailbox's windows, or nullopt when they cannot be read:
+// then no message says when it expires
+CandidType summary_value(const store::Summary &s,
+                         const std::optional<store::Retention> &retention) {
   CandidTypeRecord r;
   r.append("uid", nat64(s.uid));
   r.append("state", nat64(s.state));
@@ -33,17 +36,22 @@ CandidType summary_value(const store::Summary &s) {
   r.append("raw_bytes", nat64(s.raw_bytes));
   r.append("folder", nat64(s.folder));
   r.append("sender_address", CandidTypeText{s.sender_address});
+  r.append("expires_ns", opt_time(retention ? store::expires_ns(*retention, s)
+                                            : std::nullopt));
   return r;
 }
 
-void reply_page(IC_API &ic_api, const store::Page &page) {
+void reply_page(IC_API &ic_api, const store::Mailbox &box,
+                const store::Page &page) {
+  const std::optional<store::Retention> retention = store::retention(box.id);
   std::vector<CandidType> elements;
   for (const store::Summary &s : page.items)
-    elements.push_back(summary_value(s));
+    elements.push_back(summary_value(s, retention));
   std::optional<uint64_t> cursor;
   if (page.cursor) cursor = static_cast<uint64_t>(*page.cursor);
   CandidTypeRecord r;
-  r.append("items", CandidTypeVecOf(summary_value(store::Summary{}), elements));
+  r.append("items",
+           CandidTypeVecOf(summary_value(store::Summary{}, {}), elements));
   r.append("cursor", CandidTypeOptNat64{cursor});
   ic_api.to_wire(r);
 }
@@ -120,7 +128,7 @@ void reply_list(IC_API &ic_api) {
   in.append("cursor", CandidTypeOptNat64{&cursor});
   in.append("limit", CandidTypeNat64{&limit});
   const store::Mailbox box = require_file(read_mailbox(ic_api, {in}));
-  reply_page(ic_api,
+  reply_page(ic_api, box,
              store::list_messages(box, to_folder(folder), to_cursor(cursor),
                                   page_limit(limit, k_max_page)));
 }
@@ -139,7 +147,7 @@ void reply_message(IC_API &ic_api) {
     seen.push_back(
         seen_value(s.principal, store::name_of(s.principal), s.at_ns));
   CandidTypeRecord r;
-  r.append("summary", summary_value(summary));
+  r.append("summary", summary_value(summary, store::retention(box.id)));
   r.append("raw", CandidTypeVecNat8{raw});
   r.append("seen_by", CandidTypeVecOf(seen_value("", std::nullopt, 0), seen));
   ic_api.to_wire(r);
@@ -185,7 +193,7 @@ void mail_search() {
   in.append("cursor", CandidTypeOptNat64{&cursor});
   in.append("limit", CandidTypeNat64{&limit});
   const store::Mailbox box = require_file(read_mailbox(ic_api, {in}));
-  reply_page(ic_api,
+  reply_page(ic_api, box,
              store::search(box, to_folder(folder), query, to_cursor(cursor),
                            page_limit(limit, k_max_page)));
 }
@@ -232,8 +240,8 @@ void mail_delete() {
 
 // Moves messages between the Inbox, Trash and Spam, and returns how many
 // moved, the uids moved, and the uids deleted; a uid that does not exist, or
-// is in the folder already, is skipped. Mail stays in Trash for 30 days, and
-// in Spam until 30 days after it arrived: older mail marked as Spam is
+// is in the folder already, is skipped. Mail that arrived longer ago than
+// Spam keeps mail (see Retention) is not marked as Spam: it is
 // deleted at once.
 void mail_move() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);

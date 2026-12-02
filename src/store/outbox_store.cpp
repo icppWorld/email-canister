@@ -11,7 +11,7 @@ const int64_t k_prune_sends = 2;
 
 #define OUTBOX_COLUMNS                                                         \
   "id, state, attempts, created_ns, recipients_to, recipients_cc, "            \
-  "recipients_bcc, subject, attachments, bytes, last_error, sent_by"
+  "recipients_bcc, subject, attachments, bytes, last_error, sent_by, done_ns"
 
 std::string join_lines(const std::vector<std::string> &items) {
   std::string out;
@@ -48,6 +48,7 @@ store::OutboxSummary read_summary(db::Stmt &row) {
   s.bytes = row.column_integer(9);
   s.last_error = row.column_text(10);
   s.sent_by = row.column_text(11);
+  s.done_ns = row.column_integer(12);
   return s;
 }
 
@@ -354,10 +355,13 @@ Claim outbox_claim(int64_t now_ns, int64_t lease_ns, int64_t abandon_ns,
     }
   }
   if (!found || abandoned) {
+    // done_ns, as outbox_apply sets it, starts the sent window
     db::Stmt unknown(
-        file_db, "UPDATE outbox SET state = 4, last_error = "
-                 "'no outcome for a day: it may have been sent' WHERE id = ?");
-    const bool ok = !found || (unknown && unknown.integer(1, r.id).done());
+        file_db, "UPDATE outbox SET state = 4, done_ns = ?2, last_error = "
+                 "'no outcome for a day: it may have been sent' WHERE id = ?1");
+    const bool ok =
+        !found ||
+        (unknown && unknown.integer(1, r.id).integer(2, now_ns).done());
     return ok && refresh_due(r.mailbox, file_db) && write.commit()
                ? Claim::Again
                : Claim::Failed;
@@ -433,21 +437,24 @@ void outbox_apply(const OutboxRequest &request, Outcome outcome,
   db::Stmt update(
       file_db,
       outcome == Outcome::Retry
-          ? "UPDATE outbox SET last_error = ?2, state = iif(?5 - first_attempt_ns >= ?6, 4, 1) "
+          ? "UPDATE outbox SET last_error = ?2, state = iif(?5 - first_attempt_ns >= ?6, 4, 1), "
+            "done_ns = iif(?5 - first_attempt_ns >= ?6, ?5, done_ns) "
             "WHERE id = ?3 AND generation = ?4 AND state = 1"
       : outcome == Outcome::Unknown
-          ? "UPDATE outbox SET state = ?1, last_error = ?2 "
+          ? "UPDATE outbox SET state = ?1, last_error = ?2, done_ns = ?5 "
             "WHERE id = ?3 AND generation = ?4 AND state = 1"
-          : "UPDATE outbox SET state = ?1, last_error = ?2 "
+          : "UPDATE outbox SET state = ?1, last_error = ?2, done_ns = ?5 "
             "WHERE id = ?3 AND generation = ?4 AND state IN (1, 4)");
   if (!update) return;
+  // done_ns starts the sent window, so that mail done with late is not
+  // deleted before a member can resend it
   update
       .integer(1, state) // unused by a retry, which leaves the state alone
       .text(2, detail)
       .integer(3, request.id)
-      .integer(4, request.generation);
-  if (outcome == Outcome::Retry)
-    update.integer(5, now_ns).integer(6, deadline_ns);
+      .integer(4, request.generation)
+      .integer(5, now_ns);
+  if (outcome == Outcome::Retry) update.integer(6, deadline_ns);
   if (update.done() && refresh_due(request.mailbox, file_db)) write.commit();
 }
 
@@ -499,10 +506,12 @@ bool outbox_get(const Mailbox &box, int64_t id, OutboxSummary &summary,
 std::string outbox_resend(const Mailbox &box, int64_t id, int64_t now_ns) {
   MailboxWrite write(box);
   if (!write) return "the resend failed";
+  // created_ns too, so that the sent window counts from the resend
   db::Stmt update(box.file,
                   "UPDATE outbox SET state = 0, generation = generation + 1, "
                   "attempts = 0, first_attempt_ns = 0, next_attempt_ns = ?1, "
-                  "last_error = '' WHERE id = ?2 AND state IN (3, 4)");
+                  "created_ns = ?1, last_error = '' "
+                  "WHERE id = ?2 AND state IN (3, 4)");
   if (!update || !update.integer(1, now_ns).integer(2, id).done()) {
     return "the resend failed";
   }
@@ -530,6 +539,32 @@ std::string outbox_delete(const Mailbox &box, int64_t id) {
                  write.commit()
              ? ""
              : "the delete failed";
+}
+
+int64_t outbox_expire(const Mailbox &box, int64_t before_ns, int64_t limit,
+                      bool remove) {
+  std::vector<int64_t> ids;
+  int64_t bytes = 0;
+  {
+    // On outbox_age, which leaves out OutQueued and OutSending
+    db::Stmt select(box.file, "SELECT id, bytes FROM outbox WHERE state NOT "
+                              "IN (0, 1) AND max(created_ns, done_ns) < ? "
+                              "LIMIT ?");
+    if (!select) return -1;
+    select.integer(1, before_ns).integer(2, limit);
+    while (select.row()) {
+      ids.push_back(select.column_integer(0));
+      bytes += select.column_integer(1);
+    }
+    if (select.failed()) return -1;
+  }
+  const auto found = static_cast<int64_t>(ids.size());
+  if (!remove || ids.empty()) return found;
+  // Mail that left frees no client_id, and leaves no attempt due
+  for (const int64_t id : ids) {
+    if (!delete_rows(box.file, id)) return -1;
+  }
+  return release_quota(box.id, bytes) ? found : -1;
 }
 
 bool outbox_delete_many(const Mailbox &box, const std::vector<uint64_t> &ids,

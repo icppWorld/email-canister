@@ -9,7 +9,8 @@ gains a calendar.
 
 From v0.14.3, the last final release with a backend of its own, nothing is
 migrated, but the toolchain may change under the files: the mail, the calendar
-and its secret address stay.
+and its secret address stay. The Inbox's window starts at the upgrade, so old
+Inbox mail stays at the first cleanup.
 
 v0.5.0 exports over 2000 items. A replica with the IC's limit of 1100 exports
 refuses it, and its test then fails.
@@ -38,6 +39,7 @@ from .support import (
     OK,
     add_mailbox,
     call,
+    clean_due,
     deliver,
     mail,
     run_icp,
@@ -215,6 +217,15 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
 
     assert upgrade(identity) == ""
     wait_until(lambda: not busy(), "alice's mailbox")
+    assert "Kept razorbill" in page(USER_A)
+    # Mail from long before the upgrade is not past the Inbox's 30 days yet
+    razorbill = uids(found(USER_A, "razorbill"))[0]
+    call(
+        "dev_file_exec",
+        f'("alice", "UPDATE messages SET received_ns = 1 WHERE uid = {razorbill}")',
+    )
+    call("dev_retention_sweep")
+    wait_until(lambda: not clean_due("alice"), "the cleanup")
     assert "Kept razorbill" in page(USER_A)
     assert "Kept fulmar" in page(USER_A, folder=1)
     assert "Kept kittiwake" in mail(

@@ -62,7 +62,10 @@ void require_valid(const store::NewOutbox &m) {
   }
 }
 
-CandidType summary_value(const store::OutboxSummary &s) {
+// `retention` is the mailbox's windows, or nullopt when they cannot be read:
+// then no message says when it expires
+CandidType summary_value(const store::OutboxSummary &s,
+                         const std::optional<store::Retention> &retention) {
   CandidTypeRecord r;
   r.append("id", nat64(s.id));
   r.append("state", nat64(s.state));
@@ -77,6 +80,10 @@ CandidType summary_value(const store::OutboxSummary &s) {
   r.append("last_error", CandidTypeText{s.last_error});
   r.append("sent_by", CandidTypePrincipal{s.sent_by});
   r.append("sent_by_name", CandidTypeOptText{store::name_of(s.sent_by)});
+  r.append("expires_ns",
+           opt_time(retention ? store::sent_expires_ns(*retention, s.state,
+                                                       s.created_ns, s.done_ns)
+                              : std::nullopt));
   return r;
 }
 
@@ -176,14 +183,15 @@ void mail_outbox_list() {
   const store::OutboxPage page =
       store::outbox_list(box, from, page_limit(limit, k_max_page));
 
+  const std::optional<store::Retention> retention = store::retention(box.id);
   std::vector<CandidType> items;
   for (const store::OutboxSummary &s : page.items)
-    items.push_back(summary_value(s));
+    items.push_back(summary_value(s, retention));
   std::optional<uint64_t> next;
   if (page.cursor) next = static_cast<uint64_t>(*page.cursor);
   CandidTypeRecord r;
   r.append("items",
-           CandidTypeVecOf(summary_value(store::OutboxSummary{}), items));
+           CandidTypeVecOf(summary_value(store::OutboxSummary{}, {}), items));
   r.append("cursor", CandidTypeOptNat64{next});
   ic_api.to_wire(r);
 }
@@ -205,7 +213,7 @@ void mail_outbox_get() {
     files.push_back(attachment_value(a));
   }
   CandidTypeRecord r;
-  r.append("summary", summary_value(summary));
+  r.append("summary", summary_value(summary, store::retention(box.id)));
   r.append("html_body", CandidTypeText{html});
   r.append("attachments", CandidTypeVecOf(attachment_value({}), files));
   ic_api.to_wire(r);

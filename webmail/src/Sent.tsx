@@ -8,6 +8,7 @@ import {
   OUTBOX_SENDING,
   OUTBOX_UNKNOWN,
   type Mailbox,
+  type Retention,
   type OutboxMessage,
   type OutboxSummary,
 } from './api'
@@ -24,6 +25,7 @@ import {
 import { memberName, messages, noteOf, shown, was } from './format'
 import { Icon } from './Icon'
 import { MessageBody } from './MessageBody'
+import { ExpiryBadge, RetentionLine } from './Retention'
 import { frameBody, saveFile } from './mime'
 import { Split } from './Splitter'
 import type { Toast } from './Toast'
@@ -243,6 +245,8 @@ export function Sent({
   refresh,
   notify,
   onUsage,
+  onRetention,
+  retention,
 }: {
   backend: Mailbox
   principal: string // the reader's own
@@ -251,6 +255,8 @@ export function Sent({
   refresh: number
   notify: (toast: Toast) => void
   onUsage: () => void // the mailbox's usage changed
+  onRetention: () => void // to the Retention page
+  retention: Retention | null // how long each box keeps mail
 }) {
   const [items, setItems] = useState<OutboxSummary[]>([])
   const [cursor, setCursor] = useState<[] | [bigint]>([])
@@ -393,6 +399,11 @@ export function Sent({
           empty={emptySent}
           reading={selected !== null}
         />
+        <RetentionLine
+          retention={retention}
+          box="sent"
+          onChange={onRetention}
+        />
         {error && (
           <p className="error" role="alert">
             {error}
@@ -432,7 +443,10 @@ export function Sent({
                       <Icon name="paperclip" label="Has attachments" />
                     ) : null}
                   </span>
-                  <span className="preview">{stateLabel(m.state)}</span>
+                  <span className="preview">
+                    <ExpiryBadge expires={m.expires_ns} box="sent" />
+                    {stateLabel(m.state)}
+                  </span>
                 </button>
                 {/* On hover, for a pointer, as in the Inbox */}
                 {!sending && (

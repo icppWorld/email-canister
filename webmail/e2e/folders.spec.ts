@@ -1125,6 +1125,10 @@ test('mail marked as Spam more than 30 days after it arrived is deleted for good
   await waitDrained()
   const alice = await asAlice()
   const uid = await uidOf(alice, 'alice', 'Ancient auk')
+  // Past the Inbox's window too: a cleanup still due would move it to Trash
+  await expect
+    .poll(() => backend('dev_clean_due', '("alice")'))
+    .toContain('false')
   backdate('alice', uid, 'received_ns', 31)
   const { context, page } = await signedIn(browser, USER_A)
   await openMail(page, 'auk')
@@ -1132,7 +1136,7 @@ test('mail marked as Spam more than 30 days after it arrived is deleted for good
   await spamFromReader(page)
   const note = page.getByTestId('toast')
   await expect(note.locator('span')).toHaveText(
-    'Message deleted for good: it arrived more than 30 days ago. ' +
+    'Message deleted for good: it arrived longer ago than Spam keeps mail. ' +
       'auk@sender.example blocked'
   )
   await expect(note.getByRole('button', { name: 'Undo' })).toHaveCount(0)
@@ -1555,7 +1559,7 @@ test('Undo of Not spam on mail that arrived more than 30 days ago says it was de
   )
   await undo(page)
   await expect(note.locator('span')).toHaveText(
-    'Message deleted for good: it arrived more than 30 days ago. ' +
+    'Message deleted for good: it arrived longer ago than Spam keeps mail. ' +
       "Couldn't block scoter@sender.example again",
     { timeout: 60_000 }
   )
@@ -1876,4 +1880,80 @@ test('an Undo whose move back is refused part way says what moved back, and leav
     'seed@sender.example'
   )
   await context.close()
+})
+
+test('Retention sets how long each box keeps mail, and mail about to go shows a clock', async ({
+  browser,
+}) => {
+  deliver({ subject: 'Fleeting phalarope', body: '<p>A phalarope.</p>' })
+  await waitDrained()
+  const alice = await asAlice()
+  const { context, page } = await signedIn(browser, USER_A)
+  // The Inbox says how long it keeps mail, 30 days at first
+  await expect(page.locator('.retention-line')).toContainText(
+    'Mail here moves to Trash after 30 days.'
+  )
+  await expect(
+    messageRow(page, 'Fleeting phalarope').locator('.expiry')
+  ).toHaveCount(0)
+
+  await page
+    .getByRole('button', { name: 'Change how long this box keeps mail' })
+    .click()
+  const settings = page.getByRole('region', { name: 'Retention' })
+  await settings.getByLabel('Inbox').selectOption('1')
+  await settings.getByLabel('Sent').selectOption('0')
+  await settings.getByRole('button', { name: 'Save' }).click()
+  await expect(settings.getByRole('status')).toContainText('Saved')
+  const kept = await alice.mail_retention('alice')
+  expect(kept.inbox_days).toBe(1n)
+  expect(kept.sent_days).toBe(0n)
+  expect(kept.spam_days).toBe(30n)
+
+  await folder(page, 'Inbox')
+  await expect(page.locator('.retention-line')).toContainText(
+    'Mail here moves to Trash after 1 day.'
+  )
+  // Within a day of its move, in hours, as a warning
+  await expect(
+    messageRow(page, 'Fleeting phalarope').getByRole('img', {
+      name: /^Moves to Trash in \d+ hours$/,
+    })
+  ).toBeVisible()
+  await expect(
+    messageRow(page, 'Fleeting phalarope').locator('.expiry.soon')
+  ).toHaveCount(1)
+  await folder(page, 'Sent')
+  await expect(page.locator('.retention-line')).toContainText(
+    'Mail here is kept for ever.'
+  )
+  await alice.mail_retention_set('alice', {
+    inbox_days: 30n,
+    sent_days: 30n,
+    spam_days: 30n,
+    trash_days: 30n,
+  })
+  await context.close()
+})
+
+test('expired Inbox mail moves to Trash at the daily sweep', async () => {
+  deliver({ subject: 'Lapsed shearwater', body: '<p>A shearwater.</p>' })
+  await waitDrained()
+  const alice = await asAlice()
+  const uid = await uidOf(alice, 'alice', 'Lapsed shearwater')
+  await expect
+    .poll(() => backend('dev_clean_due', '("alice")'))
+    .toContain('false')
+  backdate('alice', uid, 'received_ns', 31)
+  backend('dev_retention_sweep', '()')
+  await expect
+    .poll(async () => {
+      const { items } = await alice.mail_list('alice', {
+        folder: FOLDER_TRASH,
+        cursor: [],
+        limit: 100n,
+      })
+      return items.some((m) => m.uid === uid)
+    })
+    .toBe(true)
 })

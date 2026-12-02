@@ -20,8 +20,8 @@ struct QueueRow {
 };
 
 // Puts a message into its file, with a uid and modseq from the registry: in
-// Spam when its envelope sender is blocked, else in the Inbox. Spam's 30 days
-// count from its arrival.
+// Spam when its envelope sender is blocked, else in the Inbox. Spam's window
+// counts from its arrival.
 bool store_in_file(sqlite3 *file_db, const QueueRow &row) {
   const std::optional<bool> spam =
       store::is_blocked(file_db, row.envelope_from);
