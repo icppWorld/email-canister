@@ -314,7 +314,9 @@ def test__zones_of_the_same_name_are_kept_apart() -> None:
 def test__a_zone_made_up_to_have_anothers_new_name_is_not_served() -> None:
     token = address()
     other = [line.replace("-0500", "-0900") for line in ZONE]
-    send(ics("first@sender.example", "First", times=ZONED, zones=ZONE))
+    # The later one is served first, and keeps its zone's name
+    later = [line.replace("20261202", "20261203") for line in ZONED]
+    send(ics("first@sender.example", "First", times=later, zones=ZONE))
     first = only_event()
     send(ics("second@sender.example", "Second", times=ZONED, zones=other))
     (second,) = set(uids_in(events())) - {first}
