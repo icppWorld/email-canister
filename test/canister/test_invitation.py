@@ -311,6 +311,27 @@ def test__zones_of_the_same_name_are_kept_apart() -> None:
         assert ("Apart 1" in block) == ("-0900" in zone_of[hit.group(1)])
 
 
+def test__a_zone_made_up_to_have_anothers_new_name_is_not_served() -> None:
+    token = address()
+    other = [line.replace("-0500", "-0900") for line in ZONE]
+    send(ics("first@sender.example", "First", times=ZONED, zones=ZONE))
+    first = only_event()
+    send(ics("second@sender.example", "Second", times=ZONED, zones=other))
+    (second,) = set(uids_in(events())) - {first}
+    assert "(true)" in accept(first) and "(true)" in accept(second)
+    (name,) = re.findall(r"^TZID:(America/New_York-\S+)", feed(token), re.M)
+    mail("mail_cal_delete", "alice", f'("{second}")', USER_A)
+    # `other` gets that name, which the same event has for another zone
+    made_up = [line.replace("America/New_York", name) for line in ZONE]
+    times = [ZONED[0], ZONED[1].replace("America/New_York", name)]
+    send(ics("third@sender.example", "Third", times=times, zones=other + made_up))
+    (third,) = set(uids_in(events())) - {first}
+    assert "(true)" in accept(third)
+    body = feed(token)
+    assert "SUMMARY:First" in body and "SUMMARY:Third" not in body
+    assert name not in body
+
+
 def test__an_update_changes_the_event_and_an_older_one_does_not() -> None:
     send(ics("moved@sender.example", "First"))
     uid = only_event()
@@ -462,6 +483,8 @@ def test__marking_mail_as_spam_removes_its_unanswered_event() -> None:
         ics("x", times=ZONED, zones=[l.replace("-0500", "oops") for l in ZONE]),
         # Farther from UTC than the span of an event allows for
         ics("x", times=ZONED, zones=[l.replace("-0500", "+1500") for l in ZONE]),
+        ics("x", times=ZONED, zones=[l.replace("-0500", "+140030") for l in ZONE]),
+        ics("x", times=ZONED, zones=[l.replace("-0500", "-140030") for l in ZONE]),
         # Not in UTC
         ics(
             "x",

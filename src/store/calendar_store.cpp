@@ -263,7 +263,7 @@ bool remove_invitation(sqlite3 *file, const std::string &uid) {
 // Leaves of an invitation's zones those the feed must have right before its
 // event: not the ones `served` has, by name. One whose name another zone has
 // gets a name of its own, in `vevent` too. False when that name is taken as
-// well, by a zone made up to have it.
+// well, also by another zone of the event, made up to have it.
 bool zones_to_serve(const std::map<std::string, std::string> &served,
                     std::vector<TimeZone> &zones, std::string &vevent) {
   std::vector<TimeZone> out;
@@ -280,8 +280,15 @@ bool zones_to_serve(const std::map<std::string, std::string> &served,
       zone.tzid = name;
       taken = served.find(name);
     }
-    if (taken == served.end()) out.push_back(std::move(zone));
-    else if (taken->second != zone.block) return false;
+    if (taken != served.end()) {
+      if (taken->second != zone.block) return false;
+      continue;
+    }
+    const std::string &name = zone.tzid;
+    if (std::any_of(out.begin(), out.end(),
+                    [&](const TimeZone &z) { return z.tzid == name; }))
+      return false;
+    out.push_back(std::move(zone));
   }
   zones = std::move(out);
   return true;
