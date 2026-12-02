@@ -95,6 +95,9 @@ int64_t sent_count() { return owl_integer("SELECT count(*) FROM outbox"); }
 } // namespace
 
 void test_retention(MockIC &) {
+  // The mock's clock starts at the machine's boot, which may be less than a
+  // window ago: a window ends only once the clock is past its length
+  later_by_days(365);
   check("a new canister starts the windows at the mail's own times",
         control_integer("SELECT count(*) FROM settings "
                         "WHERE key = 'retention_since_ns'") == 0,
@@ -311,4 +314,5 @@ void test_retention(MockIC &) {
       clean(test);
     check(test, !clean_due(), "the cleanups kept the mark");
   }
+  ic0mock_clear_time_override();
 }
