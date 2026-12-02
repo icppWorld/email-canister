@@ -370,7 +370,6 @@ def test__a_member_does_not_change_an_invitation() -> None:
         ("org@sender.example", "mailto:other@elsewhere.example", "sender.example"),
         # A forged From address, delivered by another domain
         ("org@sender.example", ORGANIZER, "elsewhere.example"),
-        ("org@sender.example", ORGANIZER, ""),
     ],
 )
 def test__another_sender_organizer_or_domain_changes_nothing(
@@ -393,6 +392,16 @@ def test__another_sender_organizer_or_domain_changes_nothing(
     token = address()
     assert "SUMMARY:Owned" in feed(token)
     assert "STATUS:CANCELLED" not in feed(token)
+
+
+def test__an_empty_envelope_sender_brings_no_invitation() -> None:
+    send(ics("none@sender.example", "Owned"))
+    uid = only_event()
+    send(ics("none@sender.example", "Forged", sequence=9), domain="")
+    assert only_event() == uid and "SUMMARY:Owned" in events()
+    send(ics("other@sender.example", "Unnamed"), subject="Unnamed", domain="")
+    assert only_event() == uid
+    assert "no invitation" in add(message_uid("Unnamed"))
 
 
 def test__a_cancellation_marks_the_event_until_it_is_deleted() -> None:
