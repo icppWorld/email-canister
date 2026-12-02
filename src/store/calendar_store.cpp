@@ -331,14 +331,52 @@ bool known_invitation(sqlite3 *file, const std::string &uid,
   return true;
 }
 
+// Where the part `;name=value` of a rule's line starts and how long it is, or
+// npos
+std::pair<size_t, size_t> rule_part(const std::string &line,
+                                    const std::string &name) {
+  const size_t at = line.find(";" + name + "=");
+  if (at == std::string::npos) return {at, 0};
+  return {at, std::min(line.find(';', at + 1), line.size()) - at};
+}
+
 // The lines of a block that say when its event is, without the dates it lacks
+// and without where a repeat ends
 std::vector<std::string> times_in(const std::vector<std::string> &lines) {
   std::vector<std::string> out;
   for (const std::string &line : lines) {
     const std::string name = line.substr(0, line.find_first_of(":;"));
-    if (name == "DTSTART" || name == "RRULE") out.push_back(line);
+    if (name != "DTSTART" && name != "RRULE") continue;
+    out.push_back(line);
+    for (const char *part : {"UNTIL", "COUNT"}) {
+      const auto [at, length] = rule_part(line, part);
+      if (name == "RRULE" && at != std::string::npos)
+        out.back().erase(at, length);
+    }
   }
   return out;
+}
+
+// The last day of a repeat, as YYYYMMDD, where its lines name one
+std::string last_day_in(const std::vector<std::string> &lines) {
+  for (const std::string &line : lines) {
+    if (line.compare(0, 6, "RRULE:") != 0) continue;
+    const size_t at = rule_part(line, "UNTIL").first;
+    if (at != std::string::npos) return line.substr(at + 7, 8);
+  }
+  return "";
+}
+
+// Whether the event is stored, and repeats
+std::optional<bool> is_repeat(sqlite3 *file, const std::string &uid) {
+  // The block is ours: no text in it holds a line break
+  db::Stmt read(file,
+                "SELECT instr(vevent, ?2) > 0 FROM events WHERE uid = ?1");
+  if (!read) return std::nullopt;
+  if (read.text(1, uid).text(2, "\r\nRRULE:").row())
+    return read.column_integer(0) != 0;
+  if (read.failed()) return std::nullopt;
+  return false;
 }
 
 // The lines of an event as stored, unfolded, or nullopt when it is not there
@@ -395,9 +433,22 @@ std::optional<int64_t> upsert_event(sqlite3 *file, const Event &event) {
   return id;
 }
 
-// Whether one more invitation fits. At the cap, an unanswered one that is
-// over makes room.
-std::optional<bool> invitation_fits(sqlite3 *file, int64_t now_seconds) {
+// Removes an unanswered invitation to make room. A date stays out of its
+// repeat.
+bool evict(sqlite3 *file, const std::string &uid) {
+  db::Stmt date(
+      file, "UPDATE invitations SET state = 3 WHERE uid = ? AND EXISTS("
+            "SELECT 1 FROM invitations w WHERE w.uid = invitations.series)");
+  if (!date || !date.text(1, uid).done()) return false;
+  if (db::changes(file) != 0) return remove_event(file, uid);
+  return remove_dates(file, uid, "state = 3", true) &&
+         remove_invitation(file, uid);
+}
+
+// Whether one more invitation fits, in a state of its own. At the cap of the
+// unanswered, one that is over makes room.
+std::optional<bool> invitation_fits(sqlite3 *file, int64_t state,
+                                    int64_t now_seconds) {
   db::Stmt events(file, "SELECT count(*) FROM events");
   db::Stmt unanswered(file, "SELECT count(*) FROM invitations WHERE state = 0");
   db::Stmt over(file, "SELECT i.uid FROM invitations i JOIN events e "
@@ -406,14 +457,15 @@ std::optional<bool> invitation_fits(sqlite3 *file, int64_t now_seconds) {
   if (!events || !unanswered || !over || !events.row() || !unanswered.row())
     return std::nullopt;
   if (events.column_integer(0) >= k_max_events) return false;
-  if (unanswered.column_integer(0) < k_max_unanswered) return true;
+  if (state != Unanswered || unanswered.column_integer(0) < k_max_unanswered)
+    return true;
   if (!over.integer(1, now_seconds).row()) {
     if (over.failed()) return std::nullopt;
     return false;
   }
   const std::string uid = over.column_text(0);
   over.reset();
-  if (!remove_invitation(file, uid)) return std::nullopt;
+  if (!evict(file, uid)) return std::nullopt;
   return true;
 }
 
@@ -531,11 +583,12 @@ std::optional<bool> delete_event(const Mailbox &box, const std::string &uid) {
   db::Stmt names(box.file, "DELETE FROM event_zones WHERE event_id IN "
                            "(SELECT id FROM events WHERE uid = ?)");
   // With a repeating event go the dates of it that differ
+  const std::optional<bool> repeat = is_repeat(box.file, uid);
   db::Stmt invited(box.file,
                    "UPDATE invitations SET state = 2 WHERE state < 2 AND "
-                   "(uid = ?1 OR (series = ?1 AND series != ''))");
-  if (!write || !names || !invited || !names.text(1, uid).done() ||
-      !invited.text(1, uid).done() ||
+                   "(uid = ?1 OR (?2 AND series = ?1 AND series != ''))");
+  if (!write || !repeat || !names || !invited || !names.text(1, uid).done() ||
+      !invited.text(1, uid).integer(2, *repeat ? 1 : 0).done() ||
       !remove_dates(box.file, uid, "state = 2", false))
     return std::nullopt;
   if (!remove_event(box.file, uid)) return std::nullopt;
@@ -547,10 +600,16 @@ std::optional<bool> delete_event(const Mailbox &box, const std::string &uid) {
 std::optional<bool> accept_invitation(const Mailbox &box,
                                       const std::string &uid) {
   MailboxWrite write(box);
-  db::Stmt accept(box.file, "UPDATE invitations SET state = 1 "
-                            "WHERE (uid = ?1 OR (series = ?1 AND "
-                            "series != '')) AND state = 0");
-  if (!write || !accept || !accept.text(1, uid).done()) return std::nullopt;
+  // With a repeat, the dates of it that differ. An event that does not repeat
+  // has none: what its sender sent as dates of it are events the member has
+  // not answered.
+  const std::optional<bool> repeat = is_repeat(box.file, uid);
+  db::Stmt accept(box.file,
+                  "UPDATE invitations SET state = 1 WHERE state = 0 AND "
+                  "(uid = ?1 OR (?2 AND series = ?1 AND series != ''))");
+  if (!write || !repeat || !accept ||
+      !accept.text(1, uid).integer(2, *repeat ? 1 : 0).done())
+    return std::nullopt;
   if (db::changes(box.file) == 0) return false; // rolled back: nothing changed
   if (!write.commit()) return std::nullopt;
   return true;
@@ -663,6 +722,10 @@ static Applied apply_one(sqlite3 *file, int64_t message_uid,
                  ? Applied::Changed
                  : Applied::Failed;
     }
+    // Of an event that is not here, the dates that are
+    if (!is_date)
+      return call_off(file, uid, invitation, now_ns) ? Applied::Changed
+                                                     : Applied::Failed;
     if (!whole) return Applied::Refused;
     const std::optional<bool> fits = own ? true : date_fits(file, whole_uid);
     if (!fits) return Applied::Failed;
@@ -690,35 +753,37 @@ static Applied apply_one(sqlite3 *file, int64_t message_uid,
     zones.push_back({z.tzid, block_of(z.lines)});
   if (!invalid_event(event).empty() || !invalid_zones(zones).empty())
     return Applied::Refused;
-  if (!live) {
-    std::optional<bool> fits = invitation_fits(file, now_ns / 1'000'000'000);
-    if (fits && *fits && is_date && !own) fits = date_fits(file, whole_uid);
-    if (!fits) return Applied::Failed;
-    if (!*fits) return Applied::Refused;
-  }
-  if (own && !is_date) {
-    // Moved to other times, a repeat has no more dates that differ; added
-    // again, it has those back that were deleted with it
-    const std::optional<std::vector<std::string>> before =
-        live ? stored_lines(file, uid) : std::nullopt;
-    if (live && !before) return Applied::Failed;
-    if (!live) {
-      if (!remove_dates(file, uid, "state = 2", true)) return Applied::Failed;
-    } else if (times_in(*before) != times_in(invitation.lines)) {
-      if (!remove_dates(file, uid, "1", true)) return Applied::Failed;
-    }
-  }
   // A date of an accepted repeat is accepted with it. An event that does not
   // repeat has no dates to accept.
   int64_t state = Unanswered;
   if (whole_live && whole->state == Accepted) {
-    const std::optional<std::vector<std::string>> repeat =
-        stored_lines(file, whole_uid);
+    const std::optional<bool> repeat = is_repeat(file, whole_uid);
     if (!repeat) return Applied::Failed;
-    if (std::any_of(repeat->begin(), repeat->end(), [](const std::string &l) {
-          return l.compare(0, 6, "RRULE:") == 0;
-        }))
-      state = Accepted;
+    if (*repeat) state = Accepted;
+  }
+  if (!live) {
+    std::optional<bool> fits = true;
+    if (is_date && !own) fits = date_fits(file, whole_uid);
+    if (fits && *fits)
+      fits = invitation_fits(file, state, now_ns / 1'000'000'000);
+    if (!fits) return Applied::Failed;
+    if (!*fits) return Applied::Refused;
+  }
+  if (live && !is_date) {
+    // Moved to other times, a repeat has no more dates that differ; one that
+    // ends earlier has none after its end
+    const std::optional<std::vector<std::string>> before =
+        stored_lines(file, uid);
+    if (!before) return Applied::Failed;
+    const std::string last = last_day_in(invitation.lines);
+    const bool moved = times_in(*before) != times_in(invitation.lines);
+    if ((moved || !last.empty()) &&
+        !remove_dates(file, uid,
+                      moved ? "1"
+                            : "substr(date, instr(date, ':') + 1, 8) > '" +
+                                  last + "'",
+                      true))
+      return Applied::Failed;
   }
 
   db::Stmt forget(file, "DELETE FROM invitation_zones WHERE uid = ?");

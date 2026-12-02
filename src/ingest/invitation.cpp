@@ -497,9 +497,15 @@ std::optional<Repeat> read_repeat(const std::string &value, const When &start) {
     return std::nullopt;
   const bool each = !has("INTERVAL") || number(parts["INTERVAL"]) == 1;
   Repeat out;
+  if (each) parts.erase("INTERVAL"); // the same rule without it
   if (has("UNTIL")) {
     const std::optional<When> until = parse_time(parts["UNTIL"], 1970);
     if (!until || has("COUNT")) return std::nullopt;
+    // Of a timed event, the time of its last date: a day would lose that one
+    const bool floating = start.form == Form::Local && start.tzid.empty();
+    if ((until->form == Form::Local && !floating) ||
+        (until->form == Form::Date && start.form != Form::Date))
+      return std::nullopt;
     out.last = until->seconds + (until->form == Form::Utc ? 0 : k_day);
   }
   const std::string &s = start.value;
@@ -534,6 +540,10 @@ std::optional<Repeat> read_repeat(const std::string &value, const When &start) {
     if (freq == "YEARLY" && month == 2 && day == 29 && !has("BYDAY"))
       return std::nullopt;
     if (has("BYMONTHDAY") && !comes_again()) return std::nullopt;
+    // The webmail's reader takes the wrong years
+    if (freq == "YEARLY" && !each && has("BYMONTHDAY") &&
+        parts["BYMONTHDAY"] == "-1")
+      return std::nullopt;
     if (has("BYSETPOS")) {
       const std::string &n = parts["BYSETPOS"];
       const size_t sign = !n.empty() && n[0] == '-' ? 1 : 0;
@@ -551,6 +561,16 @@ std::optional<Repeat> read_repeat(const std::string &value, const When &start) {
   if (has("WKST") &&
       (parts["WKST"].size() != 2 || !is_weekdays(parts["WKST"], false)))
     return std::nullopt;
+  if (has("COUNT")) {
+    // The days until the next date, at most: one on the 29th or later skips
+    // months
+    int64_t days = freq == "WEEKLY" || has("BYDAY") ? 7 : 1;
+    if (freq == "MONTHLY") days = day > 28 ? 372 : 31;
+    if (freq == "YEARLY") days = 366;
+    const int64_t interval = each ? 1 : number(parts["INTERVAL"]);
+    out.last = start.seconds + k_margin +
+               (number(parts["COUNT"]) + 1) * interval * days * k_day;
+  }
   for (const char *name : names) {
     if (has(name))
       out.rule +=
@@ -593,8 +613,9 @@ bool read_repeats(const Component &calendar, const Component &event,
         const std::optional<When> date =
             when_of(line, line.value.substr(at, end - at));
         at = end + 1;
-        if (!date || ++exceptions > k_max_exceptions ||
-            !add_zone(calendar, *date, out))
+        // A date's form is the start's, or no reader finds the date
+        if (!date || (date->form == Form::Date) != (start.form == Form::Date) ||
+            ++exceptions > k_max_exceptions || !add_zone(calendar, *date, out))
           return false;
         out.lines.push_back(time_line("EXDATE", *date));
       }
@@ -708,7 +729,7 @@ std::optional<Invitation> read_invitation(const std::string &ics,
   const std::string kind = upper_ascii(method->value);
   if (kind != "REQUEST" && kind != "CANCEL") return std::nullopt;
 
-  // The event, first, and the dates of it that differ, or only those
+  // The event, first, and the dates of it that differ, or one date alone
   std::vector<Invitation> found;
   size_t events = 0;
   for (const Component &c : calendar->children) {
