@@ -142,7 +142,7 @@ def test__no_more_than_32_files_stay_open_and_a_mailbox_is_small() -> None:
         add_mailbox(local, fake_principal(100 + n))
     per_mailbox = (database_bytes() - before) // len(locals_)
     print(f"\nfile bytes per new mailbox: {per_mailbox:,}")
-    # 36 pages since the invitations' two tables and index
+    # 37 pages since the invitations' two tables and two indexes
     assert per_mailbox < 152 * 1024
 
     for start in range(0, len(locals_), 10):

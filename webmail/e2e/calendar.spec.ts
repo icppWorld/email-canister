@@ -1164,7 +1164,7 @@ test('a time the clocks skip is refused, not saved as another', async ({
 async function invite(
   uid: string,
   title: string,
-  { method = 'REQUEST', sequence = 0 } = {}
+  { method = 'REQUEST', sequence = 0, extra = [] as string[] } = {}
 ): Promise<void> {
   const ics = [
     'BEGIN:VCALENDAR',
@@ -1194,6 +1194,7 @@ async function invite(
     `DTEND;TZID=America/New_York:${ymd(0, 12)}T170000`,
     `SUMMARY:${title}`,
     'LOCATION:Room 1',
+    ...extra,
     'END:VEVENT',
     'END:VCALENDAR',
     '',
@@ -1285,5 +1286,32 @@ test('a message adds its invitation to the calendar again', async ({
   await expect(page.locator('.invited')).toContainText(
     'The calendar has this invitation, or a later one.'
   )
+  await context.close()
+})
+
+test('an invitation that repeats shows on each of its dates', async ({
+  browser,
+}) => {
+  await invite('e2e-weekly', 'Weekly', {
+    extra: [
+      'RRULE:FREQ=DAILY;COUNT=4',
+      `EXDATE;TZID=America/New_York:${ymd(0, 13)}T160000`,
+    ],
+  })
+  const { context, page } = await signedIn(browser, USER_A, {
+    timezoneId: 'America/New_York',
+  })
+  await openCalendar(page)
+  // Four dates, without the second
+  const weekly = month(page).getByRole('button', { name: /Weekly/ })
+  await expect(weekly).toHaveCount(3)
+  await weekly.nth(1).click()
+  await expect(dialog(page).getByLabel('Start date')).toHaveValue(
+    third.replace(/03$/, '14')
+  )
+  await expect(dialog(page).getByLabel('Start time')).toHaveValue('16:00')
+  await expect(dialog(page)).toContainText('for all its dates')
+  await dialog(page).getByRole('button', { name: 'Delete' }).click()
+  await expect(weekly).toHaveCount(0)
   await context.close()
 })

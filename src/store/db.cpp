@@ -286,10 +286,13 @@ CREATE INDEX outbox_age ON outbox(max(created_ns, done_ns)) WHERE state NOT IN (
 CREATE TABLE invitations(
   uid TEXT PRIMARY KEY, -- the event's: the sender, the organizer and the sender's own uid, hashed
   sender TEXT NOT NULL, -- the From address, in lower case
+  series TEXT NOT NULL, -- of one date of a repeating event, that event's uid
+  date TEXT NOT NULL, -- and the date, as its EXDATE line names it
   sequence INTEGER NOT NULL,
   stamp INTEGER NOT NULL, -- DTSTAMP, in UTC seconds
-  state INTEGER NOT NULL -- 0 not answered, 1 accepted, 2 deleted by a member
+  state INTEGER NOT NULL -- 0 not answered, 1 accepted, 2 deleted by a member, 3 a date its sender took out
 ) WITHOUT ROWID;
+CREATE INDEX invitations_series ON invitations(series) WHERE series != '';
 CREATE INDEX invitations_unanswered ON invitations(uid) WHERE state = 0;
 CREATE TABLE invitation_zones(
   uid TEXT NOT NULL,

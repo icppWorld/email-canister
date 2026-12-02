@@ -4,7 +4,8 @@
 // shows in its own time zone, or an all-day one as dates. An event another
 // app wrote with more than that, such as a repeat, a time zone or an alarm,
 // shows once, at its start, and can be deleted but not changed. So can an
-// invitation, whose block the backend writes from mail, in its sender's zone.
+// invitation, whose block the backend writes from mail, in its sender's zone;
+// one that repeats shows on each of its dates.
 
 import ICAL from 'ical.js'
 
@@ -36,6 +37,7 @@ export type EventFields = {
   invitation: {
     sender: string
     state: 'unanswered' | 'accepted' | 'cancelled'
+    repeats: boolean
   } | null
 }
 
@@ -237,68 +239,146 @@ function zonesOf(zones: ZoneBlock[]): ICAL.Component {
   return calendar
 }
 
-// The event as it shows, once, if it overlaps [from, to); null when it does
-// not, or cannot be read, so that it alone is left out
-export function occurrence(
-  stored: CalendarEvent,
+// The steps a repeat is followed for, about 13 years of days, and the time the
+// repeats of one view take together, in ms: a stranger's rule can be costly
+const MAX_STEPS = 5000
+const MAX_REPEAT_MS = 1000
+
+// The events as they show in [from, to): an event once, an invitation that
+// repeats on each of its dates. An event that cannot be read is left out
+// alone. The repeats come last, accepted ones first, and once they have taken
+// too long, `cut` says that the rest are not all here.
+export function occurrences(
+  events: CalendarEvent[],
   from: Date,
   to: Date
-): Occurrence | null {
+): { items: Occurrence[]; cut: boolean } {
+  const repeats = (e: CalendarEvent) =>
+    e.invitation.length > 0 && /^RRULE:/m.test(e.vevent)
+  const items = events
+    .filter((e) => !repeats(e))
+    .flatMap((e) => occurrencesOf(e, from, to, Infinity) ?? [])
+  const later = events
+    .filter(repeats)
+    .sort(
+      (a, b) =>
+        Number(b.invitation[0]?.accepted) - Number(a.invitation[0]?.accepted)
+    )
+  const deadline = performance.now() + MAX_REPEAT_MS
+  let cut = false
+  for (const e of later) {
+    const found =
+      performance.now() < deadline
+        ? occurrencesOf(e, from, to, deadline)
+        : undefined
+    if (found) items.push(...found)
+    else cut = true
+  }
+  return { items, cut }
+}
+
+// One event's, or undefined when its repeat took until `deadline`
+function occurrencesOf(
+  stored: CalendarEvent,
+  from: Date,
+  to: Date,
+  deadline: number
+): Occurrence[] | undefined {
   try {
     const invitation = stored.invitation[0]
     const component = calendarOf([stored.vevent]).getFirstSubcomponent('vevent')
-    if (!component) return null
+    if (!component) return []
     if (invitation?.vtimezones.length)
       zonesOf(invitation.vtimezones).addSubcomponent(component)
     const event = new ICAL.Event(component)
-    if (!event.startDate) return null
-    const start = shownDate(event.startDate)
-    const end = shownDate(event.endDate ?? event.startDate)
-    // An event with no length still shows on its day
-    const last = end > start ? end : new Date(start.getTime() + 1)
-    if (start >= to || last <= from) return null
-    // The form's end date is an all-day event's last day
-    const lastDay = event.startDate.isDate
-      ? new Date(end.getFullYear(), end.getMonth(), end.getDate() - 1)
-      : end
-    const created = event.component.getFirstPropertyValue(
-      'created'
-    ) as ICAL.Time | null
-    const allDay = event.startDate.isDate
-    // An invitation's text is a stranger's
-    const text = (s: string | null) => (invitation ? shown(s ?? '') : (s ?? ''))
-    return {
-      start,
-      end,
-      fields: {
-        uid: event.uid,
-        title: text(event.summary),
-        location: text(event.location),
-        notes: text(event.description),
-        allDay,
-        startDate: dayKey(start),
-        startTime: allDay ? '' : timeKey(start),
-        endDate: dayKey(lastDay > start ? lastDay : start),
-        endTime: allDay ? '' : timeKey(end),
-        sequence: event.sequence ?? 0,
-        created: created ? created.toString() : '',
-        stored: allDay ? null : { start: start.getTime(), end: end.getTime() },
-        readOnly: invitation !== undefined || !editable(event),
-        invitation: invitation
-          ? {
-              sender: shown(invitation.sender),
-              state:
-                component.getFirstPropertyValue('status') === 'CANCELLED'
-                  ? 'cancelled'
-                  : invitation.accepted
-                    ? 'accepted'
-                    : 'unanswered',
-            }
-          : null,
-      },
+    if (!event.startDate) return []
+    const within = ({ start, end }: { start: Date; end: Date }) =>
+      overlaps(start, end, from, to)
+    if (!invitation || !event.isRecurring()) {
+      const span = shownSpan(event.startDate, event.endDate)
+      return within(span) ? [shownAs(stored, event, event.startDate, span)] : []
+    }
+    // ical.js reads exceptions in order and misses one after another it does
+    // not come to
+    const out = new Set(
+      component.getAllProperties('exdate').map((p) => {
+        return shownDate(p.getFirstValue() as ICAL.Time).getTime()
+      })
+    )
+    component.removeAllProperties('exdate')
+    const found: Occurrence[] = []
+    const dates = event.iterator()
+    for (let steps = 0; ; steps++) {
+      if (steps >= MAX_STEPS || performance.now() > deadline) return undefined
+      const next = dates.next()
+      if (!next) return found
+      const { startDate, endDate } = event.getOccurrenceDetails(next)
+      const span = shownSpan(startDate, endDate)
+      if (span.start >= to) return found
+      if (within(span) && !out.has(span.start.getTime()))
+        found.push(shownAs(stored, event, startDate, span))
     }
   } catch {
-    return null
+    return []
+  }
+}
+
+// An event with no length still shows on its day
+function overlaps(start: Date, end: Date, from: Date, to: Date): boolean {
+  const last = end > start ? end : new Date(start.getTime() + 1)
+  return start < to && last > from
+}
+
+function shownSpan(startDate: ICAL.Time, endDate: ICAL.Time | null) {
+  return { start: shownDate(startDate), end: shownDate(endDate ?? startDate) }
+}
+
+function shownAs(
+  stored: CalendarEvent,
+  event: ICAL.Event,
+  startDate: ICAL.Time,
+  { start, end }: { start: Date; end: Date }
+): Occurrence {
+  const { component } = event
+  const invitation = stored.invitation[0]
+  // The form's end date is an all-day event's last day
+  const lastDay = startDate.isDate
+    ? new Date(end.getFullYear(), end.getMonth(), end.getDate() - 1)
+    : end
+  const created = component.getFirstPropertyValue('created') as ICAL.Time | null
+  const allDay = startDate.isDate
+  // An invitation's text is a stranger's
+  const text = (s: string | null) => (invitation ? shown(s ?? '') : (s ?? ''))
+  return {
+    start,
+    end,
+    fields: {
+      uid: event.uid,
+      title: text(event.summary),
+      location: text(event.location),
+      notes: text(event.description),
+      allDay,
+      startDate: dayKey(start),
+      startTime: allDay ? '' : timeKey(start),
+      endDate: dayKey(lastDay > start ? lastDay : start),
+      endTime: allDay ? '' : timeKey(end),
+      sequence: event.sequence ?? 0,
+      created: created ? created.toString() : '',
+      stored: allDay ? null : { start: start.getTime(), end: end.getTime() },
+      readOnly: invitation !== undefined || !editable(event),
+      invitation: invitation
+        ? {
+            sender: shown(invitation.sender),
+            state:
+              component.getFirstPropertyValue('status') === 'CANCELLED'
+                ? 'cancelled'
+                : invitation.accepted
+                  ? 'accepted'
+                  : 'unanswered',
+            repeats: event.isRecurring(),
+          }
+        : null,
+    },
   }
 }
 
