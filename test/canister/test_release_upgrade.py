@@ -3,12 +3,14 @@ release's wasm, from GitHub and checked by its sha256, takes mail, and is then
 upgraded to this build.
 
 From v0.5.0, this build takes control.db to its schema, and its pump takes each
-mailbox file to schema 5. The mail, its folders and flags, and the blocks stay,
+mailbox file to its schema, 6. The mail, its folders and flags, and the blocks stay,
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
-From v0.14.3, the last final release with a backend of its own, nothing is
-migrated, but the toolchain may change under the files: the mail, the calendar
+From v0.14.3, the last final release with a backend of its own, control.db goes
+from version 3 to 4, which sets retention_since_ns to the upgrade's time, and
+each mailbox file from 5 to 6, which adds the cleanup's indexes and the kept
+columns; the toolchain may change under the files too. The mail, the calendar
 and its secret address stay. The Inbox's window starts at the upgrade, so old
 Inbox mail stays at the first cleanup.
 
