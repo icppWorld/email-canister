@@ -40,6 +40,7 @@ import { ExpiryMark, RetentionLine } from './Retention'
 import {
   deliveredVia,
   frameBody,
+  invites,
   parseMail,
   saveFile,
   type ParsedMail,
@@ -282,6 +283,7 @@ function Reader({
   onSpam,
   onStar,
   onKeep,
+  onInvitation,
   more,
   onReply,
   onFlags,
@@ -302,6 +304,9 @@ function Reader({
   onStar: () => Promise<unknown> // stars the message, or takes its star off
   // In the Inbox: keeps the message for ever, or no longer
   onKeep?: () => Promise<unknown>
+  // Outside Spam: adds the message's invitation to the calendar, and tells
+  // whether it was not there
+  onInvitation?: () => Promise<boolean>
   more: MoreAction[] // the folder's, in the ⋮ menu
   onReply: (draft: Omit<Draft, 'from'>) => void // from the mailbox shown
   // The flags set and cleared, applied to the latest state: another change
@@ -345,6 +350,9 @@ function Reader({
   // sender when it was read; asked for this time only, so opening the message
   // again blocks them again
   const [images, setImages] = useState(false)
+  const invited = useMemo(() => mail !== null && invites(mail), [mail])
+  const [invitedText, setInvitedText] = useState('')
+  const [adding, setAdding] = useState(false)
 
   // Mounted once per message (keyed by uid), so its state starts empty
   useEffect(() => {
@@ -593,6 +601,29 @@ function Reader({
                 </li>
               ))}
             </ul>
+          )}
+          {invited && onInvitation && !quarantined && (
+            <div className="invited">
+              <IconButton
+                label="Add to calendar"
+                icon="calendar"
+                disabled={adding}
+                onClick={async () => {
+                  setAdding(true)
+                  await act(async () =>
+                    setInvitedText(
+                      (await onInvitation())
+                        ? 'Added to the calendar, not accepted yet.'
+                        : 'The calendar has this invitation, or a later one.'
+                    )
+                  )
+                  setAdding(false)
+                }}
+              />
+              <p role="status">
+                {invitedText || 'This message invites you to an event.'}
+              </p>
+            </div>
           )}
           {framed?.remote && !images && (
             <div className="images-hidden">
@@ -1275,6 +1306,11 @@ export function Inbox({
             folder === 'inbox' && selected.state !== MESSAGE_QUEUED
               ? () => keep([selected.uid], !selected.kept)
               : undefined
+          }
+          onInvitation={
+            folder === 'spam'
+              ? undefined
+              : () => backend.mail_cal_add(selected.uid)
           }
           more={readerMore(selected.uid)}
           onReply={onReply}

@@ -3,15 +3,17 @@ release's wasm, from GitHub and checked by its sha256, takes mail, and is then
 upgraded to this build.
 
 From v0.5.0, this build takes control.db to its schema, and its pump takes each
-mailbox file to its schema, 6. The mail, its folders and flags, and the blocks stay,
+mailbox file to its schema, 7. The mail, its folders and flags, and the blocks stay,
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
-From v0.15.0, the last final release with a backend of its own, nothing is
-migrated, but the toolchain may change under the files: the mail, the calendar
-and its secret address stay, and so do the windows a member set and the mail a
-member keeps for ever, which the first cleanup after the upgrade leaves in the
-Inbox while it moves the rest of the old Inbox mail to Trash.
+From v0.15.0, the last final release with a backend of its own, the pump takes
+each mailbox file from schema 6 to 7, which adds the invitations that come by
+mail: one received before is added when a member asks, one received since by
+itself. The mail, the calendar and its secret address stay, and so do the
+windows a member set and the mail a member keeps for ever, which the first
+cleanup after the upgrade leaves in the Inbox while it moves the rest of the
+old Inbox mail to Trash.
 
 v0.5.0 exports over 2000 items. A replica with the IC's limit of 1100 exports
 refuses it, and its test then fails.
@@ -47,6 +49,9 @@ from .support import (
     wait_until,
     wait_until_drained,
 )
+from .test_calendar import listed
+from .test_invitation import ics
+from .test_invitation import send as send_invitation
 from .test_mailbox import (
     USER_A,
     found,
@@ -200,6 +205,10 @@ def test__an_upgrade_from_the_schema_release_keeps_the_mail(
     assert 'result = "ok"' in call("admin_check", '("alice", null)')
 
 
+def invitations() -> str:
+    return listed(1_796_245_200, 1_796_245_200 + 60)  # when ics() has them
+
+
 def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     identity: str, last_release_wasm: Path
 ) -> None:
@@ -207,7 +216,7 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     for n, bird in enumerate(("razorbill", "fulmar")):
         assert re.search(OK, deliver(f"Kept {bird}", f"<last{n}@sender.example>"))
     assert re.search(OK, deliver("Lapsed gannet", "<last2@sender.example>"))
-    wait_until_drained()
+    send_invitation(ics("before@sender.example", "Before"), subject="Invited dunlin")
     fulmar = uids(found(USER_A, "fulmar"))[0]
     mail("mail_move", "alice", f"(vec {{ {fulmar} : nat64 }}, 1 : nat64)", USER_A)
     # A member's windows and keep, set on the last release
@@ -247,6 +256,13 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
         "limit = 10 : nat64 })",
         USER_A,
     )
+    # Schema 7's invitations: the one received before is not in the calendar
+    invited = uids(found(USER_A, "dunlin"))[0]
+    assert "SUMMARY:Before" not in invitations()
+    assert "(true)" in mail("mail_cal_add", "alice", f"({invited} : nat64)", USER_A)
+    assert "SUMMARY:Before" in invitations()
+    send_invitation(ics("since@sender.example", "Since"))
+    assert "SUMMARY:Since" in invitations()
     # The secret address is the one from before the upgrade
     token = re.search(r'"([0-9a-f]{32})"', address)
     assert token and token.group(1) in mail("mail_cal_feed", "alice", "()", USER_A)

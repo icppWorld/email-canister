@@ -100,7 +100,25 @@ function newFields(date: string): EventFields {
     created: '',
     stored: null,
     readOnly: false,
+    invitation: null,
   }
+}
+
+// What became of an invitation, or nothing to say of any other event
+function invitationText({ invitation }: EventFields): string | undefined {
+  if (!invitation) return undefined
+  if (invitation.cancelled) return `Cancelled by ${invitation.sender}.`
+  return invitation.accepted
+    ? `Invitation from ${invitation.sender}, accepted.`
+    : `Invitation from ${invitation.sender}, not answered.`
+}
+
+function chipClass({ allDay, invitation }: EventFields): string {
+  const classes = ['event']
+  if (allDay) classes.push('all-day')
+  if (invitation?.cancelled) classes.push('cancelled')
+  else if (invitation && !invitation.accepted) classes.push('unanswered')
+  return classes.join(' ')
 }
 
 // The first day of this month
@@ -172,7 +190,7 @@ export function Calendar({
   const byDay = useMemo(() => {
     const days = new Map<string, Occurrence[]>()
     for (const e of events ?? []) {
-      const o = occurrence(e.vevent, grid.start, grid.end)
+      const o = occurrence(e, grid.start, grid.end)
       if (!o) continue
       for (const key of daysOf(o, grid)) {
         const list = days.get(key) ?? []
@@ -202,7 +220,8 @@ export function Calendar({
   const chip = (o: Occurrence, key: string) => (
     <li key={key}>
       <button
-        className={o.fields.allDay ? 'event all-day' : 'event'}
+        className={chipClass(o.fields)}
+        title={invitationText(o.fields)}
         disabled={stale}
         onClick={() => open(o)}
       >
@@ -467,7 +486,15 @@ function EventDialog({
           if (!f.readOnly) save()
         }}
       >
-        {f.readOnly && (
+        {f.invitation && (
+          <p className="hint">
+            {invitationText(f)}
+            {!f.invitation.accepted &&
+              !f.invitation.cancelled &&
+              ' Accepting it puts it in the calendar’s secret address too. The sender is told nothing.'}
+          </p>
+        )}
+        {f.readOnly && !f.invitation && (
           <p className="hint">
             Another calendar app wrote this event in a way this form cannot
             show. It can be deleted here, not changed.
@@ -575,6 +602,17 @@ function EventDialog({
               disabled={busy}
             />
           )}
+          {f.invitation &&
+            !f.invitation.accepted &&
+            !f.invitation.cancelled && (
+              <IconButton
+                variant="primary"
+                label="Accept"
+                icon="check"
+                disabled={busy}
+                onClick={() => run(() => backend.mail_cal_accept(f.uid))}
+              />
+            )}
           {!isNew && (
             <IconButton
               variant="danger"
