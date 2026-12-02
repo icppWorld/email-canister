@@ -159,6 +159,8 @@ def test__nothing_changes_the_file_while_it_is_downloaded() -> None:
             'END:VEVENT"; starts = 0 : nat64; ends = 0 : nat64; vtimezones = vec {} })',
         ),
         ("mail_cal_delete", '("x")'),
+        ("mail_cal_accept", '("x")'),
+        ("mail_cal_add", "(1 : nat64)"),
         ("mail_cal_feed_reset", "()"),
         ("mail_cal_feed_stop", "()"),
         ("mail_outbox_keep", "(1 : nat64, true)"),

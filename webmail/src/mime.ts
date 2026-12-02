@@ -59,6 +59,15 @@ export async function parseMail(raw: Uint8Array): Promise<ParsedMail> {
   }
 }
 
+// Whether the message invites to an event, as the backend adds one
+export function invites(mail: ParsedMail): boolean {
+  return mail.attachments.some(
+    (a) =>
+      a.mimeType === 'text/calendar' &&
+      /^METHOD:REQUEST\s*$/im.test(new TextDecoder().decode(a.content))
+  )
+}
+
 function toBase64(bytes: Uint8Array): string {
   let binary = ''
   for (let i = 0; i < bytes.length; i += 0x8000) {

@@ -203,11 +203,19 @@ export type CalendarEvent = {
   starts: bigint
   ends: bigint
   modified_ns: bigint
+  invitation: [] | [Invitation] // when it came by mail
 }
 export type EventPage = { items: CalendarEvent[]; cursor: [] | [bigint] }
 // What a put stores: the event, and the VTIMEZONE blocks it names
 export type ZoneBlock = { tzid: string; block: string }
-export type EventRequest = Omit<CalendarEvent, 'modified_ns'> & {
+// What an event that came by mail has besides: the From address it came from,
+// and the zones its times are in, which are its own
+export type Invitation = {
+  sender: string
+  accepted: boolean
+  vtimezones: ZoneBlock[]
+}
+export type EventRequest = Omit<CalendarEvent, 'modified_ns' | 'invitation'> & {
   vtimezones: ZoneBlock[]
 }
 
@@ -282,6 +290,10 @@ export type Mailbox = {
   mail_cal_put(request: EventRequest): Promise<void>
   // Whether there was such an event
   mail_cal_delete(uid: string): Promise<boolean>
+  // Puts an invitation in the feed, and sends nothing
+  mail_cal_accept(uid: string): Promise<boolean>
+  // Adds the invitation in a message; false when the calendar has it
+  mail_cal_add(uid: bigint): Promise<boolean>
   // The token of the calendar's secret address, while it is shared
   mail_cal_feed(): Promise<[] | [string]>
   // A new secret address; the old one stops working

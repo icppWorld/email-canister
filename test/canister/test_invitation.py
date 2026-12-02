@@ -1,0 +1,580 @@
+"""Calendar invitations by mail, on a local replica: an invitation that arrives
+in the Inbox goes into the mailbox's calendar, its sender's updates and
+cancellation follow it, and its feed has it once a member accepted it.
+
+$ make build-test
+$ icp network start -d
+$ pytest --network=local --identity=$TEST_IDENTITY test/canister/test_invitation.py
+
+Reinstalls the email-canister-test canister, which erases its mail.
+"""
+
+# pylint: disable=missing-function-docstring, redefined-outer-name, unused-argument
+
+import base64
+import itertools
+import re
+from typing import List, Optional, Tuple
+
+import pytest
+
+from .support import (
+    CANISTER_NAME,
+    DOMAIN,
+    OK,
+    add_mailbox,
+    call,
+    deliver,
+    icp,
+    mail,
+    wait_until_drained,
+)
+from .test_calendar import FOREVER, feed, listed, put, token_of, uids_in, vevent
+from .test_mailbox import USER_A, USER_B, found, principal_of, uids
+
+MESSAGES = itertools.count(1)
+ORGANIZER = "mailto:Org@Sender.example"
+
+ZONE = [
+    "BEGIN:VTIMEZONE",
+    "TZID:America/New_York",
+    "X-LIC-LOCATION:America/New_York",
+    "BEGIN:DAYLIGHT",
+    "DTSTART:19700308T020000",
+    "TZOFFSETFROM:-0500",
+    "TZOFFSETTO:-0400",
+    "TZNAME:EDT",
+    "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU",
+    "END:DAYLIGHT",
+    "BEGIN:STANDARD",
+    "DTSTART:19701101T020000",
+    "TZOFFSETFROM:-0400",
+    "TZOFFSETTO:-0500",
+    "TZNAME:EST",
+    "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU",
+    "END:STANDARD",
+    "END:VTIMEZONE",
+]
+UTC = ["DTSTART:20261202T210000Z", "DTEND:20261202T220000Z"]
+ZONED = [
+    "DTSTART;TZID=America/New_York:20261202T160000",
+    "DTEND;TZID=America/New_York:20261202T170000",
+]
+
+
+@pytest.fixture(scope="module", autouse=True)
+def canister(network: str, identity: str) -> None:
+    icp("deploy", CANISTER_NAME, "--mode", "reinstall", "--yes", identity=identity)
+    icp("canister", "top-up", "--amount", "20t", CANISTER_NAME, identity=identity)
+    call("admin_set_domain", f'("{DOMAIN}")')
+    assert "error" not in add_mailbox("alice", principal_of(USER_A)).lower()
+    assert "error" not in add_mailbox("bob", principal_of(USER_B)).lower()
+
+
+@pytest.fixture(autouse=True)
+def clean() -> None:
+    call(
+        "dev_file_exec",
+        '("alice", "DELETE FROM events; DELETE FROM invitations; '
+        'DELETE FROM invitation_zones; DELETE FROM blocked")',
+    )
+    mail("mail_cal_feed_stop", "alice", "()", USER_A)
+
+
+def ics(
+    uid: str,
+    summary: str = "Test invite",
+    method: str = "REQUEST",
+    sequence: int = 0,
+    stamp: str = "20261202T152400Z",
+    times: Optional[List[str]] = None,
+    zones: Optional[List[str]] = None,
+    extra: Optional[List[str]] = None,
+    organizer: str = ORGANIZER,
+) -> str:
+    lines = [
+        "BEGIN:VCALENDAR",
+        "PRODID:-//Example//Calendar//EN",
+        "VERSION:2.0",
+        f"METHOD:{method}",
+        *(zones or []),
+        "BEGIN:VEVENT",
+        f"UID:{uid}",
+        f"DTSTAMP:{stamp}",
+        f'ORGANIZER;CN="Org: anizer":{organizer}',
+        f"ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:alice@{DOMAIN}",
+        f"SEQUENCE:{sequence}",
+        f"SUMMARY:{summary}",
+        *(UTC if times is None else times),
+        *(extra or []),
+        "END:VEVENT",
+        "END:VCALENDAR",
+        "",
+    ]
+    return "\r\n".join(lines)
+
+
+def send(
+    text: str,
+    subject: str = "Invitation",
+    sender: str = "org@sender.example",
+    domain: str = "sender.example",
+) -> None:
+    """As a calendar service sends it: an alternative to the mail's text, and
+    the same again as an attachment"""
+    attached = base64.encodebytes(text.encode()).decode().replace("\n", "\r\n")
+    body = "\r\n".join(
+        [
+            "--mixed",
+            'Content-Type: multipart/alternative; boundary="alt"',
+            "",
+            "--alt",
+            'Content-Type: text/plain; charset="UTF-8"',
+            "",
+            "You are invited",
+            "--alt",
+            'Content-Type: text/html; charset="UTF-8"',
+            "",
+            "<p>You are invited</p>",
+            "--alt",
+            'Content-Type: text/calendar; charset="UTF-8"; method=REQUEST',
+            "Content-Transfer-Encoding: base64",
+            "",
+            attached,
+            "--alt--",
+            "--mixed",
+            'Content-Type: application/ics; name="invite.ics"',
+            'Content-Disposition: attachment; filename="invite.ics"',
+            "Content-Transfer-Encoding: base64",
+            "",
+            attached,
+            "--mixed--",
+            "",
+        ]
+    )
+    header = (
+        'record { name = "MIME-Version"; value = " 1.0\\r\\n" }; '
+        'record { name = "Content-Type"; '
+        'value = " multipart/mixed; boundary=\\"mixed\\"\\r\\n" }; '
+    )
+    assert re.search(
+        OK,
+        deliver(
+            subject,
+            f"<invite{next(MESSAGES)}@sender.example>",
+            body=body.encode(),
+            extra_headers=header,
+            from_address=sender,
+            sender_domain=domain,
+        ),
+    )
+    wait_until_drained()
+
+
+def events() -> str:
+    return listed(0, FOREVER, limit=200)
+
+
+def only_event() -> str:
+    names = uids_in(events())
+    assert len(names) == 1, events()
+    return names[0]
+
+
+def accept(uid: str) -> str:
+    return mail("mail_cal_accept", "alice", f'("{uid}")', USER_A)
+
+
+def message_uid(subject: str) -> int:
+    (uid,) = uids(found(USER_A, subject))
+    return uid
+
+
+def move(uid: int, folder: int) -> None:
+    mail("mail_move", "alice", f"(vec {{ {uid} : nat64 }}, {folder} : nat64)", USER_A)
+
+
+def add(uid: int) -> str:
+    return mail("mail_cal_add", "alice", f"({uid} : nat64)", USER_A)
+
+
+def address() -> str:
+    return token_of(mail("mail_cal_feed_reset", "alice", "()", USER_A))
+
+
+def test__an_invitation_is_added_and_accepted_into_the_feed() -> None:
+    token = address()
+    send(ics("one@sender.example"))
+    output = events()
+    uid = only_event()
+    assert uid.startswith("invitation-")
+    assert f"UID:{uid}" in output.replace("\\r\\n ", "")
+    assert "DTSTART:20261202T210000Z" in output and "SUMMARY:Test invite" in output
+    assert "STATUS:CONFIRMED" in output
+    assert 'sender = "org@sender.example"' in output and "accepted = false" in output
+    # In the calendar, but not in what its address gives out
+    assert "SUMMARY:Test invite" not in feed(token)
+    assert "(true)" in accept(uid)
+    assert "accepted = true" in events()
+    assert "SUMMARY:Test invite" in feed(token)
+    assert "(false)" in accept(uid)
+    assert "(false)" in accept("no-such")
+
+
+def test__a_member_event_is_no_invitation() -> None:
+    assert put("mine", zones=[]) == "()"
+    assert "invitation = null" in events()
+
+
+def test__only_the_listed_properties_are_kept() -> None:
+    send(
+        ics(
+            "kept@sender.example",
+            "Caf\u00e9\x07 plan",
+            extra=[
+                "LOCATION;LANGUAGE=en:Room 1",
+                "DESCRIPTION:" + "x" * 30_000,
+                "URL:https://sender.example/",
+                "ATTACH:https://sender.example/file",
+                "X-SENDER:1",
+                "BEGIN:VALARM",
+                "ACTION:DISPLAY",
+                "TRIGGER:-PT15M",
+                "END:VALARM",
+            ],
+        )
+    )
+    output = events()
+    assert "SUMMARY:Caf\u00e9  plan" in output and "LOCATION:Room 1" in output
+    for left_out in ("URL:", "ATTACH", "X-SENDER", "VALARM", "ORGANIZER", "ATTENDEE"):
+        assert left_out not in output
+    assert 7_000 < output.count("x") < 9_000
+
+
+def test__a_time_zone_is_kept_with_its_event() -> None:
+    send(ics("zoned@sender.example", times=ZONED, zones=ZONE))
+    output = events()
+    assert "DTSTART;TZID=America/New_York:20261202T160000" in output
+    assert 'tzid = "America/New_York"' in output
+    assert "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU" in output
+    assert "X-LIC-LOCATION" not in output and "TZNAME" not in output
+    # The span takes in any offset, so a window that has the time lists it
+    at = 1_796_245_200  # 2026-12-02 21:00 UTC
+    assert only_event() in uids_in(listed(at, at + 3600))
+
+
+@pytest.mark.parametrize(
+    "change,expected",
+    [
+        (("19700308T020000", "16010101T020000"), "DTSTART:19700308T020000"),
+        (("BYDAY=1SU", "BYDAY=-1SU"), "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=-1SU"),
+        (("19701101T020000", "16010101T020000"), "DTSTART:19701101T020000"),
+    ],
+)
+def test__a_zone_is_written_anew(change: Tuple[str, str], expected: str) -> None:
+    """One that begins in 1601 begins in 1970, on the day its rule names"""
+    zone = [line.replace(*change) for line in ZONE]
+    send(ics(f"new{next(MESSAGES)}@sender.example", times=ZONED, zones=zone))
+    assert expected in events() and "1601" not in events()
+
+
+def test__a_zone_begins_on_the_last_weekday_of_a_month_in_1970() -> None:
+    zone = [
+        line.replace("BYDAY=1SU", "BYDAY=-1SU").replace("19701101", "16010101")
+        for line in ZONE
+    ]
+    send(ics("last@sender.example", times=ZONED, zones=zone))
+    assert "DTSTART:19701129T020000" in events()
+
+
+def test__zones_of_the_same_name_are_kept_apart() -> None:
+    token = address()
+    other = [line.replace("-0500", "-0900") for line in ZONE]
+    for n, zone in enumerate((ZONE, other, ZONE)):
+        send(ics(f"apart{n}@sender.example", f"Apart {n}", times=ZONED, zones=zone))
+    for uid in uids_in(events()):
+        assert "(true)" in accept(uid)
+    body = feed(token).replace("\r\n ", "")
+    assert body.count("BEGIN:VTIMEZONE") == 2
+    names = re.findall(r"^TZID:(\S+)", body, re.M)
+    assert len(set(names)) == 2 and "America/New_York" in names
+    renamed = next(name for name in names if name != "America/New_York")
+    assert re.fullmatch(r"America/New_York-[0-9a-f]{8}", renamed)
+    # Each event is in the zone its own sender sent
+    blocks = re.findall(r"BEGIN:VEVENT.*?END:VEVENT", body, re.S)
+    in_renamed = [b for b in blocks if f"DTSTART;TZID={renamed}:" in b]
+    assert len(blocks) == 3 and len(in_renamed) in (1, 2)
+    zone_of = {
+        name: block
+        for block in re.findall(r"BEGIN:VTIMEZONE.*?END:VTIMEZONE", body, re.S)
+        for name in re.findall(r"^TZID:(\S+)", block, re.M)
+    }
+    for block in blocks:
+        hit = re.search(r"DTSTART;TZID=([^:]+):", block)
+        assert hit and f"DTEND;TZID={hit.group(1)}:" in block
+        assert ("Apart 1" in block) == ("-0900" in zone_of[hit.group(1)])
+
+
+def test__a_zone_made_up_to_have_anothers_new_name_is_not_served() -> None:
+    token = address()
+    other = [line.replace("-0500", "-0900") for line in ZONE]
+    # The later one is served first, and keeps its zone's name
+    later = [line.replace("20261202", "20261203") for line in ZONED]
+    send(ics("first@sender.example", "First", times=later, zones=ZONE))
+    first = only_event()
+    send(ics("second@sender.example", "Second", times=ZONED, zones=other))
+    (second,) = set(uids_in(events())) - {first}
+    assert "(true)" in accept(first) and "(true)" in accept(second)
+    (name,) = re.findall(r"^TZID:(America/New_York-\S+)", feed(token), re.M)
+    mail("mail_cal_delete", "alice", f'("{second}")', USER_A)
+    # `other` gets that name, which the same event has for another zone
+    made_up = [line.replace("America/New_York", name) for line in ZONE]
+    times = [ZONED[0], ZONED[1].replace("America/New_York", name)]
+    send(ics("third@sender.example", "Third", times=times, zones=other + made_up))
+    (third,) = set(uids_in(events())) - {first}
+    assert "(true)" in accept(third)
+    body = feed(token)
+    assert "SUMMARY:First" in body and "SUMMARY:Third" not in body
+    assert name not in body
+
+
+def test__an_update_changes_the_event_and_an_older_one_does_not() -> None:
+    send(ics("moved@sender.example", "First"))
+    uid = only_event()
+    assert "(true)" in accept(uid)
+    send(ics("moved@sender.example", "Second", sequence=1))
+    assert only_event() == uid
+    assert "SUMMARY:Second" in events() and "accepted = true" in events()
+    # An older one, as mail that was delayed
+    send(ics("moved@sender.example", "First", sequence=0))
+    assert only_event() == uid and "SUMMARY:Second" in events()
+    # The same sequence, written later
+    send(ics("moved@sender.example", "Third", sequence=1, stamp="20261203T000000Z"))
+    assert only_event() == uid and "SUMMARY:Third" in events()
+
+
+def test__a_member_does_not_change_an_invitation() -> None:
+    send(ics("put@sender.example"))
+    uid = only_event()
+    refused = put(uid, vevent(uid, "Mine"), zones=[])
+    assert "only its sender changes" in refused
+    assert "SUMMARY:Test invite" in events()
+    # Nor is one put where an invitation may come
+    assert "only its sender changes" in put("invitation-later", zones=[])
+
+
+@pytest.mark.parametrize(
+    "sender,organizer,domain",
+    [
+        ("other@elsewhere.example", ORGANIZER, "sender.example"),
+        ("org@sender.example", "mailto:other@elsewhere.example", "sender.example"),
+        # A forged From address, delivered by another domain
+        ("org@sender.example", ORGANIZER, "elsewhere.example"),
+    ],
+)
+def test__another_sender_organizer_or_domain_changes_nothing(
+    sender: str, organizer: str, domain: str
+) -> None:
+    send(ics("owned@sender.example", "Owned"))
+    uid = only_event()
+    assert "(true)" in accept(uid)
+    text = ics("owned@sender.example", "Forged", sequence=9, organizer=organizer)
+    send(text, sender=sender, domain=domain)
+    output = events()
+    # A separate one, not answered
+    assert len(uids_in(output)) == 2 and uid in uids_in(output)
+    assert "SUMMARY:Owned" in output and "accepted = false" in output
+    send(
+        ics("owned@sender.example", method="CANCEL", sequence=10, organizer=organizer),
+        sender=sender,
+        domain=domain,
+    )
+    token = address()
+    assert "SUMMARY:Owned" in feed(token)
+    assert "STATUS:CANCELLED" not in feed(token)
+
+
+def test__an_empty_envelope_sender_brings_no_invitation() -> None:
+    send(ics("none@sender.example", "Owned"))
+    uid = only_event()
+    send(ics("none@sender.example", "Forged", sequence=9), domain="")
+    assert only_event() == uid and "SUMMARY:Owned" in events()
+    send(ics("other@sender.example", "Unnamed"), subject="Unnamed", domain="")
+    assert only_event() == uid
+    assert "no invitation" in add(message_uid("Unnamed"))
+
+
+def test__a_cancellation_marks_the_event_until_it_is_deleted() -> None:
+    token = address()
+    send(ics("off@sender.example", "Called off"))
+    uid = only_event()
+    assert "(true)" in accept(uid)
+    send(ics("off@sender.example", "Called off", "CANCEL", sequence=1))
+    assert only_event() == uid
+    assert "STATUS:CANCELLED" in events() and "STATUS:CONFIRMED" not in events()
+    assert "STATUS:CANCELLED" in feed(token)
+    # Deleted, it stays deleted, whatever its sender sends
+    assert "(true)" in mail("mail_cal_delete", "alice", f'("{uid}")', USER_A)
+    send(ics("off@sender.example", "Back on", sequence=2))
+    assert uids_in(events()) == []
+
+
+def test__a_cancellation_of_no_event_adds_none() -> None:
+    send(ics("unknown@sender.example", method="CANCEL"))
+    assert uids_in(events()) == []
+
+
+def test__a_message_adds_a_deleted_invitation_again() -> None:
+    send(ics("again@sender.example", "Again"), subject="Addagain")
+    uid = only_event()
+    message = message_uid("Addagain")
+    assert "(false)" in add(message)
+    assert "(true)" in accept(uid)
+    mail("mail_cal_delete", "alice", f'("{uid}")', USER_A)
+    assert "(true)" in add(message)
+    assert only_event() == uid and "accepted = false" in events()
+
+
+@pytest.mark.parametrize("method", ["REQUEST", "CANCEL"])
+def test__a_message_adds_no_outdated_invitation(method: str) -> None:
+    name = f"Outdated{method.lower()}"
+    send(ics(f"{name}@sender.example", "Before"), subject=name)
+    mail("mail_cal_delete", "alice", f'("{only_event()}")', USER_A)
+    # What its sender sends after the delete counts
+    send(ics(f"{name}@sender.example", "After", method, sequence=1), subject="Later")
+    assert "changed or cancelled" in add(message_uid(name))
+    assert uids_in(events()) == []
+
+
+def test__mail_without_an_invitation_adds_none() -> None:
+    assert re.search(OK, deliver("Plainmail", "<plain@sender.example>"))
+    wait_until_drained()
+    assert "no invitation" in add(message_uid("Plainmail"))
+    assert "no such message" in add(999_999)
+    send(ics("c@sender.example", method="CANCEL"), subject="Cancelmail")
+    assert "no invitation" in add(message_uid("Cancelmail"))
+
+
+def test__mail_in_spam_adds_none() -> None:
+    mail("mail_block", "alice", '("org@sender.example")', USER_A)
+    send(ics("spam@sender.example"), subject="Spammed")
+    assert uids_in(events()) == []
+    message = uids(found(USER_A, "Spammed", folder=2))[0]
+    assert "in Spam" in add(message)
+    # Not spam after all: added by the member
+    move(message, 0)
+    assert uids_in(events()) == []
+    assert "(true)" in add(message)
+
+
+def test__marking_mail_as_spam_removes_its_unanswered_event() -> None:
+    send(ics("a@sender.example", "Unanswered"), subject="Spamone")
+    unanswered = only_event()
+    send(ics("b@sender.example", "Answered"), subject="Spamtwo")
+    (answered,) = set(uids_in(events())) - {unanswered}
+    assert "(true)" in accept(answered)
+    move(message_uid("Spamone"), 1)  # Trash keeps it
+    assert len(uids_in(events())) == 2
+    move(uids(found(USER_A, "Spamone", folder=1))[0], 2)
+    move(message_uid("Spamtwo"), 2)
+    assert only_event() == answered
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        ics("x", method="PUBLISH"),
+        ics("x", method="REPLY"),
+        ics("x").replace("METHOD:REQUEST\r\n", ""),
+        ics("x", extra=["RRULE:FREQ=DAILY"]),
+        ics("x", extra=["RDATE:20261203T210000Z"]),
+        ics("x", extra=["RECURRENCE-ID:20261202T210000Z"]),
+        ics("x", times=[]),
+        ics("x", times=["DTSTART:20261302T210000Z"]),
+        ics("x", times=["DTSTART:99991202T210000Z"]),
+        ics("x", times=["DTSTART:20261202T210000Z", "DTEND:20261202T200000Z"]),
+        ics("x", times=["DTSTART:20261202T210000Z", "DTEND:20991202T210000Z"]),
+        ics("x", times=["DTSTART:20261202T210000Z", "DURATION:-PT1H"]),
+        ics("x", times=["DTSTART;VALUE=DATE:20261202", "DTEND:20261203T000000Z"]),
+        ics("x", times=ZONED),  # in a zone it does not define
+        ics("x", times=ZONED, zones=[l.replace("YEARLY", "SECONDLY") for l in ZONE]),
+        ics("x", times=ZONED, zones=[l.replace("BYMONTH=3;", "") for l in ZONE]),
+        ics("x", times=ZONED, zones=[l.replace("-0500", "oops") for l in ZONE]),
+        # Farther from UTC than the span of an event allows for
+        ics("x", times=ZONED, zones=[l.replace("-0500", "+1500") for l in ZONE]),
+        ics("x", times=ZONED, zones=[l.replace("-0500", "+140030") for l in ZONE]),
+        ics("x", times=ZONED, zones=[l.replace("-0500", "-140030") for l in ZONE]),
+        # Not in UTC
+        ics(
+            "x",
+            times=ZONED,
+            zones=[l.replace("2SU", "2SU;UNTIL=20301202T210000") for l in ZONE],
+        ),
+        ics("x", extra=["END:VEVENT", "BEGIN:VEVENT", "UID:y", *UTC]),
+        ics("x").replace("END:VEVENT", "END:VTODO"),
+        ics("x").replace("UID:x\r\n", ""),
+        ics("x").replace("SEQUENCE:0", "SEQUENCE:-1"),
+        ics("x") + ics("x"),
+        ics("x", extra=["X:" + "y" * 70_000]),
+        "",
+    ],
+)
+def test__anything_else_is_mail_like_any_other(text: str) -> None:
+    subject = f"Other{next(MESSAGES)}"
+    send(text, subject=subject)
+    assert uids_in(events()) == []
+    # Processed all the same
+    assert message_uid(subject) > 0
+
+
+def test__all_day_and_other_spans() -> None:
+    send(ics("day@sender.example", "Day", times=["DTSTART;VALUE=DATE:20261202"]))
+    assert "DTSTART;VALUE=DATE:20261202" in events()
+    send(
+        ics(
+            "length@sender.example",
+            "Length",
+            times=["DTSTART:20261202T210000Z", "DURATION:P1DT1H"],
+        )
+    )
+    assert "DURATION:P1DT3600S" in events()
+    # A sender's zone name is written anew
+    zone = [l.replace("TZID:America/New_York", "TZID:(UTC-05:00) East") for l in ZONE]
+    send(
+        ics(
+            "named@sender.example",
+            "Named",
+            times=['DTSTART;TZID="(UTC-05:00) East":20261202T160000'],
+            zones=zone,
+        )
+    )
+    assert "DTSTART;TZID=_UTC-05_00__East:20261202T160000" in events()
+
+
+def test__unanswered_invitations_do_not_fill_the_calendar() -> None:
+    def fill(at: int) -> None:
+        call(
+            "dev_file_exec",
+            '("alice", "DELETE FROM events; DELETE FROM invitations; WITH '
+            "RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < "
+            "500) INSERT INTO events(uid, vevent, starts, ends, modified_ns) "
+            f"SELECT 'fill-' || i, '', {at} + i, {at} + i, 0 FROM n; "
+            "INSERT INTO invitations SELECT uid, 's', 0, 0, 0 "
+            'FROM events")',
+        )
+
+    fill(FOREVER)
+    send(ics("full@sender.example", "Full"), subject="Fullmail")
+    assert uids_in(events()) == []
+    assert "calendar is full" in add(message_uid("Fullmail"))
+    # One that is over makes room
+    fill(1_000)
+    send(ics("room@sender.example", "Room"))
+    assert "SUMMARY:Room" in listed(2_000, FOREVER)
+    assert uids_in(listed(1_001, 1_003)) == ["fill-2"]
+
+
+def test__calendars_are_apart() -> None:
+    send(ics("apart@sender.example"))
+    uid = only_event()
+    assert "(false)" in mail("mail_cal_accept", "bob", f'("{uid}")', USER_B)

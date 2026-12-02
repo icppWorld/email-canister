@@ -277,6 +277,28 @@ ALTER TABLE outbox ADD COLUMN done_ns INTEGER NOT NULL DEFAULT 0; -- when it was
 ALTER TABLE outbox ADD COLUMN kept INTEGER NOT NULL DEFAULT 0; -- 1: a member keeps it for ever
 CREATE INDEX outbox_age ON outbox(max(created_ns, done_ns)) WHERE state NOT IN (0, 1) AND kept = 0;
 )sql",
+    // Version 7: invitations that came by mail. Each one's event is in
+    // events, under a uid of the canister's own, until a member deletes it:
+    // the row then stays, so that a later update does not bring it back. Its
+    // time zones are apart from those members' events name: a sender's zone
+    // moves no other event. A message remembers the invitation it brought.
+    R"sql(
+CREATE TABLE invitations(
+  uid TEXT PRIMARY KEY, -- the event's: the sender, the organizer and the sender's own uid, hashed
+  sender TEXT NOT NULL, -- the From address, in lower case
+  sequence INTEGER NOT NULL,
+  stamp INTEGER NOT NULL, -- DTSTAMP, in UTC seconds
+  state INTEGER NOT NULL -- 0 not answered, 1 accepted, 2 deleted by a member
+) WITHOUT ROWID;
+CREATE INDEX invitations_unanswered ON invitations(uid) WHERE state = 0;
+CREATE TABLE invitation_zones(
+  uid TEXT NOT NULL,
+  tzid TEXT NOT NULL,
+  block TEXT NOT NULL,
+  PRIMARY KEY(uid, tzid)
+) WITHOUT ROWID;
+ALTER TABLE messages ADD COLUMN invite TEXT NOT NULL DEFAULT ''; -- the uid of the invitation it brought
+)sql",
 };
 
 // The changes to control.db after version 1: step i takes it from version

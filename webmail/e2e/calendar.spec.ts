@@ -1,14 +1,23 @@
 // The webmail tests of the calendar: events added, changed and deleted, an
-// all-day event, events from other apps, the phone width's list, and the
-// secret address that calendar apps subscribe to, fetched through the local
-// HTTP gateway.
+// all-day event, events from other apps, invitations by mail, the phone
+// width's list, and the secret address that calendar apps subscribe to,
+// fetched through the local HTTP gateway.
 // Each spec file runs on a backend of its own (freshBackend in support.ts).
 
 import { expect, type Page, test } from '@playwright/test'
 import ICAL from 'ical.js'
 
 import { env } from './local'
-import { answer, asAlice, freshBackend, signedIn, USER_A } from './support'
+import {
+  answer,
+  asAlice,
+  deliver,
+  freshBackend,
+  openMail,
+  signedIn,
+  USER_A,
+  waitDrained,
+} from './support'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -1147,5 +1156,134 @@ test('a time the clocks skip is refused, not saved as another', async ({
   await dialog(page).getByLabel('Start time').fill('03:30')
   await dialog(page).getByRole('button', { name: 'Save' }).click()
   await expect(dialog(page)).toBeHidden()
+  await context.close()
+})
+
+// Delivers an invitation to an event on the 12th, 16:00 to 17:00 in New York,
+// as a calendar service sends it
+async function invite(
+  uid: string,
+  title: string,
+  { method = 'REQUEST', sequence = 0 } = {}
+): Promise<void> {
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    `METHOD:${method}`,
+    'BEGIN:VTIMEZONE',
+    'TZID:America/New_York',
+    'BEGIN:DAYLIGHT',
+    'DTSTART:19700308T020000',
+    'TZOFFSETFROM:-0500',
+    'TZOFFSETTO:-0400',
+    'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU',
+    'END:DAYLIGHT',
+    'BEGIN:STANDARD',
+    'DTSTART:19701101T020000',
+    'TZOFFSETFROM:-0400',
+    'TZOFFSETTO:-0500',
+    'RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU',
+    'END:STANDARD',
+    'END:VTIMEZONE',
+    'BEGIN:VEVENT',
+    `UID:${uid}`,
+    'DTSTAMP:20261202T152400Z',
+    'ORGANIZER:mailto:sender@sender.example',
+    `SEQUENCE:${sequence}`,
+    `DTSTART;TZID=America/New_York:${ymd(0, 12)}T160000`,
+    `DTEND;TZID=America/New_York:${ymd(0, 12)}T170000`,
+    `SUMMARY:${title}`,
+    'LOCATION:Room 1',
+    'END:VEVENT',
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n')
+  deliver({
+    subject: `Invitation: ${title}`,
+    contentType: 'multipart/alternative; boundary="alt"',
+    body: [
+      '--alt',
+      'Content-Type: text/html; charset=utf-8',
+      '',
+      '<p>You are invited</p>',
+      '--alt',
+      `Content-Type: text/calendar; charset=utf-8; method=${method}`,
+      '',
+      ics,
+      '--alt--',
+      '',
+    ].join('\r\n'),
+  })
+  await waitDrained()
+}
+
+test('an invitation by mail shows, is accepted, and follows its sender', async ({
+  browser,
+}) => {
+  await invite('e2e-party', 'Party')
+  // In a browser elsewhere, at its own local time
+  const { context, page } = await signedIn(browser, USER_A, {
+    timezoneId: 'Asia/Kolkata',
+  })
+  await openCalendar(page)
+  const party = month(page).getByRole('button', { name: /Party/ })
+  await expect(party).toHaveCount(1)
+  await expect(party).toHaveClass(/unanswered/)
+  await party.click()
+  await expect(dialog(page)).toContainText(
+    'Invitation from sender@sender.example, not answered.'
+  )
+  await expect(dialog(page).getByLabel('Location')).toHaveValue('Room 1')
+  await expect(dialog(page).getByLabel('Title')).toBeDisabled()
+  // The zone its sender sent: 16:00 in New York is 01:30 or 02:30 the next
+  // day, as the clocks there are
+  await expect(dialog(page).getByLabel('Start time')).toHaveValue(/^0[12]:30$/)
+  await expect(dialog(page).getByLabel('Start date')).toHaveValue(
+    third.replace(/03$/, '13')
+  )
+  await expect(dialog(page).getByRole('button', { name: 'Save' })).toHaveCount(
+    0
+  )
+  await dialog(page).getByRole('button', { name: 'Accept' }).click()
+  await expect(dialog(page)).toBeHidden()
+  await expect(party).not.toHaveClass(/unanswered/)
+
+  // Cancelled, it stays until a member deletes it
+  await invite('e2e-party', 'Party', { method: 'CANCEL', sequence: 1 })
+  await page.reload()
+  await openCalendar(page)
+  await expect(party).toHaveClass(/cancelled/)
+  await party.click()
+  await expect(dialog(page)).toContainText(
+    'Cancelled by sender@sender.example.'
+  )
+  await expect(
+    dialog(page).getByRole('button', { name: 'Accept' })
+  ).toHaveCount(0)
+  await dialog(page).getByRole('button', { name: 'Delete' }).click()
+  await expect(party).toHaveCount(0)
+  await context.close()
+})
+
+test('a message adds its invitation to the calendar again', async ({
+  browser,
+}) => {
+  await invite('e2e-lunch', 'Guillemot lunch')
+  const alice = await asAlice()
+  const window = { from: 0n, to: 253_402_300_799n, cursor: [] as [], limit: 9n }
+  const [{ uid }] = (await alice.mail_cal_list('alice', window)).items
+  await alice.mail_cal_delete('alice', uid)
+  const { context, page } = await signedIn(browser, USER_A)
+  await openMail(page, 'guillemot')
+  const add = page.getByRole('button', { name: 'Add to calendar' })
+  await add.click()
+  await expect(page.locator('.invited')).toContainText(
+    'Added to the calendar, not accepted yet.'
+  )
+  expect((await alice.mail_cal_list('alice', window)).items).toHaveLength(1)
+  await add.click()
+  await expect(page.locator('.invited')).toContainText(
+    'The calendar has this invitation, or a later one.'
+  )
   await context.close()
 })

@@ -3,11 +3,13 @@
 // writes one-off events only: a timed one in UTC, which every calendar app
 // shows in its own time zone, or an all-day one as dates. An event another
 // app wrote with more than that, such as a repeat, a time zone or an alarm,
-// shows once, at its start, and can be deleted but not changed.
+// shows once, at its start, and can be deleted but not changed. So can an
+// invitation, whose block the backend writes from mail, in its sender's zone.
 
 import ICAL from 'ical.js'
 
-import type { EventRequest } from './api'
+import type { CalendarEvent, EventRequest, ZoneBlock } from './api'
+import { shown } from './format'
 
 // What the event form edits. Dates are YYYY-MM-DD and times HH:MM, in the
 // browser's time zone; an all-day event's end date is its last day.
@@ -30,6 +32,11 @@ export type EventFields = {
   // Written by another app with more than the form shows: it can be deleted
   // here, not changed
   readOnly: boolean
+  // When it came by mail: whose, and what became of it
+  invitation: {
+    sender: string
+    state: 'unanswered' | 'accepted' | 'cancelled'
+  } | null
 }
 
 // The properties the form writes. An event with any other, or with a
@@ -208,18 +215,41 @@ function shownDate(t: ICAL.Time): Date {
   return t.isDate ? new Date(t.year, t.month - 1, t.day) : t.toJSDate()
 }
 
+function calendarOf(blocks: string[]): ICAL.Component {
+  return new ICAL.Component(
+    ICAL.parse(`BEGIN:VCALENDAR\r\n${blocks.join('\r\n')}\r\nEND:VCALENDAR`)
+  )
+}
+
+// Calendars of time zones only, by the zones' blocks. Working out a zone's
+// changes takes milliseconds, so events in the same zones share them.
+const zoneCalendars = new Map<string, ICAL.Component>()
+
+function zonesOf(zones: ZoneBlock[]): ICAL.Component {
+  const blocks = zones.map((zone) => zone.block)
+  const key = blocks.join('\r\n')
+  let calendar = zoneCalendars.get(key)
+  if (!calendar) {
+    calendar = calendarOf(blocks)
+    zoneCalendars.set(key, calendar)
+  }
+  calendar.removeAllSubcomponents('vevent') // the event read before
+  return calendar
+}
+
 // The event as it shows, once, if it overlaps [from, to); null when it does
 // not, or cannot be read, so that it alone is left out
 export function occurrence(
-  vevent: string,
+  stored: CalendarEvent,
   from: Date,
   to: Date
 ): Occurrence | null {
   try {
-    const component = new ICAL.Component(
-      ICAL.parse(`BEGIN:VCALENDAR\r\n${vevent}\r\nEND:VCALENDAR`)
-    ).getFirstSubcomponent('vevent')
+    const invitation = stored.invitation[0]
+    const component = calendarOf([stored.vevent]).getFirstSubcomponent('vevent')
     if (!component) return null
+    if (invitation?.vtimezones.length)
+      zonesOf(invitation.vtimezones).addSubcomponent(component)
     const event = new ICAL.Event(component)
     if (!event.startDate) return null
     const start = shownDate(event.startDate)
@@ -235,14 +265,16 @@ export function occurrence(
       'created'
     ) as ICAL.Time | null
     const allDay = event.startDate.isDate
+    // An invitation's text is a stranger's
+    const text = (s: string | null) => (invitation ? shown(s ?? '') : (s ?? ''))
     return {
       start,
       end,
       fields: {
         uid: event.uid,
-        title: event.summary ?? '',
-        location: event.location ?? '',
-        notes: event.description ?? '',
+        title: text(event.summary),
+        location: text(event.location),
+        notes: text(event.description),
         allDay,
         startDate: dayKey(start),
         startTime: allDay ? '' : timeKey(start),
@@ -251,7 +283,18 @@ export function occurrence(
         sequence: event.sequence ?? 0,
         created: created ? created.toString() : '',
         stored: allDay ? null : { start: start.getTime(), end: end.getTime() },
-        readOnly: !editable(event),
+        readOnly: invitation !== undefined || !editable(event),
+        invitation: invitation
+          ? {
+              sender: shown(invitation.sender),
+              state:
+                component.getFirstPropertyValue('status') === 'CANCELLED'
+                  ? 'cancelled'
+                  : invitation.accepted
+                    ? 'accepted'
+                    : 'unanswered',
+            }
+          : null,
       },
     }
   } catch {

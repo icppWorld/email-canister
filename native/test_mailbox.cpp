@@ -40,6 +40,8 @@ const OwnerCall k_owner_calls[] = {
     {mail_export_thaw, "mail_export_thaw", "(1)"},
     {mail_export_chunk, "mail_export_chunk",
      "(record { offset = 0; length = 10 })"},
+    {mail_cal_accept, "mail_cal_accept", "(\"invitation-x\")"},
+    {mail_cal_add, "mail_cal_add", "(1)"},
 };
 
 // Bob's mailbox refuses `caller` as it refuses an address that does not

@@ -22,6 +22,24 @@ const uint64_t k_max_page = 200;
 const size_t k_page_bytes = 1'500'000; // under the 2 MB reply of a query
 const size_t k_token_bytes = 16;
 
+CandidType zone_value(const store::TimeZone &zone) {
+  CandidTypeRecord r;
+  r.append("tzid", CandidTypeText{zone.tzid});
+  r.append("block", CandidTypeText{zone.block});
+  return r;
+}
+
+CandidType invitation_value(const store::InvitationInfo &info) {
+  std::vector<CandidType> zones;
+  for (const store::TimeZone &zone : info.zones)
+    zones.push_back(zone_value(zone));
+  CandidTypeRecord r;
+  r.append("sender", CandidTypeText{info.sender});
+  r.append("accepted", CandidTypeBool{info.accepted});
+  r.append("vtimezones", CandidTypeVecOf(zone_value(store::TimeZone{}), zones));
+  return r;
+}
+
 CandidType event_value(const store::Event &e) {
   CandidTypeRecord r;
   r.append("uid", CandidTypeText{e.uid});
@@ -29,6 +47,10 @@ CandidType event_value(const store::Event &e) {
   r.append("starts", nat64(e.starts));
   r.append("ends", nat64(e.ends));
   r.append("modified_ns", nat64(e.modified_ns));
+  const CandidType none = invitation_value(store::InvitationInfo{});
+  r.append("invitation",
+           e.invitation ? CandidTypeOptOf(none, invitation_value(*e.invitation))
+                        : CandidTypeOptOf(none));
   return r;
 }
 
@@ -167,6 +189,34 @@ void mail_cal_delete() {
   const std::optional<bool> deleted = store::delete_event(box, uid);
   if (!deleted) IC_API::trap("the delete failed");
   ic_api.to_wire(CandidTypeBool{*deleted});
+}
+
+// Accepts an invitation, which puts it in the feed; nothing is sent. Replies
+// whether it was not answered yet.
+void mail_cal_accept() {
+  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
+  std::string uid;
+  const store::Mailbox box =
+      require_writable_file(read_mailbox(ic_api, {CandidTypeText{&uid}}));
+  const std::optional<bool> accepted = store::accept_invitation(box, uid);
+  if (!accepted) IC_API::trap("the invitation could not be accepted");
+  ic_api.to_wire(CandidTypeBool{*accepted});
+}
+
+// Adds the invitation in a message, also one a member deleted. Replies
+// whether the calendar changed: false when it had it already.
+void mail_cal_add() {
+  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
+  uint64_t uid = 0;
+  const store::Mailbox box =
+      require_writable_file(read_mailbox(ic_api, {CandidTypeNat64{&uid}}));
+  std::string refused;
+  const std::optional<bool> added =
+      store::add_invitation(box, static_cast<int64_t>(uid),
+                            static_cast<int64_t>(IC_API::time()), refused);
+  if (!added) IC_API::trap("the invitation could not be added");
+  if (!refused.empty()) IC_API::trap(refused);
+  ic_api.to_wire(CandidTypeBool{*added});
 }
 
 // The token of the calendar's secret address, or null while it is not shared

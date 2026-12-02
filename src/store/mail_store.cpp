@@ -6,8 +6,10 @@
 #include <utility>
 
 #include "allowlist.h"
+#include "calendar_store.h"
 #include "db.h"
 #include "ic_api.h"
+#include "invitation.h"
 #include "mime_extract.h"
 #include "outbox_store.h"
 #include "queue_store.h"
@@ -260,6 +262,18 @@ Claim claim_parse(int64_t max_attempts, int64_t now_ns, int64_t defer_ns,
                                 : claim;
 }
 
+// The invitation in a message from an address a reply can go to, delivered by
+// a named domain: an empty envelope sender is anyone's
+static std::optional<ingest::Invitation>
+invitation_in(const MimeSummary &summary, const std::string &envelope_from) {
+  if (summary.calendar == nullptr || summary.sender_address == nullptr ||
+      !valid_address(summary.sender_address) || !valid_address(envelope_from))
+    return std::nullopt;
+  return ingest::read_invitation(
+      summary.calendar, summary.sender_address,
+      envelope_from.substr(envelope_from.rfind('@') + 1));
+}
+
 // The attempt claimed for message `id`, if it is still the one claimed
 static bool give_back_parse_attempt(int64_t mailbox, int64_t id) {
   db::Stmt back(db::control(),
@@ -293,9 +307,10 @@ bool process(int64_t mailbox, int64_t id) {
   int64_t folder = Inbox;
   int64_t uid = 0;
   bool put_back = false; // in the Inbox by a member's move
+  std::string envelope_from;
   {
-    db::Stmt state(box.file, "SELECT state, folder, uid, folder_ns "
-                             "FROM messages WHERE id = ?");
+    db::Stmt state(box.file, "SELECT state, folder, uid, folder_ns, "
+                             "envelope_from FROM messages WHERE id = ?");
     if (!state) return false;
     if (!state.integer(1, id).row())
       return !state.failed(); // deleted since it was claimed
@@ -303,6 +318,7 @@ bool process(int64_t mailbox, int64_t id) {
     folder = state.column_integer(1);
     uid = state.column_integer(2);
     put_back = state.column_integer(3) != 0;
+    envelope_from = state.column_text(4);
   }
   int64_t attempts = 1;
   {
@@ -343,6 +359,8 @@ bool process(int64_t mailbox, int64_t id) {
   const std::string preview = make_preview(text.c_str());
   const int64_t sent_at = summary.sent_at_seconds;
   const int64_t attachments = summary.attachments;
+  const std::optional<ingest::Invitation> invitation =
+      invitation_in(summary, envelope_from);
   mime_summary_free(&summary);
   // Mail from a blocked From address goes to Spam, as the move sends mail
   // from a blocked envelope sender there, unless a member put it in the
@@ -390,7 +408,58 @@ bool process(int64_t mailbox, int64_t id) {
     ok = file_messages(box, {static_cast<uint64_t>(uid)}, Spam, now_ns,
                        r ? cutoff(r->spam_days, now_ns) : std::nullopt, filed);
   }
+  // An invitation in the Inbox goes into the calendar. One that cannot is
+  // mail like any other.
+  if (ok && invitation && folder == Inbox && !*spam)
+    ok = apply_invitation(box.file, uid, *invitation,
+                          static_cast<int64_t>(IC_API::time()),
+                          false) != Applied::Failed;
   return ok && write.commit();
+}
+
+std::optional<bool> add_invitation(const Mailbox &box, int64_t uid,
+                                   int64_t now_ns, std::string &refused) {
+  Summary message;
+  std::vector<uint8_t> raw;
+  if (!get_message(box, uid, message, raw)) {
+    refused = "no such message";
+    return false;
+  }
+  if (message.state != Indexed) {
+    refused = "the message is not processed";
+    return false;
+  }
+  if (message.folder == Spam) {
+    refused = "the message is in Spam";
+    return false;
+  }
+  std::optional<ingest::Invitation> invitation;
+  MimeSummary summary;
+  if (mime_extract(reinterpret_cast<const char *>(raw.data()), raw.size(),
+                   &summary) == 0) {
+    invitation = invitation_in(summary, message.envelope_from);
+    mime_summary_free(&summary);
+  }
+  if (!invitation || invitation->cancel) {
+    refused = "the message has no invitation the calendar can read";
+    return false;
+  }
+  MailboxWrite write(box);
+  if (!write) return std::nullopt;
+  const Applied applied =
+      apply_invitation(box.file, uid, *invitation, now_ns, true);
+  if (applied == Applied::Failed) return std::nullopt;
+  if (applied == Applied::Refused) {
+    refused = "the calendar is full, or cannot hold this invitation";
+    return false;
+  }
+  if (applied == Applied::Outdated) {
+    refused = "its sender has changed or cancelled this invitation since";
+    return false;
+  }
+  // Also when the calendar has it: the message remembers its invitation
+  if (!write.commit()) return std::nullopt;
+  return applied == Applied::Changed;
 }
 
 bool merge_due(int64_t mailbox, int64_t every) {
@@ -851,9 +920,9 @@ bool clean_expired(int64_t mailbox, int64_t now_ns) {
 static bool file_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
                           int64_t folder, int64_t now_ns,
                           std::optional<int64_t> spam_before, Moved &done) {
-  db::Stmt find(
-      box.file,
-      "SELECT folder, flags, received_ns, kept FROM messages WHERE uid = ?");
+  db::Stmt find(box.file,
+                "SELECT folder, flags, received_ns, kept, invite FROM messages "
+                "WHERE uid = ?");
   // Spam's window counts from the message's arrival, Trash's from when it
   // left the Inbox, so a move from Spam to Trash keeps its time. In the Inbox
   // it marks mail a member put there, which the parse leaves there. Kept mail
@@ -880,8 +949,14 @@ static bool file_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
     const int64_t flags = find.column_integer(1);
     const int64_t received_ns = find.column_integer(2);
     const bool kept = find.column_integer(3) != 0;
+    const std::string invite = find.column_text(4);
     find.reset();
     if (from == folder) continue;
+    if (folder == Spam && !invite.empty() &&
+        !drop_unanswered(box.file, invite)) {
+      ok = false;
+      continue;
+    }
     if (folder == Spam && spam_before && received_ns < *spam_before && !kept) {
       // A uid named twice is deleted, and reported, once
       if (std::find(expired.begin(), expired.end(), uids[i]) == expired.end())

@@ -656,13 +656,15 @@ button.star.on .icon {
   margin: 0 0 10px;
 }
 /* Why the message's images are missing, with the button that shows them */
-.images-hidden {
+.images-hidden,
+.invited {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
 }
-.images-hidden > p {
+.images-hidden > p,
+.invited > p {
   margin: 0;
   color: var(--ink-muted);
 }
@@ -1277,6 +1279,13 @@ button.fab {
 }
 .calendar button.event.all-day {
   background: var(--selected);
+}
+.calendar button.event.unanswered {
+  outline: 1px dashed var(--ink-muted);
+  outline-offset: -1px;
+}
+.calendar button.event.cancelled .event-title {
+  text-decoration: line-through;
 }
 .event-time {
   color: var(--ink-muted);
