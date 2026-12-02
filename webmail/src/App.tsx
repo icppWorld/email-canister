@@ -210,7 +210,13 @@ function MailboxMenu({
   return (
     <Menu
       className="mailboxes"
-      label={`Mailbox ${shown.address}${elsewhere ? ', unread mail in another mailbox' : ''}`}
+      label={[
+        `Mailbox ${shown.address}`,
+        shown.unseen > 0n && `${shown.unseen} unread`,
+        elsewhere && 'unread mail in another mailbox',
+      ]
+        .filter(Boolean)
+        .join(', ')}
       button={
         <>
           <Icon name="mail" />

@@ -1,6 +1,6 @@
-// A button, ⋮ unless given another, that opens a short list of buttons. Choosing one, a click
-// elsewhere (the message's frame included), focus moving out, a change of
-// width, or Escape closes it.
+// A button, ⋮ unless given another, that opens a short list of buttons.
+// Choosing one, a click elsewhere (the message's frame included), focus moving
+// out, a change of width, or Escape closes it.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 

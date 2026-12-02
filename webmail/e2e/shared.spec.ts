@@ -275,7 +275,10 @@ test('a person with several mailboxes switches between them, by the list or the 
   const summary = dropdown.locator('summary')
   await expect(summary.locator('.mailbox-name')).toHaveText(`heron@${DOMAIN}`)
   await expect(summary.locator('.unread-elsewhere')).toBeVisible()
-  await expect(summary).toHaveAttribute('aria-label', /unread mail in another/)
+  await expect(summary).toHaveAttribute(
+    'aria-label',
+    /, [1-9]\d* unread, unread mail in another mailbox$/
+  )
   await expect(page.getByTestId('unread-shore')).toBeHidden()
   // The dropdown lists them all, and closes on Escape
   await openMailboxMenu(page)

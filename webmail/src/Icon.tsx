@@ -1,6 +1,6 @@
 // Lucide icons (lucide.dev, ISC licence), drawn in the surrounding text colour.
 // At 24px, the grid they are drawn on, with Lucide's own line of 2, their lines
-// fall on whole pixels on any screen; smaller ones (styles.css) are for a line
+// fall on whole pixels, at whole-number scales; smaller ones (styles.css) are for a line
 // of text, and keep that line's weight.
 
 // Shapes that several icons share

@@ -102,7 +102,7 @@ test('the navigation, pinned beside the page, holds the folders and the account 
   // The open mailbox's address, cut short in the panel, shows in full on hover
   await expect(mailboxMenu(navigation).locator('summary')).toHaveAttribute(
     'title',
-    `Mailbox alice@${DOMAIN}`
+    new RegExp(`^Mailbox alice@${DOMAIN}(,|$)`)
   )
   // All of it fits the panel's width, the brand beside the pin included
   expect(
