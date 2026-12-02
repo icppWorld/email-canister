@@ -173,9 +173,10 @@ type CalendarEvent = record {
 // A VTIMEZONE block, named by its IANA TZID
 type TimeZone = record { tzid : text; block : text };
 // An event the Inbox was sent as an invitation. Later mail from the same
-// sender and organizer changes or cancels it (STATUS:CANCELLED); mail_cal_put
-// does not. It is in the feed once a member accepted it. Its zones are its
-// own, also where another event's zone has the same name.
+// sender, delivered by the same domain, and organizer changes or cancels it
+// (STATUS:CANCELLED); mail_cal_put does not. It is in the feed once a member
+// accepted it. Its zones are its own, also where another event's zone has the
+// same name.
 type Invitation = record {
     sender : text; // the From address, which nothing verified
     accepted : bool;
