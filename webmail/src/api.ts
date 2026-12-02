@@ -51,6 +51,7 @@ export type Summary = {
   // deleted; empty when its box keeps it for ever. Absent from a backend that
   // has no Retention.
   expires_ns?: [] | [bigint]
+  kept: boolean // a member keeps it in the Inbox for ever
 }
 
 export type Page = { items: Summary[]; cursor: [] | [bigint] }
@@ -99,8 +100,9 @@ export type OutboxSummary = {
   sent_by: Principal // the member who sent it
   sent_by_name: [] | [string]
   // When it is deleted; empty while queued or being sent, or when sent mail
-  // is kept for ever
+  // or this message is kept for ever
   expires_ns?: [] | [bigint]
+  kept: boolean // a member keeps it for ever, past the Sent window
 }
 
 export type OutboxPage = { items: OutboxSummary[]; cursor: [] | [bigint] }
@@ -251,6 +253,11 @@ export type Mailbox = {
   }): Promise<OutboxPage>
   mail_outbox_get(id: bigint): Promise<OutboxMessage>
   mail_outbox_resend(id: bigint): Promise<void>
+  // Keeps it for ever (true), past the Sent window, or no longer
+  mail_outbox_keep(id: bigint, kept: boolean): Promise<void>
+  // The same for Inbox messages, at most 200 at once: the uids it changed.
+  // Mail in Trash or Spam, or not parsed yet, is not kept.
+  mail_keep(uids: bigint[], kept: boolean): Promise<BigUint64Array>
   mail_outbox_delete(id: bigint): Promise<void>
   // For good, at most 200 at once: the ids it deleted. It skips mail being
   // sent, and mail no longer there.

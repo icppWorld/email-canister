@@ -10,6 +10,7 @@
 
 #include "allowlist.h"
 #include "claim.h"
+#include "outbox_store.h"
 
 namespace store {
 
@@ -81,6 +82,7 @@ struct Summary {
   // The From address alone, as mail_block takes it. Empty when the message
   // is not parsed yet, or has no such address.
   std::string sender_address;
+  bool kept{false}; // a member keeps it in the Inbox for ever
 };
 
 // One page, newest first. An absent cursor means there is nothing more.
@@ -127,6 +129,12 @@ struct Moved {
 // nothing changed.
 bool move_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
                    int64_t folder, int64_t now_ns, Moved &done);
+// Keeps the Inbox messages for ever, past the Inbox's window, or no longer;
+// mail in Trash or Spam, or not parsed yet, is not kept, and a move to Trash
+// or Spam ends the keeping. Mail no longer kept marks the mailbox for a
+// cleanup. Adds the uids it changed to `changed`. False on failure.
+bool keep_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
+                   bool kept, std::vector<uint64_t> &changed);
 
 // How many days each box keeps mail, 0 for ever, as the mailbox's members set
 // it. Inbox mail then moves to Trash, counted from its arrival or from when a
@@ -156,12 +164,13 @@ std::optional<Retention> retention(int64_t mailbox);
 // soon. Keeps since_ns. False on failure.
 bool set_retention(int64_t mailbox, const Retention &r);
 // When the message moves to Trash or is deleted, or nullopt when its box keeps
-// it for ever. The daily sweep may take up to a day longer.
+// it for ever or a member keeps it. The daily sweep may take up to a day
+// longer.
 std::optional<int64_t> expires_ns(const Retention &r, const Summary &s);
-// The same for sent mail, by its state, when it was written or resent, and
-// when it was done with
-std::optional<int64_t> sent_expires_ns(const Retention &r, int64_t state,
-                                       int64_t created_ns, int64_t done_ns);
+// The same for sent mail, by its state, when it was written or resent, when
+// it was done with, and whether a member keeps it
+std::optional<int64_t> sent_expires_ns(const Retention &r,
+                                       const OutboxSummary &s);
 // Marks every mailbox with a window for a cleanup: the daily sweep, which
 // finds the mail that expired since the last. False on failure.
 bool mark_retention_due();

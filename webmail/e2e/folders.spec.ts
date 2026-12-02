@@ -1849,6 +1849,17 @@ test('an Undo whose move back is refused part way says what moved back, and leav
       `received_ns = ${BigInt(Date.now()) * 1_000_000n}")`
   )
   const vera = await asUser(VERA, env.url, env.backend)
+  // Kept for ever, which the move to Spam ends and the Undo puts back
+  const { items: seeded } = await vera.mail_list('stilt', {
+    folder: FOLDER_INBOX,
+    cursor: [],
+    limit: 200n,
+  })
+  await vera.mail_keep(
+    'stilt',
+    seeded.map((m) => m.uid),
+    true
+  )
   const { context, page } = await signedIn(browser, VERA)
   await expect(page.getByTestId('address')).toHaveText(`stilt@${DOMAIN}`)
   for (const shown of [100, 120]) {
@@ -1879,6 +1890,69 @@ test('an Undo whose move back is refused part way says what moved back, and leav
   expect((await vera.mail_blocked('stilt')).map((b) => b.address)).toContain(
     'seed@sender.example'
   )
+  // What came back is kept again, though the rest was refused
+  const { items: back } = await vera.mail_list('stilt', {
+    folder: FOLDER_INBOX,
+    cursor: [],
+    limit: 200n,
+  })
+  expect(back.length).toBe(100)
+  expect(back.every((m) => m.kept)).toBe(true)
+  await context.close()
+})
+
+const SKUA = '5d'.repeat(32)
+
+test('an Undo keeps again more kept mail than one call takes', async ({
+  browser,
+}) => {
+  joinMailbox('skua', SKUA)
+  backend('dev_seed', '("skua", 1 : nat64, 210 : nat64)')
+  const skua = await asUser(SKUA, env.url, env.backend)
+  const uids: bigint[] = []
+  for (let cursor: [] | [bigint] = []; ; ) {
+    const page = await skua.mail_list('skua', {
+      folder: FOLDER_INBOX,
+      cursor,
+      limit: 100n,
+    })
+    uids.push(...page.items.map((m) => m.uid))
+    if (page.cursor.length === 0) break
+    cursor = page.cursor
+  }
+  expect(uids.length).toBe(210)
+  for (let at = 0; at < uids.length; at += 100)
+    await skua.mail_keep('skua', uids.slice(at, at + 100), true)
+  const { context, page } = await signedIn(browser, SKUA)
+  for (const shown of [100, 200, 210]) {
+    await page.getByRole('button', { name: 'Older mail' }).click()
+    await expect(page.locator('button.message')).toHaveCount(shown)
+  }
+  const bulk = page.getByRole('toolbar', { name: 'Selected messages' })
+  await selectAll(page)
+  await expect(bulk).toContainText('210 selected')
+  await bulk.getByRole('button', { name: 'Delete', exact: true }).click()
+  const note = page.getByTestId('toast')
+  await expect(note.locator('span')).toHaveText('210 messages moved to Trash')
+  await undo(page)
+  await expect(note.locator('span')).toHaveText(
+    '210 messages moved to the Inbox',
+    {
+      timeout: 60_000,
+    }
+  )
+  let kept = 0
+  for (let cursor: [] | [bigint] = []; ; ) {
+    const listed = await skua.mail_list('skua', {
+      folder: FOLDER_INBOX,
+      cursor,
+      limit: 100n,
+    })
+    kept += listed.items.filter((m) => m.kept).length
+    if (listed.cursor.length === 0) break
+    cursor = listed.cursor
+  }
+  expect(kept).toBe(210)
   await context.close()
 })
 
@@ -1891,7 +1965,7 @@ test('Retention sets how long each box keeps mail, and mail about to go shows a 
   const { context, page } = await signedIn(browser, USER_A)
   // The Inbox says how long it keeps mail, 30 days at first
   await expect(page.locator('.retention-line')).toContainText(
-    'Mail here moves to Trash after 30 days.'
+    'Mail here moves to Trash after 30 days, unless kept.'
   )
   await expect(
     messageRow(page, 'Fleeting phalarope').locator('.expiry')
@@ -1912,7 +1986,7 @@ test('Retention sets how long each box keeps mail, and mail about to go shows a 
 
   await folder(page, 'Inbox')
   await expect(page.locator('.retention-line')).toContainText(
-    'Mail here moves to Trash after 1 day.'
+    'Mail here moves to Trash after 1 day, unless kept.'
   )
   // Within a day of its move, in hours, as a warning
   await expect(
@@ -1956,4 +2030,81 @@ test('expired Inbox mail moves to Trash at the daily sweep', async () => {
       return items.some((m) => m.uid === uid)
     })
     .toBe(true)
+})
+
+test('a member keeps a message for ever, past its window, and its row says so', async ({
+  browser,
+}) => {
+  deliver({ subject: 'Kept gannet', body: '<p>A gannet.</p>' })
+  await waitDrained()
+  const alice = await asAlice()
+  const uid = await uidOf(alice, 'alice', 'Kept gannet')
+  const { context, page } = await signedIn(browser, USER_A)
+  await openMail(page, 'gannet')
+  await page.getByRole('button', { name: 'Keep for ever', exact: true }).click()
+  await expect(
+    page.getByRole('button', { name: 'Stop keeping' })
+  ).toHaveAttribute('aria-pressed', 'true')
+  await expect(
+    messageRow(page, 'Kept gannet').getByRole('img', { name: 'Kept for ever' })
+  ).toBeVisible()
+
+  // Past the Inbox's window, the sweep leaves it
+  await expect
+    .poll(() => backend('dev_clean_due', '("alice")'))
+    .toContain('false')
+  backdate('alice', uid, 'received_ns', 31)
+  backend('dev_retention_sweep', '()')
+  await expect
+    .poll(() => backend('dev_clean_due', '("alice")'))
+    .toContain('false')
+  const { items } = await alice.mail_list('alice', {
+    folder: FOLDER_INBOX,
+    cursor: [],
+    limit: 100n,
+  })
+  expect(items.some((m) => m.uid === uid)).toBe(true)
+
+  // A move to Trash ends the keeping, and its Undo keeps it again
+  await messageRow(page, 'Kept gannet').hover()
+  await page.getByRole('button', { name: 'Delete: Kept gannet' }).click()
+  const note = page.getByTestId('toast')
+  await expect(note).toHaveText(/moved to Trash/)
+  expect((await alice.mail_get('alice', uid)).summary.kept).toBe(false)
+  await note.getByRole('button', { name: 'Undo' }).click()
+  await expect
+    .poll(async () => (await alice.mail_get('alice', uid)).summary.kept)
+    .toBe(true)
+  await context.close()
+})
+
+test('Spam from the reader of mail kept after it opened, then Undo, keeps it again', async ({
+  browser,
+}) => {
+  deliver({
+    subject: 'Judged petrel',
+    body: '<p>A petrel.</p>',
+    from: 'Petrel <petrel@sender.example>',
+  })
+  await waitDrained()
+  const alice = await asAlice()
+  const uid = await uidOf(alice, 'alice', 'Judged petrel')
+  const { context, page } = await signedIn(browser, USER_A)
+  await openMail(page, 'petrel')
+  // Kept after the reader read it, so its own copy says not kept
+  await page.getByRole('button', { name: 'Keep for ever', exact: true }).click()
+  await expect(
+    page.getByRole('button', { name: 'Stop keeping' })
+  ).toHaveAttribute('aria-pressed', 'true')
+  await reader(page)
+    .locator('.toolbar')
+    .getByRole('button', { name: 'Spam', exact: true })
+    .click()
+  const note = page.getByTestId('toast')
+  await expect(note).toHaveText(/moved to Spam/)
+  await note.getByRole('button', { name: 'Undo' }).click()
+  await expect
+    .poll(async () => (await alice.mail_get('alice', uid)).summary.kept)
+    .toBe(true)
+  await context.close()
 })

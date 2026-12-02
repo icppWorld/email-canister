@@ -544,6 +544,10 @@ button.star.on .icon {
 .expiry.soon {
   color: var(--warning);
 }
+/* Keep for ever, pressed, in a reader's toolbar */
+.icon-button.kept.on {
+  color: var(--accent);
+}
 /* Above a folder's list: how long it keeps mail */
 .retention-line {
   display: flex;

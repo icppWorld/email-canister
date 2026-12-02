@@ -57,6 +57,7 @@ struct OutboxSummary {
   std::string last_error;
   std::string sent_by;
   int64_t done_ns{0}; // when it was sent, rejected or became unknown
+  bool kept{false};   // a member keeps it for ever
 };
 
 // Finds up to `limit` messages, neither queued nor being sent, written and
@@ -143,6 +144,8 @@ bool outbox_get(const Mailbox &box, int64_t id, OutboxSummary &summary,
 // Return why it was refused, or an empty string
 std::string outbox_resend(const Mailbox &box, int64_t id, int64_t now_ns);
 std::string outbox_delete(const Mailbox &box, int64_t id);
+// Keeps the message for ever, or no longer: the sent window then applies
+std::string outbox_keep(const Mailbox &box, int64_t id, bool kept);
 // Deletes the messages in one write, and fills `deleted` with their ids. One
 // that is being sent, or is not there, is skipped. False when the write
 // failed, when nothing changed.

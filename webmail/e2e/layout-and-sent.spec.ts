@@ -2474,3 +2474,43 @@ test('at phone width, while Admin is shown, the drawer marks Admin alone as curr
     )
   }
 })
+
+const KITTIWAKE = '5c'.repeat(32)
+
+test('sent mail is kept for ever, and stopping that asks first, since it may then go for good', async ({
+  browser,
+}) => {
+  joinMailbox('kittiwake', KITTIWAKE)
+  const box = await asUser(KITTIWAKE, env.url, env.backend)
+  const id = await box.mail_send('kittiwake', {
+    client_id: crypto.randomUUID(),
+    to: ['friend@example.org'],
+    cc: [],
+    bcc: [],
+    subject: 'Kept kittiwake',
+    html_body: '<p>A kittiwake.</p>',
+    attachments: [],
+  })
+  const { context, page } = await signedIn(browser, KITTIWAKE)
+  await folder(page, 'Sent')
+  await messageRow(page, 'Kept kittiwake').click()
+  await reader(page)
+    .getByRole('button', { name: 'Keep for ever', exact: true })
+    .click()
+  const stop = reader(page).getByRole('button', { name: 'Stop keeping' })
+  await expect(stop).toHaveAttribute('aria-pressed', 'true')
+  await expect(
+    messageRow(page, 'Kept kittiwake').getByRole('img', {
+      name: 'Kept for ever',
+    })
+  ).toBeVisible()
+  expect((await box.mail_outbox_get('kittiwake', id)).summary.kept).toBe(true)
+
+  // Declined, it stays kept
+  const dialogs = answer(page, false)
+  await stop.click()
+  await expect.poll(() => dialogs.length).toBe(1)
+  expect(dialogs[0]).toMatch(/^Stop keeping this message\?/)
+  expect((await box.mail_outbox_get('kittiwake', id)).summary.kept).toBe(true)
+  await context.close()
+})

@@ -93,6 +93,8 @@ MAILBOX_CALLS = {
     "mail_outbox_list": "(record { cursor = null; limit = 10 : nat64 })",
     "mail_outbox_get": "(1 : nat64)",
     "mail_outbox_resend": "(1 : nat64)",
+    "mail_outbox_keep": "(1 : nat64, true)",
+    "mail_keep": "(vec { 1 : nat64 }, true)",
     "mail_outbox_delete": "(1 : nat64)",
     "mail_outbox_delete_many": "(vec { 1 : nat64 })",
     "mail_export_freeze": "(null)",

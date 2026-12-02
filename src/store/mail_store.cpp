@@ -31,9 +31,9 @@ const size_t k_max_query_words = 16;
 #define SUMMARY_COLUMNS                                                        \
   "uid, state, flags, modseq, received_ns, sent_at, envelope_from, subject, "  \
   "sender, attachments, preview, raw_bytes, folder, sender_address, "          \
-  "folder_ns"
+  "folder_ns, kept"
 // How many: a query that selects more after them reads those from here on
-const int k_summary_columns = 15;
+const int k_summary_columns = 16;
 
 // The From address in a sender text, "Name <address>" or the address alone:
 // mail parsed before messages had a sender_address column has only that
@@ -64,6 +64,7 @@ store::Summary read_summary(db::Stmt &row) {
   // Only an address mail_block takes, so the list can block what it shows
   s.sender_address = store::valid_address(address) ? address : "";
   s.folder_ns = row.column_integer(14);
+  s.kept = row.column_integer(15) != 0;
   return s;
 }
 
@@ -627,7 +628,7 @@ const char *const k_expired_filed =
 // On messages_inbox_age, by the start of each message's window. It has no ?1:
 // select_expired binds one all the same, which SQLite allows.
 const char *const k_expired_inbox =
-    "SELECT uid FROM messages WHERE folder = 0 "
+    "SELECT uid FROM messages WHERE folder = 0 AND kept = 0 "
     "AND max(received_ns, folder_ns) < ?2 LIMIT ?3";
 
 // Adds up to `limit` uids of one of the queries above to `uids`. False on
@@ -723,6 +724,7 @@ bool set_retention(int64_t mailbox, const Retention &r) {
 }
 
 std::optional<int64_t> expires_ns(const Retention &r, const Summary &s) {
+  if (s.kept) return std::nullopt;
   switch (s.folder) {
   case Inbox:
     return window_end(r.inbox_days,
@@ -736,10 +738,12 @@ std::optional<int64_t> expires_ns(const Retention &r, const Summary &s) {
   }
 }
 
-std::optional<int64_t> sent_expires_ns(const Retention &r, int64_t state,
-                                       int64_t created_ns, int64_t done_ns) {
-  if (state == OutQueued || state == OutSending) return std::nullopt;
-  return window_end(r.sent_days, std::max({created_ns, done_ns, r.since_ns}));
+std::optional<int64_t> sent_expires_ns(const Retention &r,
+                                       const OutboxSummary &s) {
+  if (s.kept || s.state == OutQueued || s.state == OutSending)
+    return std::nullopt;
+  return window_end(r.sent_days,
+                    std::max({s.created_ns, s.done_ns, r.since_ns}));
 }
 
 bool mark_retention_due() {
@@ -841,21 +845,26 @@ bool clean_expired(int64_t mailbox, int64_t now_ns) {
 }
 
 // Puts the messages in `folder`, in the caller's write. Mail moved into Spam
-// that arrived before `spam_before` is deleted instead. Adds the uids to
-// `done`. False on failure.
+// that arrived before `spam_before` is deleted instead, unless a member kept
+// it. A move to Trash or Spam ends the keeping. Adds the uids to `done`.
+// False on failure.
 static bool file_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
                           int64_t folder, int64_t now_ns,
                           std::optional<int64_t> spam_before, Moved &done) {
   db::Stmt find(
       box.file,
-      "SELECT folder, flags, received_ns FROM messages WHERE uid = ?");
+      "SELECT folder, flags, received_ns, kept FROM messages WHERE uid = ?");
   // Spam's window counts from the message's arrival, Trash's from when it
   // left the Inbox, so a move from Spam to Trash keeps its time. In the Inbox
-  // it marks mail a member put there, which the parse leaves there.
+  // it marks mail a member put there, which the parse leaves there. Kept mail
+  // starts Spam's window at the move, so that the move deletes none of it at
+  // once, and is kept no longer.
   db::Stmt update(box.file, "UPDATE messages SET folder = ?1, folder_ns = CASE "
-                            "WHEN ?1 = 0 THEN ?2 WHEN ?1 = 2 THEN received_ns "
-                            "WHEN folder = 0 THEN ?2 ELSE folder_ns "
-                            "END, modseq = ?3 WHERE uid = ?4");
+                            "WHEN ?1 = 0 THEN ?2 "
+                            "WHEN ?1 = 2 THEN iif(kept, ?2, received_ns) "
+                            "WHEN folder = 0 THEN ?2 ELSE folder_ns END, "
+                            "kept = iif(?1 = 0, kept, 0), modseq = ?3 "
+                            "WHERE uid = ?4");
   std::vector<uint64_t> expired;
   int64_t modseq = 0; // taken at the first move
   int64_t unseen = 0;
@@ -870,9 +879,10 @@ static bool file_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
     const int64_t from = find.column_integer(0);
     const int64_t flags = find.column_integer(1);
     const int64_t received_ns = find.column_integer(2);
+    const bool kept = find.column_integer(3) != 0;
     find.reset();
     if (from == folder) continue;
-    if (folder == Spam && spam_before && received_ns < *spam_before) {
+    if (folder == Spam && spam_before && received_ns < *spam_before && !kept) {
       // A uid named twice is deleted, and reported, once
       if (std::find(expired.begin(), expired.end(), uids[i]) == expired.end())
         expired.push_back(uids[i]);
@@ -892,6 +902,38 @@ static bool file_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
        (expired.empty() || remove_messages(box, expired) >= 0);
   done.deleted.insert(done.deleted.end(), expired.begin(), expired.end());
   return ok;
+}
+
+bool keep_messages(const Mailbox &box, const std::vector<uint64_t> &uids,
+                   bool kept, std::vector<uint64_t> &changed) {
+  MailboxWrite write(box);
+  // Mail not parsed yet is not kept: its parse may still file it in Spam
+  db::Stmt find(box.file, "SELECT 1 FROM messages WHERE uid = ?1 AND "
+                          "folder = 0 AND state != 0 AND kept != ?2");
+  db::Stmt update(box.file,
+                  "UPDATE messages SET kept = ?1, modseq = ?2 WHERE uid = ?3");
+  int64_t modseq = 0; // taken at the first change
+  bool ok = write && find && update;
+  for (size_t i = 0; ok && i < uids.size(); ++i) {
+    const auto uid = static_cast<int64_t>(uids[i]);
+    find.reset();
+    if (!find.integer(1, uid).integer(2, kept ? 1 : 0).row()) {
+      ok = !find.failed(); // a failed read must not pass for no change
+      continue;
+    }
+    find.reset();
+    if (modseq == 0) modseq = next_modseq(box.id);
+    update.reset();
+    ok = modseq > 0 && update.integer(1, kept ? 1 : 0)
+                           .integer(2, modseq)
+                           .integer(3, uid)
+                           .done();
+    // A uid named twice changes once
+    if (ok) changed.push_back(uids[i]);
+  }
+  // Mail no longer kept may be past its window
+  return ok && (kept || changed.empty() || clean_soon(box.id)) &&
+         write.commit();
 }
 
 bool move_messages(const Mailbox &box, const std::vector<uint64_t> &uids,

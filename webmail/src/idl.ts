@@ -36,6 +36,7 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     folder: IDL.Nat64,
     sender_address: IDL.Text,
     expires_ns: IDL.Opt(IDL.Nat64),
+    kept: IDL.Bool,
   })
   const ListRequest = IDL.Record({
     cursor: IDL.Opt(IDL.Nat64),
@@ -106,6 +107,7 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     sent_by: IDL.Principal,
     sent_by_name: IDL.Opt(IDL.Text),
     expires_ns: IDL.Opt(IDL.Nat64),
+    kept: IDL.Bool,
   })
   const OutboxPage = IDL.Record({
     items: IDL.Vec(OutboxSummary),
@@ -226,6 +228,12 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
       ['query']
     ),
     mail_outbox_resend: IDL.Func([IDL.Text, IDL.Nat64], [], []),
+    mail_outbox_keep: IDL.Func([IDL.Text, IDL.Nat64, IDL.Bool], [], []),
+    mail_keep: IDL.Func(
+      [IDL.Text, IDL.Vec(IDL.Nat64), IDL.Bool],
+      [IDL.Vec(IDL.Nat64)],
+      []
+    ),
     mail_outbox_delete: IDL.Func([IDL.Text, IDL.Nat64], [], []),
     mail_outbox_delete_many: IDL.Func(
       [IDL.Text, IDL.Vec(IDL.Nat64)],

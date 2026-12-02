@@ -266,13 +266,16 @@ CREATE INDEX event_zones_by_zone ON event_zones(tzid);
     // reads the expired mail of one folder at a time, the Inbox mail by its
     // arrival or by when a member put it back, and the sent mail by when it
     // was written or, later, done with; messages_folder_age
-    // replaces messages_expiring, which read Trash and Spam together.
+    // replaces messages_expiring, which read Trash and Spam together. Inbox
+    // and sent mail a member keeps for ever is in neither of theirs.
     R"sql(
 DROP INDEX messages_expiring;
+ALTER TABLE messages ADD COLUMN kept INTEGER NOT NULL DEFAULT 0; -- 1: a member keeps it in the Inbox for ever
 CREATE INDEX messages_folder_age ON messages(folder, folder_ns) WHERE folder != 0;
-CREATE INDEX messages_inbox_age ON messages(max(received_ns, folder_ns)) WHERE folder = 0;
+CREATE INDEX messages_inbox_age ON messages(max(received_ns, folder_ns)) WHERE folder = 0 AND kept = 0;
 ALTER TABLE outbox ADD COLUMN done_ns INTEGER NOT NULL DEFAULT 0; -- when it was sent, rejected or became unknown
-CREATE INDEX outbox_age ON outbox(max(created_ns, done_ns)) WHERE state NOT IN (0, 1);
+ALTER TABLE outbox ADD COLUMN kept INTEGER NOT NULL DEFAULT 0; -- 1: a member keeps it for ever
+CREATE INDEX outbox_age ON outbox(max(created_ns, done_ns)) WHERE state NOT IN (0, 1) AND kept = 0;
 )sql",
 };
 

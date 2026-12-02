@@ -14,7 +14,7 @@ import {
 } from './api'
 import { attempt, BATCH, inBatches, MAX_BATCH } from './batch'
 import { usePhone } from './AppBar'
-import { BackButton, IconButton } from './Buttons'
+import { BackButton, IconButton, KeepButton } from './Buttons'
 import {
   ListBar,
   RowPick,
@@ -25,7 +25,7 @@ import {
 import { memberName, messages, noteOf, shown, was } from './format'
 import { Icon } from './Icon'
 import { MessageBody } from './MessageBody'
-import { ExpiryBadge, RetentionLine } from './Retention'
+import { ExpiryMark, RetentionLine } from './Retention'
 import { frameBody, saveFile } from './mime'
 import { Split } from './Splitter'
 import type { Toast } from './Toast'
@@ -90,6 +90,7 @@ function Details({
   summary,
   sentBy,
   onChanged,
+  onKept,
   onUsage,
   onBack,
 }: {
@@ -97,6 +98,7 @@ function Details({
   summary: OutboxSummary
   sentBy: string | null // which member sent it, in a mailbox others share
   onChanged: () => void
+  onKept: (kept: boolean) => void // shown at once, without a reload
   onUsage: () => void // the mailbox's usage changed
   onBack: () => void // to the list, at phone width
 }) {
@@ -144,6 +146,22 @@ function Details({
     }
   }
 
+  const keep = async () => {
+    if (
+      summary.kept &&
+      !window.confirm(
+        'Stop keeping this message? Once it is older than Sent keeps mail, it is deleted for good, which may be at once.'
+      )
+    )
+      return
+    try {
+      await backend.mail_outbox_keep(summary.id, !summary.kept)
+      onKept(!summary.kept)
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+
   const canResend =
     summary.state === OUTBOX_REJECTED || summary.state === OUTBOX_UNKNOWN
   const subject = shown(summary.subject) || '(no subject)'
@@ -163,6 +181,7 @@ function Details({
             onClick={resend}
           />
         )}
+        <KeepButton kept={summary.kept} onClick={keep} />
         <IconButton
           variant="danger"
           label="Delete"
@@ -444,7 +463,11 @@ export function Sent({
                     ) : null}
                   </span>
                   <span className="preview">
-                    <ExpiryBadge expires={m.expires_ns} box="sent" />
+                    <ExpiryMark
+                      kept={m.kept}
+                      expires={m.expires_ns}
+                      box="sent"
+                    />
                     {stateLabel(m.state)}
                   </span>
                 </button>
@@ -478,6 +501,15 @@ export function Sent({
           key={selected.id.toString()}
           backend={backend}
           summary={selected}
+          onKept={(kept) =>
+            setItems((previous) =>
+              previous.map((m) =>
+                m.id === selected.id
+                  ? { ...m, kept, expires_ns: kept ? [] : m.expires_ns }
+                  : m
+              )
+            )
+          }
           sentBy={
             shared || selected.sent_by.toText() !== principal
               ? memberName(

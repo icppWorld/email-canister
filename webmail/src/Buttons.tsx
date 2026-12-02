@@ -74,3 +74,26 @@ export function StarButton({
     </button>
   )
 }
+
+export const keepLabel = (kept: boolean) =>
+  kept ? 'Stop keeping' : 'Keep for ever'
+
+// A message a member keeps for ever, past its box's window: pressed while it
+// is kept
+export function KeepButton({
+  kept,
+  onClick,
+}: {
+  kept: boolean
+  onClick: () => void
+}) {
+  return (
+    <IconButton
+      className={kept ? 'kept on' : 'kept'}
+      label={keepLabel(kept)}
+      icon="keep"
+      aria-pressed={kept}
+      onClick={onClick}
+    />
+  )
+}
