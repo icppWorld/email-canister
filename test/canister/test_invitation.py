@@ -591,10 +591,59 @@ def test__a_changed_date_is_an_event_of_its_own() -> None:
 def test__a_repeat_that_ends_earlier_drops_the_dates_after_its_end() -> None:
     send(ics("short@sender.example", "Short", extra=DAILY))
     uid = only_event()
-    send(one_date("short@sender.example", 23))
+    send(one_date("short@sender.example", 23).replace("20261203", "20261205"))
+    assert len(uids_in(events())) == 2
     until = ["RRULE:FREQ=DAILY;UNTIL=20261202T210000Z"]
     send(ics("short@sender.example", "Short", sequence=2, extra=until))
     assert only_event() == uid
+
+
+def test__a_last_date_that_moved_stays_where_its_day_is_later_than_in_utc() -> None:
+    zone = [
+        "BEGIN:VTIMEZONE",
+        "TZID:Asia/Tokyo",
+        "BEGIN:STANDARD",
+        "DTSTART:19700101T000000",
+        "TZOFFSETFROM:+0900",
+        "TZOFFSETTO:+0900",
+        "END:STANDARD",
+        "END:VTIMEZONE",
+    ]
+    start = "DTSTART;TZID=Asia/Tokyo:202612{}T{}0000"
+    until = ["RRULE:FREQ=DAILY;UNTIL=20261209T230000Z"]
+    times = [start.format("02", "08")]
+    send(ics("east@sender.example", "East", times=times, zones=zone, extra=until))
+    uid = only_event()
+    date = "RECURRENCE-ID;TZID=Asia/Tokyo:20261210T080000"
+    times = [start.format("10", "09")]
+    send(
+        ics(
+            "east@sender.example",
+            "Last",
+            "REQUEST",
+            1,
+            "20261202T152400Z",
+            times,
+            zone,
+            [date],
+        )
+    )
+    assert len(uids_in(events())) == 2
+    times = [start.format("02", "08")]
+    send(
+        ics(
+            "east@sender.example",
+            "East too",
+            "REQUEST",
+            2,
+            "20261202T152400Z",
+            times,
+            zone,
+            until,
+        )
+    )
+    assert uid in uids_in(events()) and len(uids_in(events())) == 2
+    assert "EXDATE;TZID=Asia/Tokyo:20261210T080000" in events()
 
 
 def test__a_cancelled_date_leaves_the_repeat() -> None:

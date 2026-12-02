@@ -357,12 +357,14 @@ std::vector<std::string> times_in(const std::vector<std::string> &lines) {
   return out;
 }
 
-// The last day of a repeat, as YYYYMMDD, where its lines name one
+// The last day of a repeat, as YYYY-MM-DD in UTC, where its lines name one
 std::string last_day_in(const std::vector<std::string> &lines) {
   for (const std::string &line : lines) {
     if (line.compare(0, 6, "RRULE:") != 0) continue;
     const size_t at = rule_part(line, "UNTIL").first;
-    if (at != std::string::npos) return line.substr(at + 7, 8);
+    if (at != std::string::npos)
+      return line.substr(at + 7, 4) + "-" + line.substr(at + 11, 2) + "-" +
+             line.substr(at + 13, 2);
   }
   return "";
 }
@@ -771,7 +773,8 @@ static Applied apply_one(sqlite3 *file, int64_t message_uid,
   }
   if (live && !is_date) {
     // Moved to other times, a repeat has no more dates that differ; one that
-    // ends earlier has none after its end
+    // ends earlier has none after its end, whose day may be a later one in the
+    // date's own zone
     const std::optional<std::vector<std::string>> before =
         stored_lines(file, uid);
     if (!before) return Applied::Failed;
@@ -780,8 +783,9 @@ static Applied apply_one(sqlite3 *file, int64_t message_uid,
     if ((moved || !last.empty()) &&
         !remove_dates(file, uid,
                       moved ? "1"
-                            : "substr(date, instr(date, ':') + 1, 8) > '" +
-                                  last + "'",
+                            : "substr(date, instr(date, ':') + 1, 8) > "
+                              "strftime('%Y%m%d', '" +
+                                  last + "', '+1 day')",
                       true))
       return Applied::Failed;
   }
