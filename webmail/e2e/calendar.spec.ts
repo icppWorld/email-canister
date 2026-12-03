@@ -1453,6 +1453,13 @@ test('guests are invited, told of changes, and their answers show', async ({
   })
   await expect(ask).toBeVisible()
   await expect(ask.getByRole('button', { name: 'Save and send' })).toBeFocused()
+  // Cancel gives the focus back to Save, and asks again
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(ask).toBeHidden()
+  await expect(
+    dialog(page).getByRole('button', { name: 'Save', exact: true })
+  ).toBeFocused()
+  await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
   await ask.getByRole('button', { name: 'Save and send' }).click()
   await expect(dialog(page)).toBeHidden()
   const sent = await sentMessage('Invitation: Board games')
@@ -1530,6 +1537,45 @@ test('guests are invited, told of changes, and their answers show', async ({
   expect(await sentTo('Cancelled: Board games')).toContainEqual([
     'friend@example.org',
   ])
+  await context.close()
+})
+
+test('an event another organizer wrote shows its guests and tells them nothing', async ({
+  browser,
+}) => {
+  const day = new Date(now.getFullYear(), now.getMonth(), 3)
+  await putRaw(
+    'organized-elsewhere',
+    [
+      'DTSTAMP:20260101T000000Z',
+      `DTSTART:${ymd(0, 3)}T100000Z`,
+      `DTEND:${ymd(0, 3)}T110000Z`,
+      'SUMMARY:Their meeting',
+      'ORGANIZER:mailto:boss@corp.example',
+      'ATTENDEE;PARTSTAT=ACCEPTED;RSVP=TRUE:mailto:friend@example.org',
+    ],
+    day,
+    new Date(day.getTime() + 86_400_000)
+  )
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  await month(page)
+    .getByRole('button', { name: /Their meeting/ })
+    .click()
+  await expect(
+    dialog(page).getByRole('list', { name: 'Guests' }).getByRole('listitem')
+  ).toHaveText([/friend@example\.org\s*accepted/])
+  await expect(dialog(page).getByLabel('Guest address')).toHaveCount(0)
+  await expect(
+    dialog(page).getByRole('button', { name: /^Remove / })
+  ).toHaveCount(0)
+  // Deleted without a question, and without mail
+  await dialog(page).getByRole('button', { name: 'Delete' }).click()
+  await expect(dialog(page)).toBeHidden()
+  await expect(
+    month(page).getByRole('button', { name: /Their meeting/ })
+  ).toHaveCount(0)
+  expect(await sentTo('Cancelled: Their meeting')).toEqual([])
   await context.close()
 })
 

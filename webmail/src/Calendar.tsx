@@ -868,6 +868,20 @@ function EventDialog({
   const [adding, setAdding] = useState('')
   // A save or delete that tells the guests, while it waits for a yes
   const [asking, setAsking] = useState<'save' | 'delete' | null>(null)
+  // What had the focus when the question came, which gets it back after
+  const asked = useRef<HTMLElement | null>(null)
+  const ask = (what: 'save' | 'delete') => {
+    asked.current = document.activeElement as HTMLElement | null
+    setAsking(what)
+  }
+  useEffect(() => {
+    if (asking !== null) return
+    asked.current?.focus()
+    asked.current = null
+  }, [asking])
+  // This mailbox sends the guests' mail: it organizes the event, or will. An
+  // event another organizer wrote shows its guests, and tells them nothing.
+  const ours = !initial.organizer || initial.organizer === address.toLowerCase()
   // The guests as stored, and those of them not among `guests`, whom a save
   // tells the event is cancelled
   const stored = initial.guests.map((g) => g.address)
@@ -927,7 +941,8 @@ function EventDialog({
       ...f,
       guests,
       // Kept once set, so that guests taken off can be told
-      organizer: f.organizer || (guests.length > 0 ? address : ''),
+      organizer:
+        f.organizer || (ours && guests.length > 0 ? address.toLowerCase() : ''),
     }
     setF(next)
     setAdding('')
@@ -937,9 +952,10 @@ function EventDialog({
       return
     }
     const gone = takenOff(guests)
-    if (!told && guests.length + gone.length > 0) {
+    const telling = ours && guests.length + gone.length > 0
+    if (telling && !told) {
       setError('')
-      setAsking('save')
+      ask('save')
       return
     }
     setAsking(null)
@@ -949,14 +965,15 @@ function EventDialog({
           buildEvent({ ...next, sequence: isNew ? 0 : f.sequence + 1 })
         )
         // Apart, once the event is stored
-        await Promise.all([
-          gone.length > 0 && backend.mail_cal_uninvite(f.uid, gone),
-          guests.length > 0 &&
-            backend.mail_cal_invite(
-              f.uid,
-              guests.map((g) => g.address)
-            ),
-        ])
+        if (telling)
+          await Promise.all([
+            gone.length > 0 && backend.mail_cal_uninvite(f.uid, gone),
+            guests.length > 0 &&
+              backend.mail_cal_invite(
+                f.uid,
+                guests.map((g) => g.address)
+              ),
+          ])
       },
       f.startDate !== initial.startDate ? f.startDate : undefined
     )
@@ -964,13 +981,14 @@ function EventDialog({
 
   // Deletes, after telling the guests the event is cancelled
   const remove = (told: boolean) => {
-    if (!told && stored.length > 0) {
-      setAsking('delete')
+    const telling = ours && stored.length > 0
+    if (telling && !told) {
+      ask('delete')
       return
     }
     setAsking(null)
     run(async () => {
-      if (stored.length > 0) await backend.mail_cal_uninvite(f.uid, stored)
+      if (telling) await backend.mail_cal_uninvite(f.uid, stored)
       await backend.mail_cal_delete(f.uid)
     })
   }
@@ -1088,32 +1106,34 @@ function EventDialog({
               )}
             </span>
           </label>
-          {(!f.readOnly || f.guests.length > 0) && !f.invitation && (
+          {((ours && !f.readOnly) || f.guests.length > 0) && !f.invitation && (
             <div className="guests">
-              <label>
-                Guests
-                <span className="guest-add">
-                  <input
-                    aria-label="Guest address"
-                    type="email"
-                    placeholder="name@example.org"
-                    value={adding}
-                    onChange={(e) => setAdding(e.target.value)}
-                    onKeyDown={(e) => {
-                      // Enter adds the guest typed; with none, it saves
-                      if (e.key !== 'Enter' || !adding.trim()) return
-                      e.preventDefault()
-                      addGuest()
-                    }}
-                  />
-                  <IconButton
-                    label="Add guest"
-                    icon="addMember"
-                    disabled={!adding.trim()}
-                    onClick={addGuest}
-                  />
-                </span>
-              </label>
+              {ours && !f.readOnly && (
+                <label>
+                  Guests
+                  <span className="guest-add">
+                    <input
+                      aria-label="Guest address"
+                      type="email"
+                      placeholder="name@example.org"
+                      value={adding}
+                      onChange={(e) => setAdding(e.target.value)}
+                      onKeyDown={(e) => {
+                        // Enter adds the guest typed; with none, it saves
+                        if (e.key !== 'Enter' || !adding.trim()) return
+                        e.preventDefault()
+                        addGuest()
+                      }}
+                    />
+                    <IconButton
+                      label="Add guest"
+                      icon="addMember"
+                      disabled={!adding.trim()}
+                      onClick={addGuest}
+                    />
+                  </span>
+                </label>
+              )}
               {f.guests.length > 0 && (
                 <ul className="guest-list" aria-label="Guests">
                   {f.guests.map((g) => (
@@ -1122,18 +1142,20 @@ function EventDialog({
                       <span className={`guest-answer ${g.answer}`}>
                         {ANSWERS[g.answer]}
                       </span>
-                      <IconButton
-                        className="bare"
-                        label={`Remove ${g.address}`}
-                        icon="removeMember"
-                        onClick={() =>
-                          set({
-                            guests: f.guests.filter(
-                              (other) => other.address !== g.address
-                            ),
-                          })
-                        }
-                      />
+                      {ours && (
+                        <IconButton
+                          className="bare"
+                          label={`Remove ${g.address}`}
+                          icon="removeMember"
+                          onClick={() =>
+                            set({
+                              guests: f.guests.filter(
+                                (other) => other.address !== g.address
+                              ),
+                            })
+                          }
+                        />
+                      )}
                     </li>
                   ))}
                 </ul>
