@@ -7,13 +7,12 @@ mailbox file to its schema, 8. The mail, its folders and flags, and the blocks s
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
-From v0.16.0, the last final release with a backend of its own, the mailbox
-files go from schema 7 to 8. The mail, the calendar and its secret address
-stay, and so do an accepted invitation, which its sender's update still finds
-and gives the organizer that an answer needs, the
-windows a member set and the mail a member keeps for ever, which the first
-cleanup after the upgrade leaves in the Inbox while it moves the rest of the
-old Inbox mail to Trash.
+From v0.17.0, the last final release with a backend of its own, the mailbox
+files keep schema 8. The mail, the calendar and its secret address stay, and
+so do an accepted invitation and the organizer an answer goes to, which its
+sender's update still finds, the windows a member set and the mail a member
+keeps for ever, which the first cleanup after the upgrade leaves in the Inbox
+while it moves the rest of the old Inbox mail to Trash.
 
 v0.5.0 exports over 2000 items. A replica with the IC's limit of 1100 exports
 refuses it, and its test then fails.
@@ -72,8 +71,8 @@ SCHEMA_RELEASE = (
 # The last final release with a backend of its own, moved to each such
 # release once it is published
 LAST_RELEASE = (
-    "v0.16.0",
-    "b117d27d904599fb3580fae6cb60f3aa2fd753a8a574babc03ca44d45ed32de9",
+    "v0.17.0",
+    "fba5332c330f316579b52bd82adacfdbc3e424162e6989e77749f19261921b86",
 )
 REPO = "icppWorld/email-canister"
 
@@ -258,10 +257,10 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
         "limit = 10 : nat64 })",
         USER_A,
     )
-    # The invitation accepted before is still accepted, and its sender's update
-    # finds it, and brings the organizer an answer goes to
+    # The invitation accepted before is still accepted, with the organizer an
+    # answer goes to, and its sender's update finds it
     assert "accepted = true" in invitations()
-    assert "organizer = null" in invitations()
+    assert 'organizer = opt "org@sender.example"' in invitations()
     send_invitation(ics("before@sender.example", "Moved", sequence=1))
     assert 'organizer = opt "org@sender.example"' in invitations()
     assert invited in uids_in(invitations())
