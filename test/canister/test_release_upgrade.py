@@ -50,7 +50,8 @@ from .support import (
     wait_until_drained,
 )
 from .test_calendar import listed, uids_in
-from .test_invitation import ics
+from .test_invitation import DAILY, ics, one_date
+from .test_invitation import events as all_events
 from .test_invitation import send as send_invitation
 from .test_mailbox import (
     USER_A,
@@ -219,10 +220,15 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     send_invitation(ics("before@sender.example", "Before"))
     (invited,) = [u for u in uids_in(invitations()) if u.startswith("invitation-")]
     assert "(true)" in mail("mail_cal_accept", "alice", f'("{invited}")', USER_A)
-    # Cancelled on the last release, which keeps it marked so
+    # Cancelled on the last release, which keeps it marked so, and a repeat
+    # with a moved date
     send_invitation(ics("gone@sender.example", "Gone"))
     send_invitation(ics("gone@sender.example", method="CANCEL", sequence=1))
     assert "STATUS:CANCELLED" in invitations() and "SUMMARY:Gone" in invitations()
+    send_invitation(ics("series@sender.example", "Series", extra=DAILY))
+    send_invitation(one_date("series@sender.example", 23))
+    send_invitation(ics("series@sender.example", method="CANCEL", sequence=2))
+    assert all_events().count("STATUS:CANCELLED") == 2
     fulmar = uids(found(USER_A, "fulmar"))[0]
     mail("mail_move", "alice", f"(vec {{ {fulmar} : nat64 }}, 1 : nat64)", USER_A)
     # A member's windows and keep, set on the last release
@@ -281,6 +287,12 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     assert "SUMMARY:Gone" not in invitations()
     send_invitation(ics("gone@sender.example", "Gone again", sequence=2))
     assert "SUMMARY:Gone again" in invitations()
+    # The repeat, sent again later without its moved date, has all its dates
+    assert "Series" not in all_events() and "Moved" not in all_events()
+    send_invitation(
+        ics("series@sender.example", "Series again", sequence=3, extra=DAILY)
+    )
+    assert "SUMMARY:Series again" in all_events() and "EXDATE" not in all_events()
     # The secret address is the one from before the upgrade
     token = re.search(r'"([0-9a-f]{32})"', address)
     assert token and token.group(1) in mail("mail_cal_feed", "alice", "()", USER_A)

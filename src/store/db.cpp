@@ -311,9 +311,13 @@ ALTER TABLE invitations ADD COLUMN source TEXT NOT NULL DEFAULT ''; -- the sende
 )sql",
     // Version 9: a cancelled invitation's event leaves the calendar, where it
     // stayed marked STATUS:CANCELLED before. Its row stays, called off, so
-    // that an older copy does not bring it back.
+    // that an older copy does not bring it back; a cancelled repeat keeps no
+    // rows of its dates, which a later copy of it would leave out.
     R"sql(
 UPDATE invitations SET state = 3 WHERE state < 2 AND uid IN (SELECT uid FROM events WHERE instr(vevent, char(13, 10) || 'STATUS:CANCELLED' || char(13, 10)) > 0);
+DELETE FROM invitation_zones WHERE uid IN (SELECT uid FROM invitations WHERE series IN (SELECT uid FROM invitations WHERE state = 3 AND series = ''));
+DELETE FROM events WHERE uid IN (SELECT uid FROM invitations WHERE series IN (SELECT uid FROM invitations WHERE state = 3 AND series = ''));
+DELETE FROM invitations WHERE series IN (SELECT uid FROM invitations WHERE state = 3 AND series = '');
 DELETE FROM invitation_zones WHERE uid IN (SELECT uid FROM invitations WHERE state = 3);
 DELETE FROM events WHERE uid IN (SELECT uid FROM invitations WHERE state = 3);
 )sql",
