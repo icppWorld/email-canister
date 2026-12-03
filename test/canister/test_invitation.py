@@ -972,9 +972,27 @@ def test__accepting_sends_the_answer_to_the_organizer(bridge: None) -> None:
     assert "ORGANIZER:mailto:org@sender.example" in lines
     assert f"ATTENDEE;PARTSTAT=ACCEPTED:mailto:alice@{DOMAIN}" in lines
     assert "SUMMARY:Lunch\\, then a walk" in lines
-    assert re.fullmatch(r"DTSTAMP:\d{8}T\d{6}Z", lines[6]), lines
+    # The organizer's calendar loads no event from an answer without its times
+    assert lines[5:8] == ["UID:yes@sender.example", *UTC]
+    assert re.fullmatch(r"DTSTAMP:\d{8}T\d{6}Z", lines[8]), lines
     assert reply.endswith("END:VEVENT\r\nEND:VCALENDAR\r\n")
     assert "accepted = true" in events() and "SUMMARY:Lunch" in feed(token)
+
+
+def test__an_answer_carries_its_event_s_zone(bridge: None) -> None:
+    send(ics("zoned-answer@sender.example", times=ZONED, zones=ZONE))
+    _, reply = answered(only_event())
+    lines = reply.replace("\r\n ", "").split("\r\n")
+    zone, event = lines.index("BEGIN:VTIMEZONE"), lines.index("BEGIN:VEVENT")
+    assert lines[:4] == [
+        "BEGIN:VCALENDAR",
+        "PRODID:-//email-canister//calendar//EN",
+        "VERSION:2.0",
+        "METHOD:REPLY",
+    ]
+    assert zone == 4 and lines.index("END:VTIMEZONE") < event
+    assert "TZID:America/New_York" in lines[zone:event]
+    assert lines[event + 2 : event + 4] == ZONED
 
 
 def test__declining_sends_the_answer_and_deletes_the_event(bridge: None) -> None:
@@ -998,6 +1016,7 @@ def test__a_date_of_a_repeat_is_answered_with_its_whole_event(bridge: None) -> N
     (date,) = set(uids_in(events())) - {whole}
     _, reply = answered(date)
     assert "UID:each@sender.example" in reply and "RECURRENCE-ID" not in reply
+    assert "\r\nRRULE:FREQ=DAILY\r\n" in reply and "\r\nDTSTART:" in reply
     assert "SUMMARY:Each" in reply and "SEQUENCE:0" in reply
     assert "accepted = false" not in events()
 
