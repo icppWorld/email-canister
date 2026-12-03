@@ -9,11 +9,12 @@ gains a calendar.
 
 From v0.17.2, the last final release with a backend of its own, the mailbox
 files go from schema 8 to 10, which deletes a cancelled invitation's event and
-keeps it out, and adds the guests' answers. The mail, the calendar and its secret address stay, and so do an
-accepted invitation and the organizer an answer goes to, which its
-sender's update still finds, the windows a member set and the mail a member
-keeps for ever, which the first cleanup after the upgrade leaves in the Inbox
-while it moves the rest of the old Inbox mail to Trash.
+keeps it out, and adds the guests' answers. The mail, the calendar and its
+secret address stay, and so do an accepted invitation and the organizer an
+answer goes to, which its sender's update still finds, the windows a member
+set and the mail a member keeps for ever, which the first cleanup after the
+upgrade leaves in the Inbox while it moves the rest of the old Inbox mail to
+Trash.
 
 v0.5.0 exports over 2000 items. A replica with the IC's limit of 1100 exports
 refuses it, and its test then fails.

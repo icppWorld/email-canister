@@ -111,6 +111,8 @@ MAILBOX_CALLS = {
     "mail_cal_delete": '("x")',
     "mail_cal_accept": '("x")',
     "mail_cal_answer": '("x", true)',
+    "mail_cal_invite": '("x", vec { "guest@example.org" })',
+    "mail_cal_uninvite": '("x", vec { "guest@example.org" })',
     "mail_cal_add": "(1 : nat64)",
     "mail_cal_feed": "()",
     "mail_cal_feed_reset": "()",
