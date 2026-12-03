@@ -185,6 +185,81 @@ test('a timed and an all-day event show on their days', async ({ browser }) => {
   await context.close()
 })
 
+test('a week and a day show events by the hour, and the view is kept', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  const timed = (start: string, end: string) => async (p: Page) => {
+    await dialog(p).getByLabel('Start date').fill(day)
+    await dialog(p).getByLabel('Start time').fill(start)
+    await dialog(p).getByLabel('End time').fill(end)
+  }
+  await addEvent(page, 'Standup', timed('10:00', '11:30'))
+  await addEvent(page, 'Review', timed('10:30', '11:00'))
+  await addEvent(page, 'Holiday', async (p) => {
+    await dialog(p).getByLabel('Start date').fill(day)
+    await dialog(p).getByLabel('All day').check()
+  })
+
+  const view = (name: string) => page.getByRole('button', { name, exact: true })
+  await view('Week').click()
+  await expect(view('Week')).toHaveAttribute('aria-pressed', 'true')
+  await expect(month(page)).toHaveCount(0)
+  const grid = page.locator('.timegrid')
+  const standup = grid.getByRole('button', { name: /Standup/ })
+  // At 10:00, an hour and a half long, at 48 pixels an hour
+  await expect(standup).toHaveCSS('top', '480px')
+  await expect(standup).toHaveCSS('height', '72px')
+  // Overlapping, the two share the day's width side by side
+  const review = grid.getByRole('button', { name: /Review/ })
+  const [a, b] = [await standup.boundingBox(), await review.boundingBox()]
+  expect(b && a && b.x > a.x && Math.abs(a.width - b.width) < 2).toBe(true)
+  await expect(
+    grid.locator('.tg-all-day').getByRole('button', { name: /Holiday/ })
+  ).toHaveCount(1)
+  // Next and Previous move by a week
+  await page.getByRole('button', { name: 'Next week' }).click()
+  await expect(standup).toHaveCount(0)
+  await page.getByRole('button', { name: 'Previous week' }).click()
+  await expect(standup).toHaveCount(1)
+  // An event opens from the grid
+  await standup.click()
+  await expect(dialog(page).getByLabel('Title')).toHaveValue('Standup')
+  await dialog(page).getByRole('button', { name: 'Close' }).click()
+
+  // A day of the week opens from its name, and stays after a reload
+  await grid.locator('.tg-day-head.today button').click()
+  await expect(view('Day')).toHaveAttribute('aria-pressed', 'true')
+  await expect(standup).toHaveCount(1)
+  await page.reload()
+  await openCalendar(page)
+  await expect(view('Day')).toHaveAttribute('aria-pressed', 'true')
+  await expect(standup).toHaveCount(1)
+  // An empty hour opens a new event at that hour
+  await page
+    .locator('.tg-scroll')
+    .evaluate((scroller) => (scroller.scrollTop = 11 * 48))
+  await grid
+    .locator('.tg-column')
+    .click({ position: { x: 4, y: 14 * 48 + 10 } })
+  await expect(dialog(page).getByLabel('Start date')).toHaveValue(day)
+  await expect(dialog(page).getByLabel('Start time')).toHaveValue('14:00')
+  await expect(dialog(page).getByLabel('End time')).toHaveValue('15:00')
+  await dialog(page).getByRole('button', { name: 'Close' }).click()
+
+  // At phone width a day keeps its hours, and a week is a list of its days
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(standup).toBeVisible()
+  await view('Week').click()
+  await expect(grid).toBeHidden()
+  await expect(
+    page.getByLabel('Events this week').getByRole('button', { name: /Standup/ })
+  ).toHaveCount(1)
+  await context.close()
+})
+
 test('a calendar app subscribes at the secret address', async ({ browser }) => {
   const { context, page } = await signedIn(browser, USER_A)
   // Sharing is asked first, once declined; then each change is confirmed
