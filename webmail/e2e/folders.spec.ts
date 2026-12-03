@@ -16,6 +16,7 @@ import {
   asAlice,
   backdate,
   backend,
+  bodyShown,
   callsTo,
   deliver,
   DOMAIN,
@@ -91,6 +92,7 @@ test('Delete moves mail to Trash, where Undo, Restore and Delete forever work', 
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
   await folder(page, 'Trash')
   await messageRow(page, 'Trashed shoveler').click()
+  await bodyShown(page)
   page.once('dialog', (dialog) => dialog.accept())
   await page
     .getByRole('button', { name: 'Delete forever', exact: true })
