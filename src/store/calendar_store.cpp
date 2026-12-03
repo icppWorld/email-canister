@@ -686,28 +686,43 @@ std::optional<std::string> answer_of(const Mailbox &box, const std::string &uid,
       stored_lines(box.file, out.event);
   if (!lines) return std::nullopt;
   std::string summary;
+  // When the event is: a calendar service finds the event by its uid, but
+  // loads none from an answer that lacks its start
+  std::vector<std::string> times;
   for (const std::string &line : *lines) {
     if (line == k_cancelled_line) return "the invitation is cancelled";
     if (line.compare(0, 8, "SUMMARY:") == 0) summary = line.substr(8);
+    const std::string name = line.substr(0, line.find_first_of(":;"));
+    if (name == "DTSTART" || name == "DTEND" || name == "DURATION" ||
+        name == "RRULE")
+      times.push_back(line);
   }
+  // The zones those times name
+  db::Stmt select_zones(box.file, k_select_invitation_zones);
+  if (!select_zones) return std::nullopt;
+  const std::optional<std::vector<TimeZone>> zones =
+      invitation_zones(select_zones, out.event);
+  if (!zones) return std::nullopt;
 
   out.title = plain_text(summary);
-  std::vector<std::string> reply = {"BEGIN:VCALENDAR",
-                                    "PRODID:-//email-canister//calendar//EN",
-                                    "VERSION:2.0",
-                                    "METHOD:REPLY",
-                                    "BEGIN:VEVENT",
-                                    "UID:" + source,
-                                    "DTSTAMP:" + stamp,
-                                    "SEQUENCE:" + std::to_string(sequence),
-                                    "ORGANIZER:mailto:" + out.organizer,
-                                    std::string("ATTENDEE;PARTSTAT=") +
-                                        (accept ? "ACCEPTED" : "DECLINED") +
-                                        ":mailto:" + attendee};
+  out.ics =
+      block_of({"BEGIN:VCALENDAR", "PRODID:-//email-canister//calendar//EN",
+                "VERSION:2.0", "METHOD:REPLY"}) +
+      "\r\n";
+  for (const TimeZone &zone : *zones)
+    out.ics += zone.block + "\r\n";
+  std::vector<std::string> reply = {"BEGIN:VEVENT", "UID:" + source};
+  reply.insert(reply.end(), times.begin(), times.end());
+  reply.insert(reply.end(),
+               {"DTSTAMP:" + stamp, "SEQUENCE:" + std::to_string(sequence),
+                "ORGANIZER:mailto:" + out.organizer,
+                std::string("ATTENDEE;PARTSTAT=") +
+                    (accept ? "ACCEPTED" : "DECLINED") +
+                    ":mailto:" + attendee});
   if (!summary.empty()) reply.push_back("SUMMARY:" + summary);
   reply.push_back("END:VEVENT");
   reply.push_back("END:VCALENDAR");
-  out.ics = block_of(reply) + "\r\n";
+  out.ics += block_of(reply) + "\r\n";
   return "";
 }
 
