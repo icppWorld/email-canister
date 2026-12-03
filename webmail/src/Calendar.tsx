@@ -1050,6 +1050,16 @@ function SubscribeDialog({
   const [asking, setAsking] = useState<LinkChange | null>(null)
   // The link last copied: "Copied" shows only while it is the one shown
   const [copied, setCopied] = useState('')
+  // Raised after each change, whose confirmation took the focus with it: the
+  // focus goes to the link, or to Create link
+  const [changed, setChanged] = useState(0)
+  const body = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (changed > 0)
+      body.current
+        ?.querySelector<HTMLElement>('input, button:not(:disabled)')
+        ?.focus()
+  }, [changed])
 
   useEffect(() => {
     let current = true
@@ -1079,6 +1089,7 @@ function SubscribeDialog({
       setError
     )
     setBusy(false)
+    setChanged((n) => n + 1)
   }
 
   const { backend: canister, network } = deployment()
@@ -1102,7 +1113,7 @@ function SubscribeDialog({
       busy={busy}
       onClose={onClose}
     >
-      <div className="compose-body share">
+      <div className="compose-body share" ref={body}>
         <p>
           A calendar app on your phone or computer can show the events of{' '}
           {address} by a private link: the events added here and the invitations

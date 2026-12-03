@@ -289,6 +289,8 @@ test('a calendar app subscribes at the private link', async ({ browser }) => {
   await confirm.getByRole('button', { name: 'Create the link' }).click()
   const address = page.getByLabel('Private link', { exact: true })
   await expect(address).toHaveValue(/\/cal\/[0-9a-f]{32}\.ics$/)
+  // The focus is on the link, which took the place of the confirmation
+  await expect(address).toBeFocused()
   const url = await address.inputValue()
   const { port } = new URL(env.url)
   expect(url.startsWith(`http://${env.backend}.localhost:${port}/cal/`)).toBe(
@@ -326,6 +328,7 @@ test('a calendar app subscribes at the private link', async ({ browser }) => {
   await shown.getByRole('button', { name: 'Turn off link' }).click()
   await shown.getByRole('button', { name: 'Turn off the link' }).click()
   await expect(make).toBeVisible()
+  await expect(make).toBeFocused()
   expect((await fetchFeed(page, renewed)).status).not.toBe(200)
   expect(asked).toHaveLength(0)
   await context.close()
