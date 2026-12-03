@@ -1,6 +1,6 @@
 // The webmail tests of the calendar: events added, changed and deleted, an
 // all-day event, events from other apps, invitations by mail, the phone
-// width's list, and the secret address that calendar apps subscribe to,
+// width's list, and the private link that calendar apps subscribe to,
 // fetched through the local HTTP gateway.
 // Each spec file runs on a backend of its own (freshBackend in support.ts).
 
@@ -260,25 +260,37 @@ test('a week and a day show events by the hour, and the view is kept', async ({
   await context.close()
 })
 
-test('a calendar app subscribes at the secret address', async ({ browser }) => {
+test('a calendar app subscribes at the private link', async ({ browser }) => {
   const { context, page } = await signedIn(browser, USER_A)
-  // Sharing is asked first, once declined; then each change is confirmed
-  const asked = answer(page, false, true, true, true)
+  // No browser confirmation: each change is confirmed in the dialog
+  const asked = answer(page)
   await openCalendar(page)
   await addSamples(page)
-  await page
-    .getByRole('button', { name: 'Subscribe from a calendar app' })
-    .click()
-  const make = page.getByRole('button', { name: 'Make a secret address' })
+  await page.getByRole('button', { name: 'Show in a calendar app' }).click()
+  const shown = page.getByRole('dialog', { name: 'Show in a calendar app' })
+  await expect(shown).toContainText('The app can only read them')
+  await expect(shown).toContainText('There is no link now.')
+  // Asked first, and cancelled: still no link
+  const make = shown.getByRole('button', { name: 'Create link' })
   await make.click()
-  await expect.poll(() => asked.length).toBe(1)
-  expect(asked[0]).toContain('Anyone who has the secret address')
+  const confirm = shown.getByRole('group', { name: 'Create the link' })
+  await expect(confirm).toContainText(
+    'Anyone who has the link can see every event in this calendar.'
+  )
+  await expect(
+    confirm.getByRole('button', { name: 'Create the link' })
+  ).toBeFocused()
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await expect(confirm).toBeHidden()
   await expect(make).toBeVisible()
   const alice = await asAlice()
   expect(await alice.mail_cal_feed('alice')).toEqual([])
   await make.click()
-  const address = page.getByLabel('Secret address', { exact: true })
+  await confirm.getByRole('button', { name: 'Create the link' }).click()
+  const address = page.getByLabel('Private link', { exact: true })
   await expect(address).toHaveValue(/\/cal\/[0-9a-f]{32}\.ics$/)
+  // The focus is on the link, which took the place of the confirmation
+  await expect(address).toBeFocused()
   const url = await address.inputValue()
   const { port } = new URL(env.url)
   expect(url.startsWith(`http://${env.backend}.localhost:${port}/cal/`)).toBe(
@@ -301,25 +313,24 @@ test('a calendar app subscribes at the secret address', async ({ browser }) => {
   // Times in UTC: the feed needs no zones
   expect(calendar.getAllSubcomponents('vtimezone')).toHaveLength(0)
 
-  // A new address: the old one stops working
-  await page
-    .getByRole('button', {
-      name: 'New secret address: the old one stops working',
-    })
-    .click()
+  await expect(shown).toContainText('add a calendar “from URL”')
+  // A new link: the old one stops working
+  await shown.getByRole('button', { name: 'Replace link' }).click()
+  await expect(
+    shown.getByRole('group', { name: 'Replace the link' })
+  ).toContainText('stop showing this calendar')
+  await shown.getByRole('button', { name: 'Replace the link' }).click()
   await expect(address).not.toHaveValue(url)
   expect((await fetchFeed(page, url)).status).not.toBe(200)
   const renewed = await address.inputValue()
   expect((await fetchFeed(page, renewed)).status).toBe(200)
 
-  await page
-    .getByRole('button', { name: 'Stop sharing: the address stops working' })
-    .click()
-  await expect(
-    page.getByRole('button', { name: 'Make a secret address' })
-  ).toBeVisible()
+  await shown.getByRole('button', { name: 'Turn off link' }).click()
+  await shown.getByRole('button', { name: 'Turn off the link' }).click()
+  await expect(make).toBeVisible()
+  await expect(make).toBeFocused()
   expect((await fetchFeed(page, renewed)).status).not.toBe(200)
-  expect(asked).toHaveLength(4)
+  expect(asked).toHaveLength(0)
   await context.close()
 })
 
@@ -498,15 +509,13 @@ test('a dialog takes the focus, and Escape gives it back', async ({
   const { context, page } = await signedIn(browser, USER_A)
   await openCalendar(page)
   const subscribe = page.getByRole('button', {
-    name: 'Subscribe from a calendar app',
+    name: 'Show in a calendar app',
   })
   await subscribe.click()
   const shown = page.getByRole('dialog', {
-    name: 'Subscribe from a calendar app',
+    name: 'Show in a calendar app',
   })
-  await expect(
-    shown.getByRole('button', { name: 'Make a secret address' })
-  ).toBeVisible()
+  await expect(shown.getByRole('button', { name: 'Create link' })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(shown).toBeHidden()
   await expect(subscribe).toBeFocused()
@@ -957,7 +966,6 @@ test('a change that fails shows in its dialog, which stays open', async ({
   browser,
 }) => {
   const { context, page } = await signedIn(browser, USER_A)
-  answer(page, true, true)
   await openCalendar(page)
   // Update calls fail as a lost connection, retries included
   const calls = /\/api\/v\d\/canister\/[^/]+\/call$/
@@ -979,20 +987,18 @@ test('a change that fails shows in its dialog, which stays open', async ({
   ).toHaveCount(0)
 
   // A stop that fails leaves the calendar shared, and says so in the dialog
-  await page
-    .getByRole('button', { name: 'Subscribe from a calendar app' })
-    .click()
+  await page.getByRole('button', { name: 'Show in a calendar app' }).click()
   const shown = page.getByRole('dialog', {
-    name: 'Subscribe from a calendar app',
+    name: 'Show in a calendar app',
   })
-  await shown.getByRole('button', { name: 'Make a secret address' }).click()
-  const address = page.getByLabel('Secret address', { exact: true })
+  await shown.getByRole('button', { name: 'Create link' }).click()
+  await shown.getByRole('button', { name: 'Create the link' }).click()
+  const address = page.getByLabel('Private link', { exact: true })
   await expect(address).toHaveValue(/\.ics$/)
   const kept = await address.inputValue()
   await failing()
-  await shown
-    .getByRole('button', { name: 'Stop sharing: the address stops working' })
-    .click()
+  await shown.getByRole('button', { name: 'Turn off link' }).click()
+  await shown.getByRole('button', { name: 'Turn off the link' }).click()
   await expect(shown.getByRole('alert')).toBeVisible()
   await expect(address).toHaveValue(kept)
   await page.unroute(calls)
@@ -1048,15 +1054,13 @@ test('Copied shows only for the address copied, and not during a change', async 
 }) => {
   const { context, page } = await signedIn(browser, USER_A)
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-  answer(page, true, true, true)
   await openCalendar(page)
-  await page
-    .getByRole('button', { name: 'Subscribe from a calendar app' })
-    .click()
-  await page.getByRole('button', { name: 'Make a secret address' }).click()
-  const address = page.getByLabel('Secret address', { exact: true })
+  await page.getByRole('button', { name: 'Show in a calendar app' }).click()
+  await page.getByRole('button', { name: 'Create link' }).click()
+  await page.getByRole('button', { name: 'Create the link' }).click()
+  const address = page.getByLabel('Private link', { exact: true })
   await expect(address).toHaveValue(/\.ics$/)
-  await page.getByRole('button', { name: 'Copy the address' }).click()
+  await page.getByRole('button', { name: 'Copy link' }).click()
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
 
   const calls = /\/api\/v\d\/canister\/[^/]+\/call$/
@@ -1067,24 +1071,17 @@ test('Copied shows only for the address copied, and not during a change', async 
     await route.continue()
   })
   const old = await address.inputValue()
-  await page
-    .getByRole('button', {
-      name: 'New secret address: the old one stops working',
-    })
-    .click()
+  await page.getByRole('button', { name: 'Replace link' }).click()
+  await page.getByRole('button', { name: 'Replace the link' }).click()
   await expect(page.getByRole('button', { name: 'Copied' })).toBeDisabled()
-  // Nor does the address change again or stop meanwhile
+  // Nor does the link change again or stop meanwhile
   await expect(
-    page.getByRole('button', {
-      name: 'Stop sharing: the address stops working',
-    })
+    page.getByRole('button', { name: 'Turn off link' })
   ).toBeDisabled()
   release()
   await expect(address).not.toHaveValue(old)
   // The copy was of the old address
-  await expect(
-    page.getByRole('button', { name: 'Copy the address' })
-  ).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Copy link' })).toBeEnabled()
   await page.unroute(calls)
   const alice = await asAlice()
   await alice.mail_cal_feed_stop('alice')
@@ -1132,14 +1129,12 @@ test('a calendar opened again shows what changed meanwhile', async ({
 
 test('the address is offered only to copy', async ({ browser }) => {
   const { context, page } = await signedIn(browser, USER_A)
-  answer(page, true)
   await openCalendar(page)
-  await page
-    .getByRole('button', { name: 'Subscribe from a calendar app' })
-    .click()
-  await page.getByRole('button', { name: 'Make a secret address' }).click()
+  await page.getByRole('button', { name: 'Show in a calendar app' }).click()
+  await page.getByRole('button', { name: 'Create link' }).click()
+  await page.getByRole('button', { name: 'Create the link' }).click()
   // The feed's own address: https on the IC, http on this local network
-  await expect(page.getByLabel('Secret address', { exact: true })).toHaveValue(
+  await expect(page.getByLabel('Private link', { exact: true })).toHaveValue(
     new RegExp(`^http://${env.backend}\\.localhost(:\\d+)?/cal/[^/]+\\.ics$`)
   )
   // No webcal link: many apps fetch one over plain http, which would show
@@ -1148,11 +1143,9 @@ test('the address is offered only to copy', async ({ browser }) => {
   await expect(
     page.getByRole('button', { name: 'Open in a calendar app' })
   ).toHaveCount(0)
-  await expect(page.getByText('Copy this address, and add it')).toBeVisible()
+  await expect(page.getByText('Copy the link.')).toBeVisible()
   await expect(page.getByText('open it in one')).toHaveCount(0)
-  await expect(
-    page.getByRole('button', { name: 'Copy the address' })
-  ).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Copy link' })).toBeEnabled()
   await context.close()
 })
 

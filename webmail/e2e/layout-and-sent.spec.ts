@@ -1752,7 +1752,7 @@ test('every button is an icon, with its name as its tooltip', async ({
   await expect(page.getByTestId('outbox-state')).not.toHaveText('')
   await allIcons('Sent')
 
-  // The calendar, its event form, and its secret address
+  // The calendar, its event form, and its private link
   await folder(page, 'Calendar')
   await expect(page.getByRole('region', { name: 'Calendar' })).toBeVisible()
   await allIcons('the calendar')
@@ -1761,17 +1761,15 @@ test('every button is an icon, with its name as its tooltip', async ({
   await expect(form).toBeVisible()
   await allIcons('the event form')
   await form.getByRole('button', { name: 'Close' }).click()
-  await page
-    .getByRole('button', { name: 'Subscribe from a calendar app' })
-    .click()
-  answer(page, true)
-  await page.getByRole('button', { name: 'Make a secret address' }).click()
-  await expect(page.getByLabel('Secret address', { exact: true })).toHaveValue(
+  await page.getByRole('button', { name: 'Show in a calendar app' }).click()
+  await page.getByRole('button', { name: 'Create link' }).click()
+  await page.getByRole('button', { name: 'Create the link' }).click()
+  await expect(page.getByLabel('Private link', { exact: true })).toHaveValue(
     /\.ics$/
   )
   await allIcons('the calendar address')
   await page
-    .getByRole('dialog', { name: 'Subscribe from a calendar app' })
+    .getByRole('dialog', { name: 'Show in a calendar app' })
     .getByRole('button', { name: 'Close' })
     .click()
 

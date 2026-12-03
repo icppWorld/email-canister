@@ -1,5 +1,5 @@
 // A mailbox's calendar: a month, a week or a day of its events, a form to add
-// or change one, and the secret address calendar apps subscribe to. Loaded
+// or change one, and the private link that shows it in a calendar app. Loaded
 // only when opened, with the calendar libraries.
 
 import {
@@ -376,8 +376,8 @@ export function Calendar({
           onClick={() => create(dayKey(focus))}
         />
         <IconButton
-          label="Subscribe from a calendar app"
-          icon="link"
+          label="Show in a calendar app"
+          icon="share"
           onClick={() => setSharing(true)}
         />
       </div>
@@ -1004,6 +1004,35 @@ function EventDialog({
   )
 }
 
+// The changes to the private link, each confirmed in the dialog first: what
+// its button and its confirmation say, and what the confirmation warns of
+const LINK_CHANGES = {
+  create: {
+    label: 'Create link',
+    icon: 'link',
+    confirm: 'Create the link',
+    warning:
+      'Anyone who has the link can see every event in this calendar. Give it only to your own calendar apps.',
+  },
+  replace: {
+    label: 'Replace link',
+    icon: 'refresh',
+    confirm: 'Replace the link',
+    warning:
+      'Calendar apps that use the current link stop showing this calendar, until they are given the new one.',
+  },
+  stop: {
+    label: 'Turn off link',
+    icon: 'close',
+    confirm: 'Turn off the link',
+    warning:
+      'Calendar apps that use the link stop showing this calendar. You can create a new link later.',
+  },
+} as const
+type LinkChange = keyof typeof LINK_CHANGES
+
+// The calendar shown in a calendar app, by a private link to its feed: what
+// that means, the link to copy and how to add it, and the link's changes
 function SubscribeDialog({
   backend,
   address,
@@ -1013,13 +1042,25 @@ function SubscribeDialog({
   address: string
   onClose: () => void
 }) {
-  // undefined while it loads, null while the calendar is not shared
+  // undefined while it loads, null while there is no link
   const [token, setToken] = useState<string | null | undefined>(undefined)
   const [error, setError] = useState('')
-  // A change of the address is running
+  // A change of the link is running
   const [busy, setBusy] = useState(false)
-  // The address last copied: "Copied" shows only while it is the one shown
+  // The change asked for, until it is confirmed or cancelled
+  const [asking, setAsking] = useState<LinkChange | null>(null)
+  // The link last copied: "Copied" shows only while it is the one shown
   const [copied, setCopied] = useState('')
+  // Raised after each change, whose confirmation took the focus with it: the
+  // focus goes to the link, or to Create link
+  const [changed, setChanged] = useState(0)
+  const body = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (changed > 0)
+      body.current
+        ?.querySelector<HTMLElement>('input, button:not(:disabled)')
+        ?.focus()
+  }, [changed])
 
   useEffect(() => {
     let current = true
@@ -1036,62 +1077,67 @@ function SubscribeDialog({
     }
   }, [backend])
 
-  const act = async (work: () => Promise<string | null>) => {
+  const run = async (change: LinkChange) => {
+    setAsking(null)
     setBusy(true)
-    await attempt(async () => setToken(await work()), setError)
+    await attempt(
+      async () =>
+        setToken(
+          change === 'stop'
+            ? await backend.mail_cal_feed_stop().then(() => null)
+            : await backend.mail_cal_feed_reset()
+        ),
+      setError
+    )
     setBusy(false)
+    setChanged((n) => n + 1)
   }
 
   const { backend: canister, network } = deployment()
   const url = token ? feedUrl(canister, network, token) : ''
 
+  const changeButton = (change: LinkChange, variant?: 'primary' | 'danger') => (
+    <IconButton
+      variant={variant}
+      label={LINK_CHANGES[change].label}
+      icon={LINK_CHANGES[change].icon}
+      aria-expanded={asking === change}
+      disabled={busy}
+      onClick={() => setAsking(asking === change ? null : change)}
+    />
+  )
+
   return (
     <Dialog
-      label="Subscribe from a calendar app"
-      title={`Subscribe to ${address}`}
+      label="Show in a calendar app"
+      title="Show in a calendar app"
       busy={busy}
       onClose={onClose}
     >
-      <div className="compose-body">
+      <div className="compose-body share" ref={body}>
+        <p>
+          A calendar app on your phone or computer can show the events of{' '}
+          {address} by a private link: the events added here and the invitations
+          accepted. The app can only read them, and sees no mail.
+        </p>
         {token === null && (
           <>
-            <p>
-              This calendar is not shared. A secret address lets a calendar app
-              subscribe to it.
-            </p>
-            <div className="toolbar">
-              <IconButton
-                variant="primary"
-                label="Make a secret address"
-                icon="link"
-                disabled={busy}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `Share ${address}'s calendar? Anyone who has the secret address sees every event in it.`
-                    )
-                  )
-                    act(() => backend.mail_cal_feed_reset())
-                }}
-              />
-            </div>
+            <p className="hint">There is no link now.</p>
+            <div className="toolbar">{changeButton('create', 'primary')}</div>
           </>
         )}
         {token && (
           <>
-            <p>
-              Copy this address, and add it to a calendar app as a calendar
-              &ldquo;from URL&rdquo;.
-            </p>
-            <input
-              aria-label="Secret address"
-              readOnly
-              value={url}
-              onFocus={(e) => e.target.select()}
-            />
-            <div className="toolbar">
+            <div className="share-link">
+              <input
+                aria-label="Private link"
+                readOnly
+                value={url}
+                onFocus={(e) => e.target.select()}
+              />
               <IconButton
-                label={copied === url ? 'Copied' : 'Copy the address'}
+                variant="primary"
+                label={copied === url ? 'Copied' : 'Copy link'}
                 icon={copied === url ? 'check' : 'copy'}
                 disabled={busy}
                 onClick={async () => {
@@ -1103,43 +1149,49 @@ function SubscribeDialog({
                   }
                 }}
               />
+            </div>
+            <ol className="share-steps">
+              <li>Copy the link.</li>
+              <li>
+                In your calendar app, add a calendar &ldquo;from URL&rdquo; or
+                &ldquo;by subscribing&rdquo;, and paste the link.
+              </li>
+              <li>
+                The app shows the events, and later changes, each time it
+                fetches the link: some apps do so only every few hours.
+              </li>
+            </ol>
+            <h3 className="share-settings">Link settings</h3>
+            <div className="toolbar">
+              {changeButton('replace')}
+              {changeButton('stop', 'danger')}
+            </div>
+          </>
+        )}
+        {asking && (
+          <div
+            className="share-confirm"
+            role="group"
+            aria-label={LINK_CHANGES[asking].confirm}
+          >
+            <p>{LINK_CHANGES[asking].warning}</p>
+            <div className="toolbar">
               <IconButton
-                label="New secret address: the old one stops working"
-                icon="refresh"
+                variant={asking === 'stop' ? 'danger' : 'primary'}
+                label={LINK_CHANGES[asking].confirm}
+                icon="check"
+                autoFocus
                 disabled={busy}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      'Make a new secret address? Calendar apps subscribed to the old one stop getting this calendar.'
-                    )
-                  )
-                    act(() => backend.mail_cal_feed_reset())
-                }}
+                onClick={() => run(asking)}
               />
               <IconButton
-                variant="danger"
-                label="Stop sharing: the address stops working"
-                icon="close"
+                label="Cancel"
+                icon="undo"
                 disabled={busy}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      'Stop sharing this calendar? Calendar apps subscribed to it stop getting it.'
-                    )
-                  )
-                    act(async () => {
-                      await backend.mail_cal_feed_stop()
-                      return null
-                    })
-                }}
+                onClick={() => setAsking(null)}
               />
             </div>
-            <p className="hint">
-              Anyone who has this address sees every event in this calendar.
-              Calendar apps fetch it on their own schedule, some only every few
-              hours, so a change can take that long to show there.
-            </p>
-          </>
+          </div>
         )}
         {error && (
           <p className="error" role="alert">
