@@ -23,8 +23,10 @@ import {
   dayKey,
   feedUrl,
   invalidFields,
+  localDate,
   newUid,
   occurrences,
+  pad,
   type EventFields,
   type Occurrence,
 } from './ical'
@@ -37,11 +39,20 @@ const seconds = (d: Date) => BigInt(Math.max(0, Math.floor(d.getTime() / 1000)))
 
 export type View = 'month' | 'week' | 'day'
 
-const VIEWS: { view: View; label: string; icon: IconName }[] = [
-  { view: 'month', label: 'Month', icon: 'viewMonth' },
-  { view: 'week', label: 'Week', icon: 'viewWeek' },
-  { view: 'day', label: 'Day', icon: 'viewDay' },
-]
+// Each view's button, and what Previous, the current one and Next move by
+const VIEWS: Record<
+  View,
+  { label: string; icon: IconName; unit: string; current: string }
+> = {
+  month: {
+    label: 'Month',
+    icon: 'viewMonth',
+    unit: 'month',
+    current: 'This month',
+  },
+  week: { label: 'Week', icon: 'viewWeek', unit: 'week', current: 'This week' },
+  day: { label: 'Day', icon: 'viewDay', unit: 'day', current: 'Today' },
+}
 // The view last shown, in this browser
 const VIEW_KEY = 'calendar-view'
 
@@ -80,14 +91,11 @@ function rangeOf(view: View, anchor: Date): Range {
 function anchorFor(view: View, d: Date): Date {
   return view === 'month'
     ? new Date(d.getFullYear(), d.getMonth(), 1)
-    : new Date(d.getFullYear(), d.getMonth(), d.getDate())
+    : dayAfter(d, 0)
 }
 
 // Midnight today
-function today(): Date {
-  const now = new Date()
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate())
-}
+const today = () => dayAfter(new Date(), 0)
 
 const monthTitle = (d: Date) =>
   d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
@@ -122,20 +130,13 @@ function titleOf(view: View, anchor: Date, range: Range): string {
   return `${first} – ${end}`
 }
 
-// What Previous, the current one, and Next move by, as the view names it
-const UNIT: Record<View, { name: string; current: string }> = {
-  month: { name: 'month', current: 'This month' },
-  week: { name: 'week', current: 'This week' },
-  day: { name: 'day', current: 'Today' },
-}
-
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) =>
   new Date(2024, 0, 1 + i).toLocaleDateString(undefined, { weekday: 'short' })
 )
 
 // The days an occurrence shows on, as day keys: an all-day event's dates,
 // a timed one's local days
-function daysOf(o: Occurrence, range: { start: Date; end: Date }): string[] {
+function daysOf(o: Occurrence, range: Range): string[] {
   const keys: string[] = []
   // Only the range's days, however long the event
   const last = Math.min(
@@ -143,15 +144,13 @@ function daysOf(o: Occurrence, range: { start: Date; end: Date }): string[] {
     range.end.getTime() - 1
   )
   const first = o.start > range.start ? o.start : range.start
-  for (let i = 0; i < 42; ++i) {
+  for (let i = 0; i < range.days.length; ++i) {
     const day = dayAfter(first, i)
     if (day.getTime() > last) break
     keys.push(dayKey(day))
   }
   return keys
 }
-
-const pad = (n: number) => String(n).padStart(2, '0')
 
 // A new event on the day, at the hour if given, for an hour
 function newFields(date: string, hour = 9): EventFields {
@@ -278,16 +277,22 @@ export function Calendar({
 
   const todayKey = dayKey(new Date())
   const inRange = (d: Date) => d >= range.start && d < range.end
+  // Moves to the view's range of the day; the same range again loads nothing
+  const goTo = (d: Date, next = view) =>
+    setAnchor((a) => {
+      const to = anchorFor(next, d)
+      return to.getTime() === a.getTime() ? a : to
+    })
   const shift = (n: number) =>
-    setAnchor((a) =>
+    goTo(
       view === 'month'
-        ? new Date(a.getFullYear(), a.getMonth() + n, 1)
-        : dayAfter(a, view === 'week' ? 7 * n : n)
+        ? new Date(anchor.getFullYear(), anchor.getMonth() + n, 1)
+        : dayAfter(anchor, view === 'week' ? 7 * n : n)
     )
   const show = (next: View, d: Date) => {
     store(VIEW_KEY, next)
     setView(next)
-    setAnchor(anchorFor(next, d))
+    goTo(d, next)
   }
   const open = (o: Occurrence) =>
     setEditing({ fields: { ...o.fields }, isNew: false })
@@ -318,7 +323,12 @@ export function Calendar({
         .map((o, i) => chip(o, `${o.fields.uid}/${i}`))}
     </ul>
   )
-  const first = view === 'month' ? anchor : range.start
+  // Where a new event or another view starts: today when it is shown
+  const focus = inRange(today())
+    ? today()
+    : view === 'month'
+      ? anchor
+      : range.start
   // At phone width, a month or a week as a list of the days that have events
   const agendaDays = range.days.filter(
     (d) =>
@@ -326,35 +336,35 @@ export function Calendar({
       byDay.has(dayKey(d))
   )
   const title = titleOf(view, anchor, range)
-  const unit = UNIT[view]
+  const { unit, current } = VIEWS[view]
 
   return (
     <section className="calendar" aria-label="Calendar">
       <div className="toolbar calendar-bar">
         <IconButton
-          label={`Previous ${unit.name}`}
+          label={`Previous ${unit}`}
           icon="chevronLeft"
           onClick={() => shift(-1)}
         />
         <IconButton
-          label={unit.current}
+          label={current}
           icon="calendar"
-          onClick={() => setAnchor(anchorFor(view, today()))}
+          onClick={() => goTo(today())}
         />
         <IconButton
-          label={`Next ${unit.name}`}
+          label={`Next ${unit}`}
           icon="chevronRight"
           onClick={() => shift(1)}
         />
         <h2 aria-live="polite">{title}</h2>
         <div className="view-switch" role="group" aria-label="View">
-          {VIEWS.map((v) => (
+          {(Object.keys(VIEWS) as View[]).map((v) => (
             <IconButton
-              key={v.view}
-              label={v.label}
-              icon={v.icon}
-              aria-pressed={view === v.view}
-              onClick={() => show(v.view, inRange(today()) ? today() : first)}
+              key={v}
+              label={VIEWS[v].label}
+              icon={VIEWS[v].icon}
+              aria-pressed={view === v}
+              onClick={() => show(v, focus)}
             />
           ))}
         </div>
@@ -362,7 +372,7 @@ export function Calendar({
           variant="primary"
           label="New event"
           icon="plus"
-          onClick={() => create(inRange(today()) ? todayKey : dayKey(first))}
+          onClick={() => create(dayKey(focus))}
         />
         <IconButton
           label="Subscribe from a calendar app"
@@ -425,14 +435,9 @@ export function Calendar({
         />
       )}
       {view !== 'day' && (
-        <div
-          className="agenda"
-          aria-label={
-            view === 'month' ? 'Events this month' : 'Events this week'
-          }
-        >
+        <div className="agenda" aria-label={`Events this ${unit}`}>
           {events !== null && agendaDays.length === 0 && (
-            <p className="hint">No events this {unit.name}.</p>
+            <p className="hint">No events this {unit}.</p>
           )}
           {agendaDays.map((d) => (
             <div key={dayKey(d)} className="agenda-day">
@@ -451,11 +456,8 @@ export function Calendar({
           onSaved={(movedTo) => {
             setChanges((n) => n + 1)
             setEditing(null)
-            if (movedTo) {
-              const [y, m, d] = movedTo.split('-').map(Number)
-              const day = new Date(y, m - 1, d)
-              if (!inRange(day)) setAnchor(anchorFor(view, day))
-            }
+            if (movedTo && !inRange(localDate(movedTo)))
+              goTo(localDate(movedTo))
           }}
         />
       )}
@@ -484,8 +486,8 @@ type Placed = Segment & { lane: number; lanes: number }
 
 function segmentOf(o: Occurrence, day: Date): Segment | null {
   const next = dayAfter(day, 1)
-  if (o.end <= day && o.start < day) return null
-  if (o.start >= next) return null
+  // An event with no length is on the day it starts
+  if (o.start >= next || (o.end <= day && o.start < day)) return null
   const minutes = (d: Date) => d.getHours() * 60 + d.getMinutes()
   const from = o.start <= day ? 0 : minutes(o.start)
   const to = o.end >= next ? 24 * 60 : minutes(o.end)
@@ -503,6 +505,7 @@ function lanesOf(segments: Segment[]): Placed[] {
     for (const p of cluster) p.lanes = laneEnds.length
     cluster = []
     laneEnds = []
+    clusterEnd = -1
   }
   for (const s of sorted) {
     const to = Math.max(s.to, s.from + MIN_MINUTES)
@@ -517,20 +520,27 @@ function lanesOf(segments: Segment[]): Placed[] {
     const placed = { ...s, lane, lanes: 1 }
     cluster.push(placed)
     out.push(placed)
-    clusterEnd = s.from >= clusterEnd ? to : Math.max(clusterEnd, to)
+    clusterEnd = Math.max(clusterEnd, to)
   }
   close()
   return out
 }
 
-// The time now, again each minute
-function useNow(): Date {
+// A line at the time now in today's column, moved each minute
+function NowLine() {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000)
     return () => window.clearInterval(timer)
   }, [])
-  return now
+  const minutes = now.getHours() * 60 + now.getMinutes()
+  return (
+    <div
+      className="tg-now"
+      style={{ top: (minutes / 60) * HOUR_PX }}
+      aria-hidden="true"
+    />
+  )
 }
 
 const HOURS = Array.from({ length: 24 }, (_, h) =>
@@ -538,6 +548,16 @@ const HOURS = Array.from({ length: 24 }, (_, h) =>
     hour: '2-digit',
     minute: '2-digit',
   })
+)
+
+// A day's short name and date, at the head of its column
+const dayName = (d: Date) => (
+  <>
+    <span className="tg-weekday">
+      {d.toLocaleDateString(undefined, { weekday: 'short' })}
+    </span>
+    <span className="tg-date">{d.getDate()}</span>
+  </>
 )
 
 // A week's or a day's events by the hour, with the all-day ones above
@@ -562,8 +582,7 @@ function TimeGrid({
   onCreate: (date: string, hour: number) => void
   onShowDay: (d: Date) => void
 }) {
-  const now = useNow()
-  const todayKey = dayKey(now)
+  const todayKey = dayKey(new Date())
   const scroller = useRef<HTMLDivElement>(null)
   // Opens at the morning, also after a move to another week or day
   const first = dayKey(days[0])
@@ -571,19 +590,21 @@ function TimeGrid({
     if (scroller.current) scroller.current.scrollTop = FIRST_HOUR * HOUR_PX
   }, [first, view])
 
-  const placed = useMemo(
-    () =>
-      days.map((d) =>
-        lanesOf(
-          items
-            .filter((o) => !acrossDays(o))
-            .map((o) => segmentOf(o, d))
-            .filter((s): s is Segment => s !== null)
-        )
-      ),
-    [days, items]
-  )
-  const columns = { '--days': days.length } as CSSProperties
+  const placed = useMemo(() => {
+    const timed = items.filter((o) => !acrossDays(o))
+    return days.map((d) =>
+      lanesOf(
+        timed
+          .map((o) => segmentOf(o, d))
+          .filter((s): s is Segment => s !== null)
+      )
+    )
+  }, [days, items])
+  // The grid's sizes, for its style sheet
+  const columns = {
+    '--days': days.length,
+    '--hour': `${HOUR_PX}px`,
+  } as CSSProperties
 
   return (
     <div
@@ -603,18 +624,18 @@ function TimeGrid({
                   dayKey(d) === todayKey ? 'tg-day-head today' : 'tg-day-head'
                 }
               >
-                <button
-                  className="bare"
-                  aria-label={`Show ${dayTitle(d)}`}
-                  title="Show the day"
-                  disabled={view === 'day'}
-                  onClick={() => onShowDay(d)}
-                >
-                  <span className="tg-weekday">
-                    {d.toLocaleDateString(undefined, { weekday: 'short' })}
-                  </span>
-                  <span className="tg-date">{d.getDate()}</span>
-                </button>
+                {view === 'day' ? (
+                  <span className="tg-day-name">{dayName(d)}</span>
+                ) : (
+                  <button
+                    className="bare tg-day-name"
+                    aria-label={`Show ${dayTitle(d)}`}
+                    title="Show the day"
+                    onClick={() => onShowDay(d)}
+                  >
+                    {dayName(d)}
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -637,7 +658,6 @@ function TimeGrid({
           </div>
           {days.map((d, i) => {
             const key = dayKey(d)
-            const minutes = now.getHours() * 60 + now.getMinutes()
             return (
               <div
                 key={key}
@@ -674,13 +694,7 @@ function TimeGrid({
                     </button>
                   )
                 })}
-                {key === todayKey && (
-                  <div
-                    className="tg-now"
-                    style={{ top: (minutes / 60) * HOUR_PX }}
-                    aria-hidden="true"
-                  />
-                )}
+                {key === todayKey && <NowLine />}
               </div>
             )
           })}

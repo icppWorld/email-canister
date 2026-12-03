@@ -1345,17 +1345,13 @@ button.fab {
   border-left: 1px solid var(--border);
   text-align: center;
 }
-.tg-day-head button {
+.tg-day-name {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
   min-height: 0;
   padding: 2px 8px;
   font-weight: normal;
-}
-.tg-day-head button:disabled {
-  opacity: 1;
-  cursor: default;
 }
 .tg-weekday {
   font-size: 12px;
@@ -1382,15 +1378,15 @@ button.fab {
 .tg-hour {
   position: relative;
   top: -0.6em;
-  height: 48px; /* HOUR_PX in Calendar.tsx */
+  height: var(--hour);
 }
 .tg-column {
   position: relative;
-  height: calc(24 * 48px);
+  height: calc(24 * var(--hour));
   border-left: 1px solid var(--border);
   /* A line at each hour */
   background-image: linear-gradient(var(--border) 1px, transparent 1px);
-  background-size: 100% 48px;
+  background-size: 100% var(--hour);
   cursor: pointer;
 }
 .calendar button.event.timed {

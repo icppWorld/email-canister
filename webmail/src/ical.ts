@@ -67,7 +67,7 @@ export type Occurrence = {
 // span takes in the widest offsets, so a window's list finds it
 const DAY_MARGIN = 14 * 3600
 
-const pad = (n: number) => String(n).padStart(2, '0')
+export const pad = (n: number) => String(n).padStart(2, '0')
 
 // A local day as YYYY-MM-DD, as the form and the grid name days: the year in
 // four digits, as a date input gives it
@@ -78,7 +78,7 @@ const timeKey = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`
 
 // A local Date at a form's date, and time if given. The year is set on its
 // own: the Date constructor reads 0 to 99 as 1900 to 1999.
-function localDate(date: string, time = '00:00'): Date {
+export function localDate(date: string, time = '00:00'): Date {
   const [year, month, day] = date.split('-').map(Number)
   const [hour, minute] = time.split(':').map(Number)
   const d = new Date(2000, 0, 1, hour, minute)
