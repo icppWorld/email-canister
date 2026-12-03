@@ -302,6 +302,13 @@ CREATE TABLE invitation_zones(
 ) WITHOUT ROWID;
 ALTER TABLE messages ADD COLUMN invite TEXT NOT NULL DEFAULT ''; -- the uid of the invitation it brought
 )sql",
+    // Version 8: what an answer to an invitation needs, whom it goes to and
+    // the sender's own uid of the event. Rows from before stay empty until
+    // their sender updates them.
+    R"sql(
+ALTER TABLE invitations ADD COLUMN organizer TEXT NOT NULL DEFAULT ''; -- the address an answer goes to, in lower case, or empty
+ALTER TABLE invitations ADD COLUMN source TEXT NOT NULL DEFAULT ''; -- the sender's uid of the event
+)sql",
 };
 
 // The changes to control.db after version 1: step i takes it from version

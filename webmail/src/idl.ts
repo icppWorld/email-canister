@@ -177,6 +177,7 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
         sender: IDL.Text,
         accepted: IDL.Bool,
         vtimezones: IDL.Vec(TimeZone),
+        organizer: IDL.Opt(IDL.Text),
       })
     ),
   })
@@ -263,6 +264,7 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     mail_cal_put: IDL.Func([IDL.Text, EventRequest], [], []),
     mail_cal_delete: IDL.Func([IDL.Text, IDL.Text], [IDL.Bool], []),
     mail_cal_accept: IDL.Func([IDL.Text, IDL.Text], [IDL.Bool], []),
+    mail_cal_answer: IDL.Func([IDL.Text, IDL.Text, IDL.Bool], [IDL.Nat64], []),
     mail_cal_add: IDL.Func([IDL.Text, IDL.Nat64], [IDL.Bool], []),
     mail_cal_feed: IDL.Func([IDL.Text], [IDL.Opt(IDL.Text)], ['query']),
     mail_cal_feed_reset: IDL.Func([IDL.Text], [IDL.Text], []),

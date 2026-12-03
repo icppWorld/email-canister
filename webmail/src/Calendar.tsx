@@ -446,6 +446,9 @@ function EventDialog({
   const [busy, setBusy] = useState(false)
   const set = (change: Partial<EventFields>) =>
     setF((now) => ({ ...now, ...change }))
+  // An invitation that is not cancelled, whose organizer an answer can go to
+  const answering =
+    f.invitation?.organizer != null && f.invitation.state !== 'cancelled'
 
   // Runs a change, then closes; a refusal shows and the form stays
   const run = async (work: () => Promise<unknown>, movedTo?: string) => {
@@ -493,9 +496,12 @@ function EventDialog({
           <p className="hint">
             {invitationText(f)}
             {f.invitation.state === 'unanswered' &&
-              ' Accepting it puts it in the calendar’s secret address too. The sender is told nothing.'}
+              ' Accepting it puts it in the calendar’s secret address too.' +
+                (answering ? '' : ' The sender is told nothing.')}
+            {answering &&
+              ` ${f.invitation.state === 'unanswered' ? 'Accept and Decline send' : 'Decline sends'} your answer to ${f.invitation.organizer}, from this mailbox; Decline deletes the event. Delete tells no one.`}
             {f.invitation.repeats &&
-              ' It repeats: Accept and Delete are for all its dates.'}
+              ` It repeats: Accept${answering ? ', Decline' : ''} and Delete are for all its dates.`}
           </p>
         )}
         {f.readOnly && !f.invitation && (
@@ -612,7 +618,22 @@ function EventDialog({
               label="Accept"
               icon="check"
               disabled={busy}
-              onClick={() => run(() => backend.mail_cal_accept(f.uid))}
+              onClick={() =>
+                run(() =>
+                  answering
+                    ? backend.mail_cal_answer(f.uid, true)
+                    : backend.mail_cal_accept(f.uid)
+                )
+              }
+            />
+          )}
+          {answering && (
+            <IconButton
+              variant="danger"
+              label="Decline"
+              icon="close"
+              disabled={busy}
+              onClick={() => run(() => backend.mail_cal_answer(f.uid, false))}
             />
           )}
           {!isNew && (

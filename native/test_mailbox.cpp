@@ -41,6 +41,7 @@ const OwnerCall k_owner_calls[] = {
     {mail_export_chunk, "mail_export_chunk",
      "(record { offset = 0; length = 10 })"},
     {mail_cal_accept, "mail_cal_accept", "(\"invitation-x\")"},
+    {mail_cal_answer, "mail_cal_answer", "(\"invitation-x\", true)"},
     {mail_cal_add, "mail_cal_add", "(1)"},
 };
 

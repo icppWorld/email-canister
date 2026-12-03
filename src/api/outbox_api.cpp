@@ -97,6 +97,52 @@ CandidType attachment_value(const store::OutboxAttachment &a) {
 
 } // namespace
 
+int64_t queue_message(const store::Mailbox &box,
+                      const store::NewOutbox &message) {
+  require_valid(message);
+  if (store::bridge().empty()) IC_API::trap("sending is not configured");
+  const auto now = static_cast<int64_t>(IC_API::time());
+  const int64_t since = now - dedupe_window_ns();
+  // A retry is answered with the first message, deleted or not, and refused
+  // from another of the sender's mailboxes: the first try may have gone out,
+  // and a message cannot be recalled
+  int64_t id = 0;
+  int64_t sent_in = 0;
+  std::string sent_local;
+  switch (store::sent_from(message.sent_by, message.client_id, since, sent_in,
+                           sent_local, id)) {
+  case store::Lookup::Found:
+    if (sent_in != box.id) {
+      IC_API::trap("already queued from " + sent_local + "@" + store::domain() +
+                   ", so it may have gone out: a retry from another mailbox "
+                   "could send it twice");
+    }
+    return id;
+  case store::Lookup::Failed:
+    IC_API::trap("the message could not be stored");
+  case store::Lookup::Missing:
+    break;
+  }
+
+  switch (store::outbox_enqueue(box, message, now, id)) {
+  case store::Enqueue::Stored:
+    if (!store::record_send(message.sent_by, message.client_id, box.id, id, now,
+                            since)) {
+      IC_API::trap("the message could not be stored");
+    }
+    outbox::crash_at("after_enqueue");
+    outbox::arm();
+    break;
+  case store::Enqueue::Duplicate:
+    break;
+  case store::Enqueue::OverQuota:
+    IC_API::trap("this mailbox is full");
+  case store::Enqueue::Failed:
+    IC_API::trap("the message could not be stored");
+  }
+  return id;
+}
+
 // Repeating a client_id returns the first message, so a browser that lost the
 // reply cannot send twice.
 void mail_send() {
@@ -122,51 +168,7 @@ void mail_send() {
                 [&]() { message.attachments.push_back(attachment); }));
   const store::Mailbox box = require_writable_file(read_mailbox(ic_api, {in}));
   message.sent_by = ic_api.get_caller().get_text();
-
-  require_valid(message);
-  if (store::bridge().empty()) IC_API::trap("sending is not configured");
-  const auto now = static_cast<int64_t>(IC_API::time());
-  const int64_t since = now - dedupe_window_ns();
-  // A retry is answered with the first message, deleted or not, and refused
-  // from another of the sender's mailboxes: the first try may have gone out,
-  // and a message cannot be recalled
-  int64_t id = 0;
-  int64_t sent_in = 0;
-  std::string sent_local;
-  switch (store::sent_from(message.sent_by, message.client_id, since, sent_in,
-                           sent_local, id)) {
-  case store::Lookup::Found:
-    if (sent_in != box.id) {
-      IC_API::trap("already queued from " + sent_local + "@" + store::domain() +
-                   ", so it may have gone out: a retry from another mailbox "
-                   "could send it twice");
-    }
-    ic_api.to_wire(nat64(id));
-    dev_record_cost(__func__);
-    return;
-  case store::Lookup::Failed:
-    IC_API::trap("the message could not be stored");
-  case store::Lookup::Missing:
-    break;
-  }
-
-  switch (store::outbox_enqueue(box, message, now, id)) {
-  case store::Enqueue::Stored:
-    if (!store::record_send(message.sent_by, message.client_id, box.id, id, now,
-                            since)) {
-      IC_API::trap("the message could not be stored");
-    }
-    outbox::crash_at("after_enqueue");
-    outbox::arm();
-    break;
-  case store::Enqueue::Duplicate:
-    break;
-  case store::Enqueue::OverQuota:
-    IC_API::trap("this mailbox is full");
-  case store::Enqueue::Failed:
-    IC_API::trap("the message could not be stored");
-  }
-  ic_api.to_wire(nat64(id));
+  ic_api.to_wire(nat64(queue_message(box, message)));
   dev_record_cost(__func__);
 }
 

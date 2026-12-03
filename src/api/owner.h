@@ -15,6 +15,7 @@
 #include "allowlist.h"
 #include "ic_api.h"
 #include "mail_store.h"
+#include "outbox_store.h"
 
 // A time in nanoseconds as an opt nat64, null when there is none
 inline CandidTypeOptNat64 opt_time(const std::optional<int64_t> &ns) {
@@ -97,3 +98,10 @@ const size_t k_max_batch = 200; // messages deleted, moved or flagged at once
 inline void require_batch(const std::vector<uint64_t> &ids) {
   if (ids.size() > k_max_batch) IC_API::trap("too many messages at once");
 }
+
+// Queues the message from the mailbox, as the member `message.sent_by`, and
+// replies its id; a client_id the member used within the dedupe window
+// replies that message's id instead. Traps when it cannot be queued.
+// Defined in outbox_api.cpp.
+int64_t queue_message(const store::Mailbox &box,
+                      const store::NewOutbox &message);

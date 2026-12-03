@@ -15,12 +15,14 @@
 #include "ic_management.h"
 #include "mail_store.h"
 #include "owner.h"
+#include "sha256.h"
 
 namespace {
 
 const uint64_t k_max_page = 200;
 const size_t k_page_bytes = 1'500'000; // under the 2 MB reply of a query
 const size_t k_token_bytes = 16;
+const size_t k_max_answer_subject = 200; // bytes: a title may be longer
 
 CandidType zone_value(const store::TimeZone &zone) {
   CandidTypeRecord r;
@@ -37,6 +39,9 @@ CandidType invitation_value(const store::InvitationInfo &info) {
   r.append("sender", CandidTypeText{info.sender});
   r.append("accepted", CandidTypeBool{info.accepted});
   r.append("vtimezones", CandidTypeVecOf(zone_value(store::TimeZone{}), zones));
+  std::optional<std::string> organizer;
+  if (!info.organizer.empty()) organizer = info.organizer;
+  r.append("organizer", CandidTypeOptText{organizer});
   return r;
 }
 
@@ -201,6 +206,57 @@ void mail_cal_accept() {
   const std::optional<bool> accepted = store::accept_invitation(box, uid);
   if (!accepted) IC_API::trap("the invitation could not be accepted");
   ic_api.to_wire(CandidTypeBool{*accepted});
+}
+
+// Accepts or declines an invitation, and sends the answer to its organizer as
+// a calendar reply (RFC 5546), in the mailbox's sent mail. For one date of a
+// repeat both are for the whole event. Declining deletes the event, which then
+// stays deleted, as mail_cal_delete. Replies the message's id.
+void mail_cal_answer() {
+  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
+  std::string uid;
+  bool accept = false;
+  const store::Entry entry =
+      read_mailbox(ic_api, {CandidTypeText{&uid}, CandidTypeBool{&accept}});
+  const store::Mailbox box = require_writable_file(entry);
+  const auto now = static_cast<int64_t>(IC_API::time());
+  const std::string address = entry.local + "@" + mail_domain(ic_api);
+  store::Answer answer;
+  const std::optional<std::string> refused =
+      store::answer_of(box, uid, accept, address, now / 1'000'000'000, answer);
+  if (!refused) IC_API::trap("the invitation could not be read");
+  if (!refused->empty()) IC_API::trap(*refused);
+
+  store::NewOutbox message;
+  message.sent_by = ic_api.get_caller().get_text();
+  // One per event, way and moment, so the outbox's dedupe never takes a later
+  // click for a retry: each sends again
+  const std::string key = answer.event + "\n" + std::to_string(now);
+  message.client_id =
+      std::string(accept ? "accept-" : "decline-") +
+      sha256_hex(reinterpret_cast<const uint8_t *>(key.data()), key.size())
+          .substr(0, 32);
+  message.to = {answer.organizer};
+  message.subject = std::string(accept ? "Accepted: " : "Declined: ") +
+                    (answer.title.empty() ? "(no title)" : answer.title);
+  // Within a header's line, cut inside no character
+  size_t cut = std::min(message.subject.size(), k_max_answer_subject);
+  while (cut < message.subject.size() &&
+         (static_cast<unsigned char>(message.subject[cut]) & 0xC0) == 0x80)
+    --cut;
+  message.subject.resize(cut);
+  message.html_body = "<p>" + address + (accept ? " accepted" : " declined") +
+                      " this invitation.</p>";
+  message.attachments = {
+      {"invite.ics",
+       std::vector<uint8_t>(answer.ics.begin(), answer.ics.end())}};
+  const int64_t id = queue_message(box, message);
+  // A trap from here on takes the message back too
+  const std::optional<bool> done =
+      accept ? store::accept_invitation(box, answer.event)
+             : store::delete_event(box, answer.event);
+  if (!done) IC_API::trap("the invitation could not be answered");
+  ic_api.to_wire(nat64(id));
 }
 
 // Adds the invitation in a message, also one a member deleted. Replies

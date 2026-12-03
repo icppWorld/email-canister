@@ -209,11 +209,13 @@ export type EventPage = { items: CalendarEvent[]; cursor: [] | [bigint] }
 // What a put stores: the event, and the VTIMEZONE blocks it names
 export type ZoneBlock = { tzid: string; block: string }
 // What an event that came by mail has besides: the From address it came from,
-// and the zones its times are in, which are its own
+// the zones its times are in, which are its own, and whom an answer goes to,
+// when it can be answered by mail
 export type Invitation = {
   sender: string
   accepted: boolean
   vtimezones: ZoneBlock[]
+  organizer: [] | [string]
 }
 export type EventRequest = Omit<CalendarEvent, 'modified_ns' | 'invitation'> & {
   vtimezones: ZoneBlock[]
@@ -292,6 +294,9 @@ export type Mailbox = {
   mail_cal_delete(uid: string): Promise<boolean>
   // Puts an invitation in the feed, and sends nothing
   mail_cal_accept(uid: string): Promise<boolean>
+  // Accepts or declines an invitation, and sends the answer to its organizer;
+  // declining deletes the event. Replies the sent message's id.
+  mail_cal_answer(uid: string, accept: boolean): Promise<bigint>
   // Adds the invitation in a message; false when the calendar has it
   mail_cal_add(uid: bigint): Promise<boolean>
   // The token of the calendar's secret address, while it is shared
