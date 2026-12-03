@@ -56,13 +56,6 @@ struct Component {
   }
 };
 
-std::string lower_ascii(std::string s) {
-  for (char &c : s) {
-    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-  }
-  return s;
-}
-
 bool digits(std::string_view s) {
   return !s.empty() && std::all_of(s.begin(), s.end(),
                                    [](char c) { return c >= '0' && c <= '9'; });
@@ -581,13 +574,10 @@ std::optional<Repeat> read_repeat(const std::string &value, const When &start) {
   return out;
 }
 
-// mailto:Someone@example.org as someone@example.org
+// The line's address, or empty when it has none or one too long
 std::string address_of(const Line *line) {
   if (line == nullptr) return "";
-  std::string value = lower_ascii(line->value);
-  const std::string scheme = "mailto:";
-  if (value.compare(0, scheme.size(), scheme) == 0)
-    value = value.substr(scheme.size());
+  const std::string value = ingest::address_of(line->value);
   return value.size() > k_max_organizer ? "" : value;
 }
 
@@ -722,22 +712,42 @@ std::string upper_ascii(std::string s) {
   return s;
 }
 
-std::optional<Invitation> read_invitation(const std::string &ics,
-                                          const std::string &sender,
-                                          const std::string &domain) {
-  const std::optional<Component> calendar = parse(ics);
-  if (!calendar) return std::nullopt;
-  const Line *method = calendar->line("METHOD");
-  if (method == nullptr) return std::nullopt;
-  const std::string kind = upper_ascii(method->value);
-  if (kind != "REQUEST" && kind != "CANCEL") return std::nullopt;
+std::string lower_ascii(std::string s) {
+  for (char &c : s) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  }
+  return s;
+}
 
+std::string address_of(const std::string &value) {
+  std::string out = lower_ascii(value);
+  const std::string scheme = "mailto:";
+  if (out.compare(0, scheme.size(), scheme) == 0)
+    out = out.substr(scheme.size());
+  return out;
+}
+
+namespace {
+
+// Whether `domain` is the address's own domain or one under it, in any case
+bool delivered_by_own(const std::string &address, const std::string &domain) {
+  const std::string own = lower_ascii(address.substr(address.rfind('@') + 1));
+  const std::string by = lower_ascii(domain);
+  return by == own || (by.size() > own.size() &&
+                       by.compare(by.size() - own.size() - 1, std::string::npos,
+                                  "." + own) == 0);
+}
+
+std::optional<Invitation> invitation_of(const Component &calendar,
+                                        const std::string &kind,
+                                        const std::string &sender,
+                                        const std::string &domain) {
   // The event, first, and the dates of it that differ, or one date alone
   std::vector<Invitation> found;
   size_t events = 0;
-  for (const Component &c : calendar->children) {
+  for (const Component &c : calendar.children) {
     if (c.name != "VEVENT") continue;
-    std::optional<Invitation> one = read_event(*calendar, c, kind == "CANCEL");
+    std::optional<Invitation> one = read_event(calendar, c, kind == "CANCEL");
     if (!one || found.size() > k_max_dates) return std::nullopt;
     one->sender = lower_ascii(sender);
     one->domain = domain;
@@ -755,6 +765,62 @@ std::optional<Invitation> read_invitation(const std::string &ics,
       return std::nullopt;
     out.dates.push_back(std::move(found[i]));
   }
+  return out;
+}
+
+std::optional<Reply> reply_of(const Component &calendar,
+                              const std::string &sender,
+                              const std::string &domain) {
+  if (!delivered_by_own(sender, domain)) return std::nullopt;
+  const Component *event = nullptr;
+  for (const Component &c : calendar.children) {
+    if (c.name != "VEVENT") continue;
+    if (event != nullptr) return std::nullopt; // one event, one answer
+    event = &c;
+  }
+  if (event == nullptr || event->line("RECURRENCE-ID") != nullptr)
+    return std::nullopt;
+  const Line *uid = event->line("UID");
+  const Line *stamp = event->line("DTSTAMP");
+  if (uid == nullptr || uid->value.empty() ||
+      uid->value.size() > k_max_source_uid || stamp == nullptr)
+    return std::nullopt;
+  const std::optional<When> at = parse_time(stamp->value, 1970);
+  if (!at || at->form != Form::Utc) return std::nullopt;
+
+  Reply out;
+  out.uid = uid->value;
+  out.guest = lower_ascii(sender);
+  out.stamp = at->seconds;
+  // Only the sender's own answer, once
+  for (const Line &line : event->lines) {
+    if (line.name != "ATTENDEE") continue;
+    if (address_of(&line) != out.guest || !out.answer.empty())
+      return std::nullopt;
+    const std::string *state = line.param("PARTSTAT");
+    if (state == nullptr) return std::nullopt;
+    out.answer = upper_ascii(*state);
+    if (out.answer != "ACCEPTED" && out.answer != "DECLINED" &&
+        out.answer != "TENTATIVE")
+      return std::nullopt;
+  }
+  if (out.answer.empty()) return std::nullopt;
+  return out;
+}
+
+} // namespace
+
+CalendarPart read_calendar(const std::string &ics, const std::string &sender,
+                           const std::string &domain) {
+  CalendarPart out;
+  const std::optional<Component> calendar = parse(ics);
+  if (!calendar) return out;
+  const Line *method = calendar->line("METHOD");
+  if (method == nullptr) return out;
+  const std::string kind = upper_ascii(method->value);
+  if (kind == "REQUEST" || kind == "CANCEL")
+    out.invitation = invitation_of(*calendar, kind, sender, domain);
+  else if (kind == "REPLY") out.reply = reply_of(*calendar, sender, domain);
   return out;
 }
 

@@ -83,6 +83,75 @@ std::string token_of(const std::string &url) {
   return std::string(token);
 }
 
+// Within a header's line, cut inside no character
+std::string subject_of(std::string subject) {
+  size_t cut = std::min(subject.size(), k_max_answer_subject);
+  while (cut < subject.size() &&
+         (static_cast<unsigned char>(subject[cut]) & 0xC0) == 0x80)
+    --cut;
+  subject.resize(cut);
+  return subject;
+}
+
+// Text as HTML shows it
+std::string html_text(const std::string &text) {
+  std::string out;
+  for (char c : text) {
+    if (c == '&') out += "&amp;";
+    else if (c == '<') out += "&lt;";
+    else if (c == '>') out += "&gt;";
+    else if (c == '"') out += "&quot;";
+    else out.push_back(c);
+  }
+  return out;
+}
+
+// A client id that differs for each event, kind and moment, so that the
+// outbox's dedupe never takes a later click for a retry: each sends again
+std::string client_id(const std::string &kind, const std::string &event,
+                      int64_t now) {
+  const std::string key = event + "\n" + std::to_string(now);
+  return kind + "-" +
+         sha256_hex(reinterpret_cast<const uint8_t *>(key.data()), key.size())
+             .substr(0, 32);
+}
+
+// Sends a member's event to guests, as an invitation, or a cancellation,
+// in the mailbox's sent mail. Replies the message's id.
+void send_to_guests(const char *method, bool cancel) {
+  IC_API ic_api(CanisterUpdate{method}, false);
+  std::string uid;
+  std::vector<std::string> guests;
+  const store::Entry entry =
+      read_mailbox(ic_api, {CandidTypeText{&uid}, CandidTypeVecText{&guests}});
+  const store::Mailbox box = require_writable_file(entry);
+  const auto now = static_cast<int64_t>(IC_API::time());
+  const std::string address = entry.local + "@" + mail_domain(ic_api);
+  store::Invite invite;
+  const std::optional<std::string> refused = store::invite_of(
+      box, uid, address, guests, cancel, now / 1'000'000'000, invite);
+  if (!refused) IC_API::trap("the event could not be read");
+  if (!refused->empty()) IC_API::trap(*refused);
+
+  const std::string title = invite.title.empty() ? "(no title)" : invite.title;
+  store::NewOutbox message;
+  message.sent_by = ic_api.get_caller().get_text();
+  message.client_id = client_id(cancel ? "cancel" : "invite", uid, now);
+  message.to = guests;
+  // The same for a change: a guest's calendar tells it by its SEQUENCE
+  message.subject =
+      subject_of((cancel ? "Cancelled: " : "Invitation: ") + title);
+  message.html_body =
+      "<p>" + html_text(address) +
+      (cancel ? " cancelled this event: " : " invites you to this event: ") +
+      "<b>" + html_text(title) + "</b></p>" +
+      (cancel ? "" : "<p>Open the attached invitation to answer it.</p>");
+  message.attachments = {
+      {"invite.ics",
+       std::vector<uint8_t>(invite.ics.begin(), invite.ics.end())}};
+  ic_api.to_wire(nat64(queue_message(box, message)));
+}
+
 IC_HttpResponse plain(uint16_t status, const std::string &text) {
   IC_HttpResponse response;
   response.status_code = status;
@@ -229,22 +298,12 @@ void mail_cal_answer() {
 
   store::NewOutbox message;
   message.sent_by = ic_api.get_caller().get_text();
-  // One per event, way and moment, so the outbox's dedupe never takes a later
-  // click for a retry: each sends again
-  const std::string key = answer.event + "\n" + std::to_string(now);
   message.client_id =
-      std::string(accept ? "accept-" : "decline-") +
-      sha256_hex(reinterpret_cast<const uint8_t *>(key.data()), key.size())
-          .substr(0, 32);
+      client_id(accept ? "accept" : "decline", answer.event, now);
   message.to = {answer.organizer};
-  message.subject = std::string(accept ? "Accepted: " : "Declined: ") +
-                    (answer.title.empty() ? "(no title)" : answer.title);
-  // Within a header's line, cut inside no character
-  size_t cut = std::min(message.subject.size(), k_max_answer_subject);
-  while (cut < message.subject.size() &&
-         (static_cast<unsigned char>(message.subject[cut]) & 0xC0) == 0x80)
-    --cut;
-  message.subject.resize(cut);
+  message.subject =
+      subject_of(std::string(accept ? "Accepted: " : "Declined: ") +
+                 (answer.title.empty() ? "(no title)" : answer.title));
   message.html_body = "<p>" + address + (accept ? " accepted" : " declined") +
                       " this invitation.</p>";
   message.attachments = {
@@ -258,6 +317,15 @@ void mail_cal_answer() {
   if (!done) IC_API::trap("the invitation could not be answered");
   ic_api.to_wire(nat64(id));
 }
+
+// Sends the event to these guests, each an ATTENDEE of it, as an invitation
+// (RFC 5546 REQUEST) from the mailbox, its ORGANIZER. Replies the message's
+// id.
+void mail_cal_invite() { send_to_guests(__func__, false); }
+
+// Tells these guests that the event is cancelled for them: all its guests
+// before it is deleted, or those taken off it. Replies the message's id.
+void mail_cal_uninvite() { send_to_guests(__func__, true); }
 
 // Adds the invitation in a message, also one a member deleted. Replies
 // whether the calendar changed: false when it had it already.

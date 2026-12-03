@@ -80,6 +80,9 @@ void mail_cal_put() WASM_SYMBOL_EXPORTED("canister_update mail_cal_put");
 void mail_cal_delete() WASM_SYMBOL_EXPORTED("canister_update mail_cal_delete");
 void mail_cal_accept() WASM_SYMBOL_EXPORTED("canister_update mail_cal_accept");
 void mail_cal_answer() WASM_SYMBOL_EXPORTED("canister_update mail_cal_answer");
+void mail_cal_invite() WASM_SYMBOL_EXPORTED("canister_update mail_cal_invite");
+void mail_cal_uninvite()
+    WASM_SYMBOL_EXPORTED("canister_update mail_cal_uninvite");
 void mail_cal_add() WASM_SYMBOL_EXPORTED("canister_update mail_cal_add");
 void mail_cal_feed() WASM_SYMBOL_EXPORTED("canister_query mail_cal_feed");
 void mail_cal_feed_reset()

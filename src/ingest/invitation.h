@@ -37,14 +37,36 @@ struct Invitation {
   std::vector<Invitation> dates; // of a repeat, the ones that differ
 };
 
-// The event a REQUEST or a CANCEL from `sender`, delivered by `domain`, is
-// about, or nullopt for anything else, and for an event whose repeat could hang
-// its reader. An event that repeats comes with the dates of it that differ.
-std::optional<Invitation> read_invitation(const std::string &ics,
-                                          const std::string &sender,
-                                          const std::string &domain);
+// A guest's answer to one of the mailbox's own events (RFC 5546 REPLY)
+struct Reply {
+  std::string uid;   // the event's, as the mailbox sent it
+  std::string guest; // the sender, in lower case, who is the answering ATTENDEE
+  std::string answer; // ACCEPTED, DECLINED or TENTATIVE
+  int64_t stamp{0};   // DTSTAMP, in UTC seconds
+};
+
+// What a calendar part from `sender`, delivered by `domain`, brings, read
+// once: at most one of the two
+struct CalendarPart {
+  // The event a REQUEST or a CANCEL is about, unless its repeat could hang its
+  // reader. An event that repeats comes with the dates of it that differ.
+  std::optional<Invitation> invitation;
+  // The answer in a REPLY for the whole of one event, from the guest's own
+  // address, delivered by that address's domain or one under it; not one for
+  // one date of a repeat, or one in which the sender answers for someone else
+  std::optional<Reply> reply;
+};
+
+CalendarPart read_calendar(const std::string &ics, const std::string &sender,
+                           const std::string &domain);
 
 // With a to z in upper case
 std::string upper_ascii(std::string s);
+
+// With A to Z in lower case
+std::string lower_ascii(std::string s);
+
+// mailto:Someone@example.org as someone@example.org
+std::string address_of(const std::string &value);
 
 } // namespace ingest

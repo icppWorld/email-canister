@@ -1249,7 +1249,12 @@ test('a time the clocks skip is refused, not saved as another', async ({
 async function invite(
   uid: string,
   title: string,
-  { method = 'REQUEST', sequence = 0, extra = [] as string[] } = {}
+  {
+    method = 'REQUEST',
+    sequence = 0,
+    extra = [] as string[],
+    organizer = 'ORGANIZER:mailto:sender@sender.example',
+  } = {}
 ): Promise<void> {
   const ics = [
     'BEGIN:VCALENDAR',
@@ -1273,7 +1278,7 @@ async function invite(
     'BEGIN:VEVENT',
     `UID:${uid}`,
     'DTSTAMP:20261202T152400Z',
-    'ORGANIZER:mailto:sender@sender.example',
+    ...(organizer ? [organizer] : []),
     `SEQUENCE:${sequence}`,
     `DTSTART;TZID=America/New_York:${ymd(0, 12)}T160000`,
     `DTEND;TZID=America/New_York:${ymd(0, 12)}T170000`,
@@ -1373,6 +1378,231 @@ test('declining an invitation tells its organizer and deletes it', async ({
   await expect(dinner).toHaveCount(0)
   const sent = await sentMessage('Declined: Dinner')
   expect(sent?.summary.to).toEqual(['sender@sender.example'])
+  await context.close()
+})
+
+// A guest's answer by mail, as their calendar service sends it
+async function replyFrom(guest: string, uid: string, partstat: string) {
+  const [user, domain] = guest.split('@')
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'METHOD:REPLY',
+    'BEGIN:VEVENT',
+    `UID:${uid}`,
+    'DTSTAMP:20261203T120000Z',
+    `ATTENDEE;PARTSTAT=${partstat}:mailto:${guest}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n')
+  deliver({
+    subject: `Answer from ${guest}`,
+    from: guest,
+    envelopeUser: user,
+    envelopeDomain: domain,
+    contentType: 'multipart/alternative; boundary="alt"',
+    body: [
+      '--alt',
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      'An answer',
+      '--alt',
+      'Content-Type: text/calendar; charset=utf-8; method=REPLY',
+      '',
+      ics,
+      '--alt--',
+      '',
+    ].join('\r\n'),
+  })
+  await waitDrained()
+}
+
+// The calendars sent to whom, by subject, newest first
+async function sentTo(subject: string) {
+  const alice = await asAlice()
+  const { items } = await alice.mail_outbox_list('alice', {
+    cursor: [],
+    limit: 50n,
+  })
+  return items.filter((m) => m.subject === subject).map((m) => m.to)
+}
+
+test('guests are invited, told of changes, and their answers show', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  await page.getByRole('button', { name: 'New event', exact: true }).click()
+  await dialog(page).getByLabel('Title').fill('Board games')
+  const guest = dialog(page).getByLabel('Guest address')
+  // Enter adds the address typed, as does the button
+  await guest.fill('Friend@Example.org')
+  await guest.press('Enter')
+  await guest.fill('not an address')
+  await dialog(page).getByRole('button', { name: 'Add guest' }).click()
+  await expect(dialog(page).getByRole('alert')).toContainText(
+    'not an email address'
+  )
+  await guest.fill('pal@example.org')
+  await dialog(page).getByRole('button', { name: 'Add guest' }).click()
+  const guests = dialog(page).getByRole('list', { name: 'Guests' })
+  await expect(guests.getByRole('listitem')).toHaveText([
+    /friend@example\.org\s*no answer yet/,
+    /pal@example\.org\s*no answer yet/,
+  ])
+  // Saving asks first, in the dialog
+  await dialog(page).getByRole('button', { name: 'Save' }).click()
+  const ask = dialog(page).getByRole('group', {
+    name: 'Send the invitation to 2 guests?',
+  })
+  await expect(ask).toBeVisible()
+  await expect(ask.getByRole('button', { name: 'Save and send' })).toBeFocused()
+  // Cancel gives the focus back to Save, and asks again
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(ask).toBeHidden()
+  await expect(
+    dialog(page).getByRole('button', { name: 'Save', exact: true })
+  ).toBeFocused()
+  await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+  await ask.getByRole('button', { name: 'Save and send' }).click()
+  await expect(dialog(page)).toBeHidden()
+  const sent = await sentMessage('Invitation: Board games')
+  expect(sent?.summary.to).toEqual(['friend@example.org', 'pal@example.org'])
+  const [invite] =
+    sent?.attachments.map((a) =>
+      Buffer.from(a.content as Uint8Array)
+        .toString()
+        .replace(/\r\n /g, '')
+    ) ?? []
+  expect(invite).toContain('METHOD:REQUEST')
+  expect(invite).toMatch(/ORGANIZER:mailto:alice@/)
+  expect(invite).toContain(
+    'ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:friend@example.org'
+  )
+
+  // A guest's answer by mail shows
+  const alice = await asAlice()
+  const [{ uid }] = (
+    await alice.mail_cal_list('alice', {
+      from: 0n,
+      to: 253_402_300_799n,
+      cursor: [],
+      limit: 9n,
+    })
+  ).items
+  await replyFrom('friend@example.org', uid, 'ACCEPTED')
+  await page.reload()
+  await openCalendar(page)
+  await month(page)
+    .getByRole('button', { name: /Board games/ })
+    .click()
+  await expect(guests.getByRole('listitem')).toHaveText([
+    /friend@example\.org\s*accepted/,
+    /pal@example\.org\s*no answer yet/,
+  ])
+
+  // A guest taken off is told it is cancelled; the others get the change
+  await dialog(page)
+    .getByRole('button', { name: 'Remove pal@example.org' })
+    .click()
+  await dialog(page).getByRole('button', { name: 'Save' }).click()
+  await dialog(page)
+    .getByRole('group', {
+      name: 'Send the change to 1 guest, and tell 1 guest taken off it is cancelled?',
+    })
+    .getByRole('button', { name: 'Save and send' })
+    .click()
+  await expect(dialog(page)).toBeHidden()
+  expect(await sentTo('Cancelled: Board games')).toEqual([['pal@example.org']])
+  // Newest first
+  expect(await sentTo('Invitation: Board games')).toEqual([
+    ['friend@example.org'],
+    ['friend@example.org', 'pal@example.org'],
+  ])
+
+  // Deleting it tells the guests too, once asked
+  await month(page)
+    .getByRole('button', { name: /Board games/ })
+    .click()
+  await expect(guests.getByRole('listitem')).toHaveText([
+    /friend@example\.org\s*accepted/,
+  ])
+  await dialog(page).getByRole('button', { name: 'Delete' }).click()
+  await dialog(page)
+    .getByRole('group', {
+      name: 'Delete the event, and tell 1 guest it is cancelled?',
+    })
+    .getByRole('button', { name: 'Delete and tell' })
+    .click()
+  await expect(dialog(page)).toBeHidden()
+  await expect(
+    month(page).getByRole('button', { name: /Board games/ })
+  ).toHaveCount(0)
+  expect(await sentTo('Cancelled: Board games')).toContainEqual([
+    'friend@example.org',
+  ])
+  await context.close()
+})
+
+test('an event another organizer wrote shows its guests and tells them nothing', async ({
+  browser,
+}) => {
+  const day = new Date(now.getFullYear(), now.getMonth(), 3)
+  await putRaw(
+    'organized-elsewhere',
+    [
+      'DTSTAMP:20260101T000000Z',
+      `DTSTART:${ymd(0, 3)}T100000Z`,
+      `DTEND:${ymd(0, 3)}T110000Z`,
+      'SUMMARY:Their meeting',
+      'ORGANIZER:mailto:boss@corp.example',
+      'ATTENDEE;PARTSTAT=ACCEPTED;RSVP=TRUE:mailto:friend@example.org',
+    ],
+    day,
+    new Date(day.getTime() + 86_400_000)
+  )
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  await month(page)
+    .getByRole('button', { name: /Their meeting/ })
+    .click()
+  await expect(
+    dialog(page).getByRole('list', { name: 'Guests' }).getByRole('listitem')
+  ).toHaveText([/friend@example\.org\s*accepted/])
+  await expect(dialog(page).getByLabel('Guest address')).toHaveCount(0)
+  await expect(
+    dialog(page).getByRole('button', { name: /^Remove / })
+  ).toHaveCount(0)
+  // Deleted without a question, and without mail
+  await dialog(page).getByRole('button', { name: 'Delete' }).click()
+  await expect(dialog(page)).toBeHidden()
+  await expect(
+    month(page).getByRole('button', { name: /Their meeting/ })
+  ).toHaveCount(0)
+  expect(await sentTo('Cancelled: Their meeting')).toEqual([])
+  await context.close()
+})
+
+test('an invitation without an organizer is deleted and tells no one', async ({
+  browser,
+}) => {
+  await invite('e2e-no-organizer', 'Picnic', {
+    organizer: '',
+    extra: ['ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:friend@example.org'],
+  })
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  await month(page)
+    .getByRole('button', { name: /Picnic/ })
+    .click()
+  await expect(dialog(page).getByLabel('Guest address')).toHaveCount(0)
+  await dialog(page).getByRole('button', { name: 'Delete' }).click()
+  await expect(dialog(page)).toBeHidden()
+  await expect(month(page).getByRole('button', { name: /Picnic/ })).toHaveCount(
+    0
+  )
+  expect(await sentTo('Cancelled: Picnic')).toEqual([])
   await context.close()
 })
 
