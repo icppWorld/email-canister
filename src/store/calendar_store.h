@@ -84,8 +84,8 @@ struct Answer {
   // event's, as the answer is for all its dates
   std::string event;
   std::string organizer; // whom it goes to
-  std::string subject;
-  std::string ics; // a METHOD:REPLY calendar (RFC 5546)
+  std::string title;     // the event's, as plain text, or empty
+  std::string ics;       // a METHOD:REPLY calendar (RFC 5546)
 };
 
 // The answer of `attendee`, an address, accepting or declining the invitation

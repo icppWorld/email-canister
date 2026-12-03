@@ -144,16 +144,14 @@ enum InvitationState : int64_t {
   CalledOff = 3
 };
 
-// The subject of an answer, in bytes: the title may be longer
-const size_t k_max_answer_subject = 200;
-
 // An invitation's event has a uid that starts so, and no other event
 const std::string_view k_invitation_prefix = "invitation-";
 
 // The line of an invitation's block that a cancellation changes: the block is
 // ours, so it has this line once, and no text in it holds a line break
 const std::string k_confirmed = "\r\nSTATUS:CONFIRMED\r\n";
-const std::string k_cancelled = "\r\nSTATUS:CANCELLED\r\n";
+const std::string k_cancelled_line = "STATUS:CANCELLED";
+const std::string k_cancelled = "\r\n" + k_cancelled_line + "\r\n";
 
 std::string invalid_event(const Event &event) {
   if (!plain_name(event.uid, k_max_uid, "@._-"))
@@ -222,7 +220,7 @@ std::string block_of(const std::vector<std::string> &lines) {
 }
 
 // Whether an answer can go to the organizer, naming the sender's uid of the
-// event: what came before version 8 has neither
+// event. Decided when the row is written: a row keeps no organizer otherwise.
 bool answerable(const std::string &organizer, const std::string &source) {
   return valid_address(organizer) && !source.empty() &&
          !has_control_character(source);
@@ -511,7 +509,7 @@ std::optional<EventPage> list_events(const Mailbox &box, int64_t from,
                                      int64_t limit, size_t max_bytes) {
   db::Stmt select(box.file,
                   "SELECT id, e.uid, vevent, starts, ends, modified_ns, "
-                  "i.sender, i.state, i.organizer, i.source "
+                  "i.sender, i.state, i.organizer "
                   // The half-open window [from, to): an event that ends at
                   // `from` is over, and one with no length is in it when it
                   // starts there
@@ -543,11 +541,9 @@ std::optional<EventPage> list_events(const Mailbox &box, int64_t from,
       size = e.vevent.size();
       for (const TimeZone &z : *zones)
         size += z.block.size();
-      const std::string organizer = select.column_text(8);
-      e.invitation = InvitationInfo{
-          select.column_text(6), select.column_integer(7) == Accepted,
-          std::move(*zones),
-          answerable(organizer, select.column_text(9)) ? organizer : ""};
+      e.invitation = InvitationInfo{select.column_text(6),
+                                    select.column_integer(7) == Accepted,
+                                    std::move(*zones), select.column_text(8)};
     }
     // One more than fits says there is more: the page ends before it
     if (static_cast<int64_t>(page.items.size()) == limit ||
@@ -673,25 +669,18 @@ std::optional<std::string> answer_of(const Mailbox &box, const std::string &uid,
   const std::string source = select.column_text(4);
   const std::string stamp = select.column_text(5);
   if (state != Unanswered && state != Accepted) return "no such invitation";
-  if (!answerable(out.organizer, source))
+  if (out.organizer.empty())
     return "this invitation cannot be answered by mail";
   const std::optional<std::vector<std::string>> lines =
       stored_lines(box.file, out.event);
   if (!lines) return std::nullopt;
   std::string summary;
   for (const std::string &line : *lines) {
-    if (line == "STATUS:CANCELLED") return "the invitation is cancelled";
+    if (line == k_cancelled_line) return "the invitation is cancelled";
     if (line.compare(0, 8, "SUMMARY:") == 0) summary = line.substr(8);
   }
 
-  out.subject = std::string(accept ? "Accepted: " : "Declined: ") +
-                (summary.empty() ? "(no title)" : plain_text(summary));
-  // Within a header's line, cut inside no character
-  size_t cut = std::min<size_t>(out.subject.size(), k_max_answer_subject);
-  while (cut < out.subject.size() &&
-         (static_cast<unsigned char>(out.subject[cut]) & 0xC0) == 0x80)
-    --cut;
-  out.subject.resize(cut);
+  out.title = plain_text(summary);
   std::vector<std::string> reply = {"BEGIN:VCALENDAR",
                                     "PRODID:-//email-canister//calendar//EN",
                                     "VERSION:2.0",
@@ -757,7 +746,9 @@ static bool put_row(sqlite3 *file, const std::string &uid,
                     .integer(5, invitation.sequence)
                     .integer(6, invitation.stamp)
                     .integer(7, state)
-                    .text(8, invitation.organizer)
+                    .text(8, answerable(invitation.organizer, invitation.uid)
+                                 ? invitation.organizer
+                                 : "")
                     .text(9, invitation.uid)
                     .done();
 }

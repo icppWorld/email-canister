@@ -496,13 +496,12 @@ function EventDialog({
           <p className="hint">
             {invitationText(f)}
             {f.invitation.state === 'unanswered' &&
-              ' Accepting it puts it in the calendar’s secret address too.'}
-            {answering
-              ? ` Accept and Decline send your answer to ${f.invitation.organizer}, from this mailbox; Decline deletes the event. Delete tells no one.`
-              : f.invitation.state === 'unanswered' &&
-                ' The sender is told nothing.'}
+              ' Accepting it puts it in the calendar’s secret address too.' +
+                (answering ? '' : ' The sender is told nothing.')}
+            {answering &&
+              ` Accept and Decline send your answer to ${f.invitation.organizer}, from this mailbox; Decline deletes the event. Delete tells no one.`}
             {f.invitation.repeats &&
-              ` It repeats: ${answering ? 'Accept, Decline' : 'Accept'} and Delete are for all its dates.`}
+              ` It repeats: Accept${answering ? ', Decline' : ''} and Delete are for all its dates.`}
           </p>
         )}
         {f.readOnly && !f.invitation && (

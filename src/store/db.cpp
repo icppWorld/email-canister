@@ -306,7 +306,7 @@ ALTER TABLE messages ADD COLUMN invite TEXT NOT NULL DEFAULT ''; -- the uid of t
     // the sender's own uid of the event. Rows from before stay empty until
     // their sender updates them.
     R"sql(
-ALTER TABLE invitations ADD COLUMN organizer TEXT NOT NULL DEFAULT ''; -- the address, in lower case
+ALTER TABLE invitations ADD COLUMN organizer TEXT NOT NULL DEFAULT ''; -- the address an answer goes to, in lower case, or empty
 ALTER TABLE invitations ADD COLUMN source TEXT NOT NULL DEFAULT ''; -- the sender's uid of the event
 )sql",
 };

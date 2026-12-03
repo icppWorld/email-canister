@@ -8,7 +8,6 @@
 
 #include "allowlist.h"
 #include "api.h"
-#include "calendar_store.h"
 #include "dev_hooks.h"
 #include "ic_api.h"
 #include "ingest.h"
@@ -96,8 +95,8 @@ CandidType attachment_value(const store::OutboxAttachment &a) {
   return r;
 }
 
-// Queues the message from the mailbox, as the member `message.sent_by`, and
-// replies its id. Traps when it cannot be.
+} // namespace
+
 int64_t queue_message(const store::Mailbox &box,
                       const store::NewOutbox &message) {
   require_valid(message);
@@ -143,8 +142,6 @@ int64_t queue_message(const store::Mailbox &box,
   }
   return id;
 }
-
-} // namespace
 
 // Repeating a client_id returns the first message, so a browser that lost the
 // reply cannot send twice.
@@ -276,47 +273,4 @@ void mail_outbox_delete_many() {
   if (!store::outbox_delete_many(box, ids, deleted))
     IC_API::trap("the delete failed");
   ic_api.to_wire(CandidTypeVecNat64{deleted});
-}
-
-// Accepts or declines an invitation, and sends the answer to its organizer as
-// a calendar reply (RFC 5546), in the mailbox's sent mail. For one date of a
-// repeat both are for the whole event. Declining deletes the event, which then
-// stays deleted, as mail_cal_delete. Replies the message's id.
-void mail_cal_answer() {
-  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  std::string uid;
-  bool accept = false;
-  const store::Entry entry =
-      read_mailbox(ic_api, {CandidTypeText{&uid}, CandidTypeBool{&accept}});
-  const store::Mailbox box = require_writable_file(entry);
-  const auto now = static_cast<int64_t>(IC_API::time());
-  const std::string address = entry.local + "@" + mail_domain(ic_api);
-  store::Answer answer;
-  const std::optional<std::string> refused =
-      store::answer_of(box, uid, accept, address, now / 1'000'000'000, answer);
-  if (!refused) IC_API::trap("the invitation could not be read");
-  if (!refused->empty()) IC_API::trap(*refused);
-
-  store::NewOutbox message;
-  message.sent_by = ic_api.get_caller().get_text();
-  // One per event, way and moment, within the 64 bytes: a later click sends
-  // again. The event's uid ends in 64 hex digits of its own.
-  message.client_id = std::string(accept ? "accept-" : "decline-") +
-                      answer.event.substr(answer.event.size() - 32) + "-" +
-                      std::to_string(now);
-  message.to = {answer.organizer};
-  message.subject = answer.subject;
-  message.html_body = "<p>" + address + (accept ? " accepted" : " declined") +
-                      " this invitation.</p>";
-  message.attachments = {
-      {"invite.ics",
-       std::vector<uint8_t>(answer.ics.begin(), answer.ics.end())}};
-  const int64_t id = queue_message(box, message);
-  // A trap from here on takes the message back too
-  const std::optional<bool> done =
-      accept ? store::accept_invitation(box, answer.event)
-             : store::delete_event(box, answer.event);
-  if (!done) IC_API::trap("the invitation could not be answered");
-  ic_api.to_wire(nat64(id));
-  dev_record_cost(__func__);
 }
