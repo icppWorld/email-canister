@@ -181,6 +181,10 @@ type Invitation = record {
     sender : text; // the From address, which nothing verified
     accepted : bool;
     vtimezones : vec TimeZone; // that its times are in
+    // Whom mail_cal_answer sends the answer to; null when it cannot be
+    // answered by mail, as one that came before v0.17.0 until its sender
+    // updates it
+    organizer : opt text;
 };
 type EventRequest = record {
     uid : text;
@@ -301,6 +305,11 @@ service : () -> {
     // Accepts an invitation, for the feed, and sends nothing; true when it
     // was not accepted before
     "mail_cal_accept" : (text, text) -> (bool);
+    // Accepts (true) or declines an invitation, and sends the answer to its
+    // organizer as a calendar reply, in the sent mail; for one date of a
+    // repeat both are for the whole event. Declining deletes the event, as
+    // mail_cal_delete. Replies the message's id.
+    "mail_cal_answer" : (text, text, bool) -> (nat64);
     // Adds the invitation in the message with this uid, unless it is in Spam;
     // false when the calendar has it already. A deleted one is added again, unless
     // its sender has changed or cancelled it since.

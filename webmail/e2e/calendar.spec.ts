@@ -14,6 +14,7 @@ import {
   deliver,
   freshBackend,
   openMail,
+  sentMessage,
   signedIn,
   USER_A,
   waitDrained,
@@ -1245,9 +1246,22 @@ test('an invitation by mail shows, is accepted, and follows its sender', async (
   await expect(dialog(page).getByRole('button', { name: 'Save' })).toHaveCount(
     0
   )
+  await expect(dialog(page)).toContainText(
+    'Accept and Decline send your answer to sender@sender.example'
+  )
   await dialog(page).getByRole('button', { name: 'Accept' }).click()
   await expect(dialog(page)).toBeHidden()
   await expect(party).not.toHaveClass(/unanswered/)
+  // Its organizer is told, from the mailbox
+  const sent = await sentMessage('Accepted: Party')
+  expect(sent?.summary.to).toEqual(['sender@sender.example'])
+  expect(
+    sent?.attachments.map((a) =>
+      Buffer.from(a.content as Uint8Array).toString()
+    )
+  ).toEqual([
+    expect.stringContaining('ATTENDEE;PARTSTAT=ACCEPTED:mailto:alice@'),
+  ])
 
   // Cancelled, it stays until a member deletes it
   await invite('e2e-party', 'Party', { method: 'CANCEL', sequence: 1 })
@@ -1261,8 +1275,27 @@ test('an invitation by mail shows, is accepted, and follows its sender', async (
   await expect(
     dialog(page).getByRole('button', { name: 'Accept' })
   ).toHaveCount(0)
+  await expect(
+    dialog(page).getByRole('button', { name: 'Decline' })
+  ).toHaveCount(0)
   await dialog(page).getByRole('button', { name: 'Delete' }).click()
   await expect(party).toHaveCount(0)
+  await context.close()
+})
+
+test('declining an invitation tells its organizer and deletes it', async ({
+  browser,
+}) => {
+  await invite('e2e-dinner', 'Dinner')
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  const dinner = month(page).getByRole('button', { name: /Dinner/ })
+  await dinner.click()
+  await dialog(page).getByRole('button', { name: 'Decline' }).click()
+  await expect(dialog(page)).toBeHidden()
+  await expect(dinner).toHaveCount(0)
+  const sent = await sentMessage('Declined: Dinner')
+  expect(sent?.summary.to).toEqual(['sender@sender.example'])
   await context.close()
 })
 

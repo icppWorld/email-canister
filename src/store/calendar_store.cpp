@@ -144,6 +144,9 @@ enum InvitationState : int64_t {
   CalledOff = 3
 };
 
+// The subject of an answer, in bytes: the title may be longer
+const size_t k_max_answer_subject = 200;
+
 // An invitation's event has a uid that starts so, and no other event
 const std::string_view k_invitation_prefix = "invitation-";
 
@@ -215,6 +218,27 @@ std::string block_of(const std::vector<std::string> &lines) {
   for (const std::string &line : lines)
     append_line(out, line);
   out.resize(out.size() - 2);
+  return out;
+}
+
+// Whether an answer can go to the organizer, naming the sender's uid of the
+// event: what came before version 8 has neither
+bool answerable(const std::string &organizer, const std::string &source) {
+  return valid_address(organizer) && !source.empty() &&
+         !has_control_character(source);
+}
+
+// A TEXT value unescaped (RFC 5545 3.3.11), on one line
+std::string plain_text(std::string_view s) {
+  std::string out;
+  for (size_t i = 0; i < s.size(); ++i) {
+    if (s[i] == '\\' && i + 1 < s.size()) {
+      const char next = s[++i];
+      out.push_back(next == 'n' || next == 'N' ? ' ' : next);
+    } else {
+      out.push_back(s[i] == '\t' ? ' ' : s[i]);
+    }
+  }
   return out;
 }
 
@@ -487,7 +511,7 @@ std::optional<EventPage> list_events(const Mailbox &box, int64_t from,
                                      int64_t limit, size_t max_bytes) {
   db::Stmt select(box.file,
                   "SELECT id, e.uid, vevent, starts, ends, modified_ns, "
-                  "i.sender, i.state "
+                  "i.sender, i.state, i.organizer, i.source "
                   // The half-open window [from, to): an event that ends at
                   // `from` is over, and one with no length is in it when it
                   // starts there
@@ -519,9 +543,11 @@ std::optional<EventPage> list_events(const Mailbox &box, int64_t from,
       size = e.vevent.size();
       for (const TimeZone &z : *zones)
         size += z.block.size();
-      e.invitation = InvitationInfo{select.column_text(6),
-                                    select.column_integer(7) == Accepted,
-                                    std::move(*zones)};
+      const std::string organizer = select.column_text(8);
+      e.invitation = InvitationInfo{
+          select.column_text(6), select.column_integer(7) == Accepted,
+          std::move(*zones),
+          answerable(organizer, select.column_text(9)) ? organizer : ""};
     }
     // One more than fits says there is more: the page ends before it
     if (static_cast<int64_t>(page.items.size()) == limit ||
@@ -626,6 +652,65 @@ std::optional<bool> accept_invitation(const Mailbox &box,
   return true;
 }
 
+std::optional<std::string> answer_of(const Mailbox &box, const std::string &uid,
+                                     bool accept, const std::string &attendee,
+                                     int64_t now_seconds, Answer &out) {
+  // One date of a repeat is answered with its whole event, when that is here
+  db::Stmt select(box.file,
+                  "SELECT coalesce(w.uid, i.uid), coalesce(w.state, i.state), "
+                  "coalesce(w.sequence, i.sequence), i.organizer, i.source, "
+                  "strftime('%Y%m%dT%H%M%SZ', ?2, 'unixepoch') "
+                  "FROM invitations i LEFT JOIN invitations w "
+                  "ON i.series != '' AND w.uid = i.series WHERE i.uid = ?1");
+  if (!select) return std::nullopt;
+  if (!select.text(1, uid).integer(2, now_seconds).row())
+    return select.failed() ? std::nullopt
+                           : std::optional<std::string>("no such invitation");
+  out.event = select.column_text(0);
+  const int64_t state = select.column_integer(1);
+  const int64_t sequence = select.column_integer(2);
+  out.organizer = select.column_text(3);
+  const std::string source = select.column_text(4);
+  const std::string stamp = select.column_text(5);
+  if (state != Unanswered && state != Accepted) return "no such invitation";
+  if (!answerable(out.organizer, source))
+    return "this invitation cannot be answered by mail";
+  const std::optional<std::vector<std::string>> lines =
+      stored_lines(box.file, out.event);
+  if (!lines) return std::nullopt;
+  std::string summary;
+  for (const std::string &line : *lines) {
+    if (line == "STATUS:CANCELLED") return "the invitation is cancelled";
+    if (line.compare(0, 8, "SUMMARY:") == 0) summary = line.substr(8);
+  }
+
+  out.subject = std::string(accept ? "Accepted: " : "Declined: ") +
+                (summary.empty() ? "(no title)" : plain_text(summary));
+  // Within a header's line, cut inside no character
+  size_t cut = std::min<size_t>(out.subject.size(), k_max_answer_subject);
+  while (cut < out.subject.size() &&
+         (static_cast<unsigned char>(out.subject[cut]) & 0xC0) == 0x80)
+    --cut;
+  out.subject.resize(cut);
+  std::vector<std::string> reply = {"BEGIN:VCALENDAR",
+                                    "PRODID:-//email-canister//calendar//EN",
+                                    "VERSION:2.0",
+                                    "METHOD:REPLY",
+                                    "BEGIN:VEVENT",
+                                    "UID:" + source,
+                                    "DTSTAMP:" + stamp,
+                                    "SEQUENCE:" + std::to_string(sequence),
+                                    "ORGANIZER:mailto:" + out.organizer,
+                                    std::string("ATTENDEE;PARTSTAT=") +
+                                        (accept ? "ACCEPTED" : "DECLINED") +
+                                        ":mailto:" + attendee};
+  if (!summary.empty()) reply.push_back("SUMMARY:" + summary);
+  reply.push_back("END:VEVENT");
+  reply.push_back("END:VCALENDAR");
+  out.ics = block_of(reply) + "\r\n";
+  return "";
+}
+
 // Marks the event cancelled, and the dates of a repeat with it
 static bool call_off(sqlite3 *file, const std::string &uid,
                      const ingest::Invitation &invitation, int64_t now_ns) {
@@ -658,9 +743,13 @@ static bool put_row(sqlite3 *file, const std::string &uid,
                     const ingest::Invitation &invitation, int64_t state) {
   db::Stmt row(file,
                "INSERT INTO invitations(uid, sender, series, date, sequence, "
-               "stamp, state) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7) "
+               "stamp, state, organizer, source) "
+               "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) "
+               // A row from before version 8 gets its organizer and source:
+               // they are in its uid, so no other ones come
                "ON CONFLICT(uid) DO UPDATE SET sequence = ?5, stamp = ?6, "
-               "state = iif(state >= 2, ?7, state)");
+               "state = iif(state >= 2, ?7, state), organizer = ?8, "
+               "source = ?9");
   return row && row.text(1, uid)
                     .text(2, invitation.sender)
                     .text(3, series)
@@ -668,6 +757,8 @@ static bool put_row(sqlite3 *file, const std::string &uid,
                     .integer(5, invitation.sequence)
                     .integer(6, invitation.stamp)
                     .integer(7, state)
+                    .text(8, invitation.organizer)
+                    .text(9, invitation.uid)
                     .done();
 }
 

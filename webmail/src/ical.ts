@@ -38,6 +38,7 @@ export type EventFields = {
     sender: string
     state: 'unanswered' | 'accepted' | 'cancelled'
     repeats: boolean
+    organizer: string | null // whom an answer goes to, when it can be sent
   } | null
 }
 
@@ -376,6 +377,7 @@ function shownAs(
                   ? 'accepted'
                   : 'unanswered',
             repeats: event.isRecurring(),
+            organizer: invitation.organizer[0] ?? null,
           }
         : null,
     },

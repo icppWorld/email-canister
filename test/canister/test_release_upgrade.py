@@ -3,13 +3,14 @@ release's wasm, from GitHub and checked by its sha256, takes mail, and is then
 upgraded to this build.
 
 From v0.5.0, this build takes control.db to its schema, and its pump takes each
-mailbox file to its schema, 7. The mail, its folders and flags, and the blocks stay,
+mailbox file to its schema, 8. The mail, its folders and flags, and the blocks stay,
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
 From v0.16.0, the last final release with a backend of its own, the mailbox
-files keep schema 7. The mail, the calendar and its secret address stay, and
-so do an accepted invitation, which its sender's update still finds, the
+files go from schema 7 to 8. The mail, the calendar and its secret address
+stay, and so do an accepted invitation, which its sender's update still finds
+and gives the organizer that an answer needs, the
 windows a member set and the mail a member keeps for ever, which the first
 cleanup after the upgrade leaves in the Inbox while it moves the rest of the
 old Inbox mail to Trash.
@@ -258,9 +259,11 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
         USER_A,
     )
     # The invitation accepted before is still accepted, and its sender's update
-    # finds it
+    # finds it, and brings the organizer an answer goes to
     assert "accepted = true" in invitations()
+    assert "organizer = null" in invitations()
     send_invitation(ics("before@sender.example", "Moved", sequence=1))
+    assert 'organizer = opt "org@sender.example"' in invitations()
     assert invited in uids_in(invitations())
     assert "SUMMARY:Moved" in invitations() and "SUMMARY:Before" not in invitations()
     assert "accepted = true" in invitations()

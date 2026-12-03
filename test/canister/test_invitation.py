@@ -23,10 +23,12 @@ from .support import (
     DOMAIN,
     OK,
     add_mailbox,
+    blob_of,
     call,
     deliver,
     icp,
     mail,
+    text,
     wait_until_drained,
 )
 from .test_calendar import FOREVER, feed, listed, put, token_of, uids_in, vevent
@@ -863,7 +865,7 @@ def fill(at: int) -> None:
         "RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < "
         "500) INSERT INTO events(uid, vevent, starts, ends, modified_ns) "
         f"SELECT 'fill-' || i, '', {at} + i, {at} + i, 0 FROM n; "
-        "INSERT INTO invitations SELECT uid, 's', '', '', 0, 0, 0 "
+        "INSERT INTO invitations SELECT uid, 's', '', '', 0, 0, 0, '', '' "
         'FROM events")',
     )
 
@@ -889,7 +891,7 @@ def test__a_full_calendar_takes_a_changed_date_of_an_accepted_repeat() -> None:
     call(
         "dev_file_exec",
         '("alice", "INSERT INTO invitations '
-        "VALUES('fill-1', 's', '', '', 0, 0, 0)\")",
+        "VALUES('fill-1', 's', '', '', 0, 0, 0, '', '')\")",
     )
     send(one_date("busy@sender.example", 23))
     assert "DTSTART:20261203T230000Z" in listed(0, FOREVER, limit=200)
@@ -905,7 +907,7 @@ def test__a_date_that_makes_room_stays_out_of_its_repeat() -> None:
         f'("alice", "UPDATE events SET starts = 1, ends = 1 WHERE uid != \'{uid}\'; '
         "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n "
         "WHERE i < 498) INSERT INTO invitations "
-        "SELECT 'fill-' || i, 's', '', '', 0, 0, 0 FROM n\")",
+        "SELECT 'fill-' || i, 's', '', '', 0, 0, 0, '', '' FROM n\")",
     )
     send(ics("more@sender.example", "More"))
     assert "SUMMARY:More" in events() and "SUMMARY:Moved" not in events()
@@ -916,3 +918,129 @@ def test__calendars_are_apart() -> None:
     send(ics("apart@sender.example"))
     uid = only_event()
     assert "(false)" in mail("mail_cal_accept", "bob", f'("{uid}")', USER_B)
+
+
+# Answers by mail. The first test runs before any bridge is set: the canister is
+# reinstalled for this module, and these tests run in the file's order.
+
+
+def answer(uid: str, accept: bool = True) -> str:
+    return mail("mail_cal_answer", "alice", f'("{uid}", {str(accept).lower()})', USER_A)
+
+
+def answered(uid: str, accept: bool = True) -> Tuple[str, str]:
+    """The answer's sent message, and its calendar"""
+    output = answer(uid, accept)
+    found = re.search(r"\(([\d_]+)\s*(?::\s*nat64)?,?\s*\)", output)
+    assert found, output
+    sent = mail("mail_outbox_get", "alice", f"({found.group(1)} : nat64)", USER_A)
+    assert 'filename = "invite.ics"' in sent
+    return sent, blob_of(sent, "content").decode()
+
+
+def test__a_refused_answer_leaves_the_invitation_unanswered() -> None:
+    send(ics("nobridge@sender.example"))
+    uid = only_event()
+    assert "sending is not configured" in answer(uid)
+    assert "accepted = false" in events()
+
+
+@pytest.fixture
+def bridge() -> None:
+    # Nothing receives what it is sent: the message only waits in the outbox
+    call("admin_set_bridge", '(principal "aaaaa-aa")')
+
+
+def test__accepting_sends_the_answer_to_the_organizer(bridge: None) -> None:
+    token = address()
+    send(ics("yes@sender.example", "Lunch\\, then a walk"))
+    uid = only_event()
+    assert 'organizer = opt "org@sender.example"' in events()
+    sent, reply = answered(uid)
+    assert 'to = vec { "org@sender.example" }' in sent
+    assert 'subject = "Accepted: Lunch, then a walk"' in sent
+    assert f"alice@{DOMAIN} accepted this invitation." in sent
+    lines = reply.replace("\r\n ", "").split("\r\n")
+    assert lines[:5] == [
+        "BEGIN:VCALENDAR",
+        "PRODID:-//email-canister//calendar//EN",
+        "VERSION:2.0",
+        "METHOD:REPLY",
+        "BEGIN:VEVENT",
+    ]
+    assert "UID:yes@sender.example" in lines and "SEQUENCE:0" in lines
+    assert "ORGANIZER:mailto:org@sender.example" in lines
+    assert f"ATTENDEE;PARTSTAT=ACCEPTED:mailto:alice@{DOMAIN}" in lines
+    assert "SUMMARY:Lunch\\, then a walk" in lines
+    assert re.fullmatch(r"DTSTAMP:\d{8}T\d{6}Z", lines[6]), lines
+    assert reply.endswith("END:VEVENT\r\nEND:VCALENDAR\r\n")
+    assert "accepted = true" in events() and "SUMMARY:Lunch" in feed(token)
+
+
+def test__declining_sends_the_answer_and_deletes_the_event(bridge: None) -> None:
+    send(ics("no@sender.example", sequence=2))
+    uid = only_event()
+    sent, reply = answered(uid, accept=False)
+    assert 'subject = "Declined: Test invite"' in sent
+    assert f"ATTENDEE;PARTSTAT=DECLINED:mailto:alice@{DOMAIN}" in reply
+    assert "SEQUENCE:2\r\n" in reply
+    assert uids_in(events()) == []
+    # It stays deleted when its sender changes it
+    send(ics("no@sender.example", "Changed", sequence=3))
+    assert uids_in(events()) == []
+    assert "no such invitation" in answer(uid)
+
+
+def test__a_date_of_a_repeat_is_answered_with_its_whole_event(bridge: None) -> None:
+    send(ics("each@sender.example", "Each", extra=DAILY))
+    whole = only_event()
+    send(one_date("each@sender.example", 23))
+    (date,) = set(uids_in(events())) - {whole}
+    _, reply = answered(date)
+    assert "UID:each@sender.example" in reply and "RECURRENCE-ID" not in reply
+    assert "SUMMARY:Each" in reply and "SEQUENCE:0" in reply
+    assert "accepted = false" not in events()
+
+
+def test__an_invitation_with_no_organizer_to_answer_is_accepted_alone(
+    bridge: None,
+) -> None:
+    send(ics("noone@sender.example", organizer="mailto:nobody"))
+    uid = only_event()
+    assert "organizer = null" in events()
+    assert "cannot be answered by mail" in answer(uid)
+    assert "(true)" in accept(uid)
+
+
+def test__a_cancelled_invitation_is_not_answered(bridge: None) -> None:
+    send(ics("off@sender.example"))
+    uid = only_event()
+    send(ics("off@sender.example", method="CANCEL", sequence=1))
+    assert "the invitation is cancelled" in answer(uid)
+    assert "no such invitation" in answer("no-such")
+
+
+def test__an_invitation_from_before_answers_once_its_sender_updates_it(
+    bridge: None,
+) -> None:
+    send(ics("old@sender.example"))
+    uid = only_event()
+    # As the schema's upgrade leaves it
+    call(
+        "dev_file_exec",
+        "(\"alice\", \"UPDATE invitations SET organizer = '', source = ''\")",
+    )
+    assert "organizer = null" in events()
+    assert "cannot be answered by mail" in answer(uid)
+    send(ics("old@sender.example", "Moved", sequence=1))
+    assert 'organizer = opt "org@sender.example"' in events()
+    _, reply = answered(uid)
+    assert "UID:old@sender.example" in reply and "SUMMARY:Moved" in reply
+
+
+def test__a_long_title_makes_a_short_subject(bridge: None) -> None:
+    send(ics("long@sender.example", "é" * 400))
+    sent, reply = answered(only_event())
+    subject = text(sent, "subject")
+    assert subject == "Accepted: " + "é" * 95
+    assert "é" * 400 in reply.replace("\r\n ", "")

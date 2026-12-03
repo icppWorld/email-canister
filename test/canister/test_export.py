@@ -160,6 +160,7 @@ def test__nothing_changes_the_file_while_it_is_downloaded() -> None:
         ),
         ("mail_cal_delete", '("x")'),
         ("mail_cal_accept", '("x")'),
+        ("mail_cal_answer", '("x", true)'),
         ("mail_cal_add", "(1 : nat64)"),
         ("mail_cal_feed_reset", "()"),
         ("mail_cal_feed_stop", "()"),

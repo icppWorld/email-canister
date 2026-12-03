@@ -37,6 +37,9 @@ CandidType invitation_value(const store::InvitationInfo &info) {
   r.append("sender", CandidTypeText{info.sender});
   r.append("accepted", CandidTypeBool{info.accepted});
   r.append("vtimezones", CandidTypeVecOf(zone_value(store::TimeZone{}), zones));
+  std::optional<std::string> organizer;
+  if (!info.organizer.empty()) organizer = info.organizer;
+  r.append("organizer", CandidTypeOptText{organizer});
   return r;
 }
 

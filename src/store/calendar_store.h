@@ -37,6 +37,8 @@ struct InvitationInfo {
   std::string sender; // the From address
   bool accepted{false};
   std::vector<TimeZone> zones; // that its times are in
+  // Whom an answer goes to, or empty when it cannot be answered by mail
+  std::string organizer;
 };
 
 struct Event {
@@ -75,6 +77,23 @@ std::optional<bool> delete_event(const Mailbox &box, const std::string &uid);
 // Whether it was not answered yet, or nullopt when the database failed.
 std::optional<bool> accept_invitation(const Mailbox &box,
                                       const std::string &uid);
+
+// An answer to an invitation, for its organizer
+struct Answer {
+  // The uid of the event it is about: for one date of a repeat, the whole
+  // event's, as the answer is for all its dates
+  std::string event;
+  std::string organizer; // whom it goes to
+  std::string subject;
+  std::string ics; // a METHOD:REPLY calendar (RFC 5546)
+};
+
+// The answer of `attendee`, an address, accepting or declining the invitation
+// with this uid, written at `now_seconds`. Returns why there is none, or
+// nullopt when the database failed; empty when `out` holds it.
+std::optional<std::string> answer_of(const Mailbox &box, const std::string &uid,
+                                     bool accept, const std::string &attendee,
+                                     int64_t now_seconds, Answer &out);
 
 // Adds, updates or cancels the event of an invitation that came in the
 // message `message_uid`, in the caller's write. An update or a
