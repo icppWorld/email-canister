@@ -22,6 +22,7 @@ import {
   asAlice,
   backend,
   bodyOf,
+  bodyShown,
   callsTo,
   compose,
   deliver,
@@ -2145,6 +2146,7 @@ test('a refused delete in Sent shows at once, while the list reloads, and leaves
   await expect(sent.getByRole('alert')).toBeVisible()
   // A delete from the reader that goes through clears the refusal
   await messageRow(page, 'Sundew 1').click()
+  await bodyShown(page)
   await page
     .locator('article.reader')
     .getByRole('button', { name: 'Delete', exact: true })
@@ -2188,6 +2190,7 @@ test('deleting mail waiting to be sent says it is then not sent', async ({
     const dialogs = answer(page, false, false, true)
     // The reader's own Delete warns too
     await messageRow(page, 'Waiting sumac').click()
+    await bodyShown(page)
     await page
       .locator('article.reader')
       .getByRole('button', { name: 'Delete', exact: true })

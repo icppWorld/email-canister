@@ -544,6 +544,11 @@ export const folder = navItem
 
 export const reader = (page: Page) => page.locator('article.reader')
 
+// Waits until the open message's body is shown. In CI, a confirm opened while
+// the reader's frames still loaded was closed before the test could answer it.
+export const bodyShown = (page: Page) =>
+  expect(reader(page).locator('iframe.body')).toHaveAttribute('data-fit', /./)
+
 // The open message to Spam, once it has loaded: Reply waits for that
 export async function spamFromReader(page: Page): Promise<void> {
   await expect(
