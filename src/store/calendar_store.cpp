@@ -236,6 +236,59 @@ std::string plain_text(std::string_view s) {
   return out;
 }
 
+std::string lower_ascii(std::string s) {
+  for (char &c : s) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  }
+  return s;
+}
+
+// A content line's name, in upper case, its parameters as written, quotes
+// and all, and its value, or nullopt when it has no value
+struct Parts {
+  std::string name;
+  std::vector<std::string> params;
+  std::string value;
+};
+
+std::optional<Parts> parts_of(const std::string &line) {
+  Parts out;
+  bool named = false;
+  bool quoted = false;
+  size_t start = 0;
+  for (size_t i = 0; i < line.size(); ++i) {
+    const char c = line[i];
+    if (c == '"') quoted = !quoted;
+    if (quoted || (c != ';' && c != ':')) continue;
+    const std::string piece = line.substr(start, i - start);
+    if (named) out.params.push_back(piece);
+    else out.name = ingest::upper_ascii(piece);
+    named = true;
+    start = i + 1;
+    if (c == ':') {
+      out.value = line.substr(start);
+      return out;
+    }
+  }
+  return std::nullopt;
+}
+
+// mailto:Someone@example.org as someone@example.org
+std::string address_in(const std::string &value) {
+  std::string out = lower_ascii(value);
+  const std::string scheme = "mailto:";
+  if (out.compare(0, scheme.size(), scheme) == 0)
+    out = out.substr(scheme.size());
+  return out;
+}
+
+// Whether the line opens (1) or closes (-1) a component, or neither (0)
+int edge_of(const std::string &line) {
+  if (!component_of(line, "BEGIN").empty()) return 1;
+  if (!component_of(line, "END").empty()) return -1;
+  return 0;
+}
+
 std::string digest(const std::string &text) {
   return sha256_hex(reinterpret_cast<const uint8_t *>(text.data()),
                     text.size());
@@ -278,9 +331,10 @@ void replace_all(std::string &text, const std::string &from,
 // Removes the event; db::changes() then says whether there was one
 bool remove_event(sqlite3 *file, const std::string &uid) {
   db::Stmt zones(file, "DELETE FROM invitation_zones WHERE uid = ?");
+  db::Stmt answers(file, "DELETE FROM guest_answers WHERE uid = ?");
   db::Stmt event(file, "DELETE FROM events WHERE uid = ?");
-  return zones && event && zones.text(1, uid).done() &&
-         event.text(1, uid).done();
+  return zones && answers && event && zones.text(1, uid).done() &&
+         answers.text(1, uid).done() && event.text(1, uid).done();
 }
 
 bool remove_invitation(sqlite3 *file, const std::string &uid) {
@@ -720,6 +774,167 @@ std::optional<std::string> answer_of(const Mailbox &box, const std::string &uid,
   reply.push_back("END:VCALENDAR");
   out.ics += block_of(reply) + "\r\n";
   return "";
+}
+
+std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
+                                     const std::string &organizer,
+                                     const std::vector<std::string> &guests,
+                                     bool cancel, int64_t now_seconds,
+                                     Invite &out) {
+  if (guests.empty()) return "the event has no guests to send to";
+  if (guests.size() > k_max_guests)
+    return "too many guests: at most " + std::to_string(k_max_guests);
+  if (uid.compare(0, k_invitation_prefix.size(), k_invitation_prefix) == 0)
+    return "the event is an invitation, which only its sender sends";
+  db::Stmt select(box.file, "SELECT vevent, "
+                            "strftime('%Y%m%dT%H%M%SZ', ?2, 'unixepoch') "
+                            "FROM events WHERE uid = ?1");
+  if (!select) return std::nullopt;
+  if (!select.text(1, uid).integer(2, now_seconds).row())
+    return select.failed() ? std::nullopt
+                           : std::optional<std::string>("no such event");
+  const std::string block = select.column_text(0);
+  const std::string stamp = select.column_text(1);
+  const std::string own = lower_ascii(organizer);
+  bool organized = false;
+  std::vector<std::string> attendees;
+  std::vector<std::string> times;
+  std::string organizer_line;
+  std::string summary;
+  // The event's own lines, not those of an alarm in it
+  const std::vector<std::string> lines = unfolded(lines_of(block));
+  int depth = 0;
+  for (size_t i = 1; i + 1 < lines.size(); ++i) {
+    depth += edge_of(lines[i]);
+    if (depth != 0 || edge_of(lines[i]) != 0) continue;
+    const std::optional<Parts> parts = parts_of(lines[i]);
+    if (!parts) continue;
+    if (parts->name == "ORGANIZER") {
+      organized = address_in(parts->value) == own;
+      organizer_line = lines[i];
+    } else if (parts->name == "ATTENDEE") {
+      attendees.push_back(address_in(parts->value));
+    } else if (parts->name == "SEQUENCE") {
+      const std::string &n = parts->value;
+      if (n.empty() || n.size() > 9 ||
+          !std::all_of(n.begin(), n.end(),
+                       [](char c) { return c >= '0' && c <= '9'; }))
+        return "the event's SEQUENCE is not a number";
+      out.sequence = std::stoll(n);
+    } else if (parts->name == "SUMMARY") {
+      summary = parts->value;
+    } else if (parts->name == "DTSTART" || parts->name == "DTEND" ||
+               parts->name == "DURATION" || parts->name == "RRULE" ||
+               parts->name == "RDATE" || parts->name == "EXDATE") {
+      times.push_back(lines[i]);
+    }
+  }
+  if (!organized) return "the event is not organized from this mailbox";
+  for (const std::string &guest : guests) {
+    const std::string address = lower_ascii(guest);
+    if (!valid_address(address)) return "invalid address: " + guest;
+    if (address == own) return "the organizer is not one of the guests";
+    // A guest taken off the event is told it is cancelled
+    if (!cancel && std::find(attendees.begin(), attendees.end(), address) ==
+                       attendees.end())
+      return guest + " is not a guest of the event";
+  }
+  db::Stmt select_zones(box.file,
+                        "SELECT z.block FROM zones z JOIN event_zones n ON "
+                        "n.tzid = z.tzid JOIN events e ON e.id = n.event_id "
+                        "WHERE e.uid = ? ORDER BY z.tzid");
+  if (!select_zones) return std::nullopt;
+  select_zones.text(1, uid);
+  std::string zones;
+  while (select_zones.row()) {
+    zones += select_zones.column_text(0);
+    zones += "\r\n";
+  }
+  if (select_zones.failed()) return std::nullopt;
+
+  out.title = plain_text(summary);
+  out.ics =
+      block_of({"BEGIN:VCALENDAR", "PRODID:-//email-canister//calendar//EN",
+                "VERSION:2.0", cancel ? "METHOD:CANCEL" : "METHOD:REQUEST"}) +
+      "\r\n" + zones;
+  if (cancel) {
+    // A later version than any the guests had
+    std::vector<std::string> cancelled = {
+        "BEGIN:VEVENT", "UID:" + uid, "DTSTAMP:" + stamp,
+        "SEQUENCE:" + std::to_string(out.sequence + 1), organizer_line};
+    for (const std::string &guest : guests)
+      cancelled.push_back("ATTENDEE:mailto:" + lower_ascii(guest));
+    cancelled.insert(cancelled.end(), times.begin(), times.end());
+    if (!summary.empty()) cancelled.push_back("SUMMARY:" + summary);
+    cancelled.push_back("STATUS:CANCELLED");
+    cancelled.push_back("END:VEVENT");
+    out.ics += block_of(cancelled);
+  } else {
+    out.ics += block;
+  }
+  out.ics += "\r\nEND:VCALENDAR\r\n";
+  return "";
+}
+
+Applied apply_reply(sqlite3 *file, const ingest::Reply &reply, int64_t now_ns) {
+  if (reply.uid.compare(0, k_invitation_prefix.size(), k_invitation_prefix) ==
+      0)
+    return Applied::Unchanged;
+  std::string block;
+  {
+    db::Stmt read(file, "SELECT vevent FROM events WHERE uid = ?");
+    if (!read) return Applied::Failed;
+    if (!read.text(1, reply.uid).row())
+      return read.failed() ? Applied::Failed : Applied::Unchanged;
+    block = read.column_text(0);
+  }
+  {
+    db::Stmt last(file, "SELECT stamp FROM guest_answers "
+                        "WHERE uid = ? AND guest = ?");
+    if (!last) return Applied::Failed;
+    if (last.text(1, reply.uid).text(2, reply.guest).row()) {
+      if (last.column_integer(0) >= reply.stamp) return Applied::Unchanged;
+    } else if (last.failed()) {
+      return Applied::Failed;
+    }
+  }
+  // The guest's line, with the answer in place of the one before
+  std::vector<std::string> lines = unfolded(lines_of(block));
+  bool organized = false;
+  bool found = false;
+  int depth = 0;
+  for (size_t i = 1; i + 1 < lines.size(); ++i) {
+    depth += edge_of(lines[i]);
+    if (depth != 0 || edge_of(lines[i]) != 0) continue;
+    const std::optional<Parts> parts = parts_of(lines[i]);
+    if (!parts) continue;
+    if (parts->name == "ORGANIZER") organized = true;
+    if (parts->name != "ATTENDEE" || address_in(parts->value) != reply.guest)
+      continue;
+    std::string line = "ATTENDEE";
+    for (const std::string &param : parts->params) {
+      if (ingest::upper_ascii(param.substr(0, 9)) != "PARTSTAT=")
+        line += ";" + param;
+    }
+    lines[i] = line + ";PARTSTAT=" + reply.answer + ":" + parts->value;
+    found = true;
+  }
+  if (!organized || !found) return Applied::Unchanged;
+  const std::string written = block_of(lines);
+  if (written.size() > k_max_event_bytes) return Applied::Refused;
+  db::Stmt update(
+      file, "UPDATE events SET vevent = ?, modified_ns = ? WHERE uid = ?");
+  db::Stmt record(file, "INSERT INTO guest_answers(uid, guest, stamp) "
+                        "VALUES(?1, ?2, ?3) ON CONFLICT(uid, guest) "
+                        "DO UPDATE SET stamp = ?3");
+  if (!update || !record ||
+      !update.text(1, written).integer(2, now_ns).text(3, reply.uid).done() ||
+      !record.text(1, reply.uid)
+           .text(2, reply.guest)
+           .integer(3, reply.stamp)
+           .done())
+    return Applied::Failed;
+  return Applied::Changed;
 }
 
 // The row of an invitation. One deleted or called off before gets `state`.

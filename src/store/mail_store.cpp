@@ -274,6 +274,24 @@ invitation_in(const MimeSummary &summary, const std::string &envelope_from) {
       envelope_from.substr(envelope_from.rfind('@') + 1));
 }
 
+// A guest's answer in a message from the guest's own address, delivered by
+// the domain of that address or one under it, whose SPF the gateway checks
+static std::optional<ingest::Reply> reply_in(const MimeSummary &summary,
+                                             const std::string &envelope_from) {
+  if (summary.calendar == nullptr || summary.sender_address == nullptr ||
+      !valid_address(summary.sender_address) || !valid_address(envelope_from))
+    return std::nullopt;
+  const std::string from = ingest::upper_ascii(summary.sender_address);
+  const std::string own = from.substr(from.rfind('@') + 1);
+  const std::string domain =
+      ingest::upper_ascii(envelope_from.substr(envelope_from.rfind('@') + 1));
+  if (domain != own && (domain.size() <= own.size() ||
+                        domain.compare(domain.size() - own.size() - 1,
+                                       std::string::npos, "." + own) != 0))
+    return std::nullopt;
+  return ingest::read_reply(summary.calendar, summary.sender_address);
+}
+
 // The attempt claimed for message `id`, if it is still the one claimed
 static bool give_back_parse_attempt(int64_t mailbox, int64_t id) {
   db::Stmt back(db::control(),
@@ -361,6 +379,7 @@ bool process(int64_t mailbox, int64_t id) {
   const int64_t attachments = summary.attachments;
   const std::optional<ingest::Invitation> invitation =
       invitation_in(summary, envelope_from);
+  const std::optional<ingest::Reply> reply = reply_in(summary, envelope_from);
   mime_summary_free(&summary);
   // Mail from a blocked From address goes to Spam, as the move sends mail
   // from a blocked envelope sender there, unless a member put it in the
@@ -414,6 +433,10 @@ bool process(int64_t mailbox, int64_t id) {
     ok = apply_invitation(box.file, uid, *invitation,
                           static_cast<int64_t>(IC_API::time()),
                           false) != Applied::Failed;
+  // So does a guest's answer to a member's event
+  if (ok && reply && folder == Inbox && !*spam)
+    ok = apply_reply(box.file, *reply, static_cast<int64_t>(IC_API::time())) !=
+         Applied::Failed;
   return ok && write.commit();
 }
 

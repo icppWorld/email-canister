@@ -321,6 +321,16 @@ DELETE FROM invitations WHERE series IN (SELECT uid FROM invitations WHERE state
 DELETE FROM invitation_zones WHERE uid IN (SELECT uid FROM invitations WHERE state = 3);
 DELETE FROM events WHERE uid IN (SELECT uid FROM invitations WHERE state = 3);
 )sql",
+    // Version 10: when each guest of a member's event last answered, so that
+    // an older answer that comes later changes nothing
+    R"sql(
+CREATE TABLE guest_answers(
+  uid TEXT NOT NULL, -- the event's
+  guest TEXT NOT NULL, -- the address, in lower case
+  stamp INTEGER NOT NULL, -- the answer's DTSTAMP, in UTC seconds
+  PRIMARY KEY(uid, guest)
+) WITHOUT ROWID;
+)sql",
 };
 
 // The changes to control.db after version 1: step i takes it from version

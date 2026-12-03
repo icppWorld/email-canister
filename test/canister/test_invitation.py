@@ -78,7 +78,8 @@ def clean() -> None:
     call(
         "dev_file_exec",
         '("alice", "DELETE FROM events; DELETE FROM invitations; '
-        'DELETE FROM invitation_zones; DELETE FROM blocked")',
+        "DELETE FROM invitation_zones; DELETE FROM blocked; "
+        'DELETE FROM guest_answers")',
     )
     mail("mail_cal_feed_stop", "alice", "()", USER_A)
 
@@ -943,7 +944,11 @@ def answer(uid: str, accept: bool = True) -> str:
 def answered(uid: str, accept: bool = True) -> Tuple[str, str]:
     """The answer's sent message, and its calendar, with each byte that is no
     UTF-8 as a surrogate"""
-    output = answer(uid, accept)
+    return sent_calendar(answer(uid, accept))
+
+
+def sent_calendar(output: str) -> Tuple[str, str]:
+    """The sent message whose id a call replied, and its calendar"""
     found = re.search(r"\(([\d_]+)\s*(?::\s*nat64)?,?\s*\)", output)
     assert found, output
     sent = mail("mail_outbox_get", "alice", f"({found.group(1)} : nat64)", USER_A)
@@ -1116,3 +1121,256 @@ def test__a_long_title_makes_a_short_subject(bridge: None) -> None:
     subject = text(sent, "subject")
     assert subject == "Accepted: " + "é" * 95
     assert "é" * 400 in reply.replace("\r\n ", "")
+
+
+# A member's events with guests: invitations and cancellations sent from the
+# mailbox, and the guests' answers by mail
+
+GUESTS = ("guest@guest.example", "two@guest.example")
+
+
+def put_with_guests(
+    uid: str = "party",
+    sequence: int = 0,
+    guests: Tuple[str, ...] = GUESTS,
+    organizer: Optional[str] = f"alice@{DOMAIN}",
+    extra: Optional[List[str]] = None,
+) -> None:
+    lines = [
+        "BEGIN:VEVENT",
+        f"UID:{uid}",
+        "DTSTAMP:20261202T120000Z",
+        f"SEQUENCE:{sequence}",
+        "DTSTART:20261210T180000Z",
+        "DTEND:20261210T190000Z",
+        "SUMMARY:Party",
+        *([f"ORGANIZER:mailto:{organizer}"] if organizer else []),
+        *(f"ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{g}" for g in guests),
+        *(extra or []),
+        "END:VEVENT",
+    ]
+    assert put(uid, "\r\n".join(lines), zones=[]) == "()"
+
+
+def to_guests(uid: str, guests: Tuple[str, ...], cancel: bool = False) -> str:
+    method = "mail_cal_uninvite" if cancel else "mail_cal_invite"
+    names = "; ".join(f'"{g}"' for g in guests)
+    return mail(method, "alice", f'("{uid}", vec {{ {names} }})', USER_A)
+
+
+def test__guests_are_sent_the_event_as_an_invitation(bridge: None) -> None:
+    put_with_guests()
+    sent, invite = sent_calendar(to_guests("party", ("guest@guest.example",)))
+    assert 'to = vec { "guest@guest.example" }' in sent
+    assert 'subject = "Invitation: Party"' in sent
+    assert f"alice@{DOMAIN} invites you to this event: <b>Party</b>" in sent
+    lines = invite.replace("\r\n ", "").split("\r\n")
+    assert lines[:5] == [
+        "BEGIN:VCALENDAR",
+        "PRODID:-//email-canister//calendar//EN",
+        "VERSION:2.0",
+        "METHOD:REQUEST",
+        "BEGIN:VEVENT",
+    ]
+    assert f"ORGANIZER:mailto:alice@{DOMAIN}" in lines
+    assert "ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:two@guest.example" in lines
+    assert invite.endswith("END:VEVENT\r\nEND:VCALENDAR\r\n")
+    # A change is sent as one
+    put_with_guests(sequence=1)
+    sent, _ = sent_calendar(to_guests("party", GUESTS))
+    assert 'subject = "Updated invitation: Party"' in sent
+
+
+def test__an_invitation_carries_its_event_s_zone(bridge: None) -> None:
+    block = "\r\n".join(
+        [
+            "BEGIN:VEVENT",
+            "UID:zoned-party",
+            "DTSTAMP:20261202T120000Z",
+            "DTSTART;TZID=Europe/Amsterdam:20261210T180000",
+            "DTEND;TZID=Europe/Amsterdam:20261210T190000",
+            f"ORGANIZER:mailto:alice@{DOMAIN}",
+            "ATTENDEE:mailto:guest@guest.example",
+            "END:VEVENT",
+        ]
+    )
+    assert put("zoned-party", block) == "()"
+    _, invite = sent_calendar(to_guests("zoned-party", ("guest@guest.example",)))
+    lines = invite.replace("\r\n ", "").split("\r\n")
+    assert lines[4] == "BEGIN:VTIMEZONE" and "TZID:Europe/Amsterdam" in lines
+    assert lines.index("END:VTIMEZONE") < lines.index("BEGIN:VEVENT")
+
+
+def test__an_invitation_goes_only_to_its_event_s_guests(bridge: None) -> None:
+    put_with_guests()
+    assert "is not a guest of the event" in to_guests(
+        "party", ("stranger@guest.example",)
+    )
+    assert "the organizer is not one of the guests" in to_guests(
+        "party", (f"alice@{DOMAIN}",)
+    )
+    assert "invalid address" in to_guests("party", ("no address",))
+    assert "no guests" in to_guests("party", ())
+    many = tuple(f"g{i}@guest.example" for i in range(51))
+    assert "too many guests" in to_guests("party", many)
+    assert "no such event" in to_guests("nothing", ("guest@guest.example",))
+    # Only from the mailbox that organizes it, and an alarm's attendee is none
+    put_with_guests("theirs", organizer="someone@else.example")
+    assert "not organized from this mailbox" in to_guests(
+        "theirs", ("guest@guest.example",)
+    )
+    put_with_guests("unorganized", organizer=None)
+    assert "not organized from this mailbox" in to_guests(
+        "unorganized", ("guest@guest.example",)
+    )
+    put_with_guests(
+        "alarmed",
+        guests=(),
+        extra=[
+            "BEGIN:VALARM",
+            "ACTION:EMAIL",
+            "ATTENDEE:mailto:guest@guest.example",
+            "TRIGGER:-PT15M",
+            "END:VALARM",
+        ],
+    )
+    assert "is not a guest of the event" in to_guests(
+        "alarmed", ("guest@guest.example",)
+    )
+    # An invitation is its sender's to send
+    send(ics("theirs@sender.example"))
+    (invited,) = [u for u in uids_in(events()) if u.startswith("invitation-")]
+    assert "only its sender sends" in to_guests(invited, ("guest@guest.example",))
+
+
+def test__guests_taken_off_are_told_it_is_cancelled(bridge: None) -> None:
+    put_with_guests(sequence=3, guests=("guest@guest.example",))
+    sent, cancel = sent_calendar(
+        to_guests("party", ("two@guest.example",), cancel=True)
+    )
+    assert 'to = vec { "two@guest.example" }' in sent
+    assert 'subject = "Cancelled: Party"' in sent
+    lines = cancel.replace("\r\n ", "").split("\r\n")
+    assert lines[3] == "METHOD:CANCEL"
+    event = lines[lines.index("BEGIN:VEVENT") : lines.index("END:VEVENT")]
+    assert event[:3] == ["BEGIN:VEVENT", "UID:party", event[2]]
+    assert re.fullmatch(r"DTSTAMP:\d{8}T\d{6}Z", event[2])
+    # Later than the version the guest had
+    assert "SEQUENCE:4" in event
+    assert f"ORGANIZER:mailto:alice@{DOMAIN}" in event
+    assert "ATTENDEE:mailto:two@guest.example" in event
+    assert "ATTENDEE:mailto:guest@guest.example" not in "\r\n".join(event)
+    assert "DTSTART:20261210T180000Z" in event and "STATUS:CANCELLED" in event
+    # Only from the mailbox that organizes it
+    put_with_guests("theirs", organizer="someone@else.example")
+    assert "not organized from this mailbox" in to_guests(
+        "theirs", ("guest@guest.example",), cancel=True
+    )
+
+
+def reply(
+    uid: str = "party",
+    attendee: str = "guest@guest.example",
+    partstat: str = "ACCEPTED",
+    stamp: str = "20261203T120000Z",
+    extra: Optional[List[str]] = None,
+) -> str:
+    """A guest's answer, as a calendar service writes it"""
+    return "\r\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "PRODID:-//Example//Calendar//EN",
+            "VERSION:2.0",
+            "METHOD:REPLY",
+            "BEGIN:VEVENT",
+            f"UID:{uid}",
+            f"DTSTAMP:{stamp}",
+            f"ORGANIZER:mailto:alice@{DOMAIN}",
+            f'ATTENDEE;CN="A Guest";PARTSTAT={partstat}:mailto:{attendee}',
+            "SEQUENCE:0",
+            "DTSTART:20261210T180000Z",
+            *(extra or []),
+            "END:VEVENT",
+            "END:VCALENDAR",
+            "",
+        ]
+    )
+
+
+def answer_from(
+    ics_text: str,
+    sender: str = "guest@guest.example",
+    domain: str = "guest.example",
+) -> None:
+    send(ics_text, "Accepted: Party", sender=sender, domain=domain)
+
+
+def guest_line(guest: str = "guest@guest.example") -> str:
+    lines = events().replace("\\r\\n ", "").split("\\r\\n")
+    (line,) = [x for x in lines if x.endswith(f":mailto:{guest}")]
+    return line
+
+
+def test__a_guest_s_answer_marks_them_in_the_event() -> None:
+    put_with_guests()
+    answer_from(reply())
+    assert guest_line() == (
+        "ATTENDEE;RSVP=TRUE;PARTSTAT=ACCEPTED:mailto:guest@guest.example"
+    )
+    assert guest_line("two@guest.example").endswith(
+        "PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:two@guest.example"
+    )
+    # An older answer that comes later changes nothing; a later one does
+    answer_from(reply(partstat="DECLINED", stamp="20261203T110000Z"))
+    assert "PARTSTAT=ACCEPTED" in guest_line()
+    answer_from(reply(partstat="TENTATIVE", stamp="20261203T130000Z"))
+    assert "PARTSTAT=TENTATIVE" in guest_line()
+    # From a domain under the guest's, and in any case
+    answer_from(
+        reply(attendee="Two@Guest.Example", partstat="DECLINED"),
+        sender="Two@Guest.Example",
+        domain="mail.guest.example",
+    )
+    assert "PARTSTAT=DECLINED" in guest_line("two@guest.example")
+
+
+def test__an_answer_the_guest_did_not_send_changes_nothing() -> None:
+    put_with_guests()
+    put_with_guests("unorganized", organizer=None)
+    for ics_text, sender, domain in [
+        # For another guest
+        (reply(), "two@guest.example", "guest.example"),
+        # Delivered by a domain that is not the guest's
+        (reply(), "guest@guest.example", "other.example"),
+        (reply(), "guest@guest.example", "notguest.example"),
+        # From someone the event does not invite
+        (
+            reply(attendee="stranger@guest.example"),
+            "stranger@guest.example",
+            "guest.example",
+        ),
+        # For one date of a repeat
+        (
+            reply(extra=["RECURRENCE-ID:20261210T180000Z"]),
+            "guest@guest.example",
+            "guest.example",
+        ),
+        # An answer that is none
+        (reply(partstat="NEEDS-ACTION"), "guest@guest.example", "guest.example"),
+        # For an event no member organizes
+        (reply("unorganized"), "guest@guest.example", "guest.example"),
+    ]:
+        answer_from(ics_text, sender, domain)
+    # Both events as they were put
+    assert "RSVP=TRUE;PARTSTAT" not in events()
+    assert events().count("PARTSTAT=NEEDS-ACTION;RSVP=TRUE") == 4
+
+
+def test__a_deleted_event_forgets_its_answers() -> None:
+    put_with_guests()
+    answer_from(reply())
+    assert "(true)" in mail("mail_cal_delete", "alice", '("party")', USER_A)
+    put_with_guests()
+    # The same answer again counts for the event added again
+    answer_from(reply())
+    assert "PARTSTAT=ACCEPTED" in guest_line()

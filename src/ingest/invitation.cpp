@@ -758,4 +758,47 @@ std::optional<Invitation> read_invitation(const std::string &ics,
   return out;
 }
 
+std::optional<Reply> read_reply(const std::string &ics,
+                                const std::string &sender) {
+  const std::optional<Component> calendar = parse(ics);
+  if (!calendar) return std::nullopt;
+  const Line *method = calendar->line("METHOD");
+  if (method == nullptr || upper_ascii(method->value) != "REPLY")
+    return std::nullopt;
+  const Component *event = nullptr;
+  for (const Component &c : calendar->children) {
+    if (c.name != "VEVENT") continue;
+    if (event != nullptr) return std::nullopt; // one event, one answer
+    event = &c;
+  }
+  if (event == nullptr || event->line("RECURRENCE-ID") != nullptr)
+    return std::nullopt;
+  const Line *uid = event->line("UID");
+  const Line *stamp = event->line("DTSTAMP");
+  if (uid == nullptr || uid->value.empty() ||
+      uid->value.size() > k_max_source_uid || stamp == nullptr)
+    return std::nullopt;
+  const std::optional<When> at = parse_time(stamp->value, 1970);
+  if (!at || at->form != Form::Utc) return std::nullopt;
+
+  Reply out;
+  out.uid = uid->value;
+  out.guest = lower_ascii(sender);
+  out.stamp = at->seconds;
+  // Only the sender's own answer, once
+  for (const Line &line : event->lines) {
+    if (line.name != "ATTENDEE") continue;
+    if (address_of(&line) != out.guest || !out.answer.empty())
+      return std::nullopt;
+    const std::string *state = line.param("PARTSTAT");
+    if (state == nullptr) return std::nullopt;
+    out.answer = upper_ascii(*state);
+    if (out.answer != "ACCEPTED" && out.answer != "DECLINED" &&
+        out.answer != "TENTATIVE")
+      return std::nullopt;
+  }
+  if (out.answer.empty()) return std::nullopt;
+  return out;
+}
+
 } // namespace ingest

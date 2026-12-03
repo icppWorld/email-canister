@@ -324,6 +324,15 @@ service : () -> {
     // repeat both are for the whole event. Declining deletes the event, as
     // mail_cal_delete. Replies the message's id.
     "mail_cal_answer" : (text, text, bool) -> (nat64);
+    // Sends a member's event (its uid) to these guests, each an ATTENDEE of it,
+    // as an invitation (METHOD:REQUEST) from the mailbox, its ORGANIZER, in the
+    // sent mail. A guest's answer by mail sets their PARTSTAT in the event.
+    // Replies the message's id.
+    "mail_cal_invite" : (text, text, vec text) -> (nat64);
+    // Tells these guests that the member's event is cancelled for them
+    // (METHOD:CANCEL): all its guests before it is deleted, or those taken
+    // off it. Replies the message's id.
+    "mail_cal_uninvite" : (text, text, vec text) -> (nat64);
     // Adds the invitation in the message with this uid, unless it is in Spam;
     // false when the calendar has it already. A deleted one is added again, unless
     // its sender has changed or cancelled it since.

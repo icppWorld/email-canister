@@ -26,6 +26,7 @@ const int64_t k_max_unanswered = 500;           // invitations, per calendar
 const int64_t k_max_dates_of_repeat = 100;      // that differ
 const size_t k_max_feed_bytes = 1'900'000;      // under the IC's 2 MB reply
 const int64_t k_feed_past_seconds = 31'536'000; // a year of past events
+const size_t k_max_guests = 50;                 // in one invitation
 
 struct TimeZone {
   std::string tzid;
@@ -95,6 +96,24 @@ std::optional<std::string> answer_of(const Mailbox &box, const std::string &uid,
                                      bool accept, const std::string &attendee,
                                      int64_t now_seconds, Answer &out);
 
+// A member's event as mail for its guests
+struct Invite {
+  std::string title;   // the event's, as plain text, or empty
+  int64_t sequence{0}; // the event's, which is above 0 once it changed
+  std::string ics;     // a METHOD:REQUEST or METHOD:CANCEL calendar (RFC 5546)
+};
+
+// The invitation to the event with this uid for `guests`, who must each be an
+// ATTENDEE of it, or with `cancel` its cancellation for them, written at
+// `now_seconds`. The event must be a member's with `organizer`, an address, as
+// its ORGANIZER. Returns why there is none, or nullopt when the database
+// failed; empty when `out` holds it.
+std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
+                                     const std::string &organizer,
+                                     const std::vector<std::string> &guests,
+                                     bool cancel, int64_t now_seconds,
+                                     Invite &out);
+
 // Adds, updates or cancels the event of an invitation that came in the
 // message `message_uid`, in the caller's write. An update or a
 // cancellation must come from the same sender, delivered by the same domain,
@@ -110,6 +129,11 @@ enum class Applied {
 Applied apply_invitation(sqlite3 *file, int64_t message_uid,
                          const ingest::Invitation &invitation, int64_t now_ns,
                          bool by_member);
+
+// Writes a guest's answer into the member's event it is about, in the
+// caller's write: the event must have an ORGANIZER and name the guest as an
+// ATTENDEE. An answer no later than the last one recorded changes nothing.
+Applied apply_reply(sqlite3 *file, const ingest::Reply &reply, int64_t now_ns);
 
 // Takes an invitation's event out of the calendar while no member has accepted
 // it, with the dates of it that differ, in the caller's write. False on

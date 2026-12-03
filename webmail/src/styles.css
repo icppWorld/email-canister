@@ -1472,6 +1472,34 @@ dialog.event-dialog::backdrop {
 .event-dialog textarea {
   min-height: 80px;
 }
+/* An event's guests: an address to add, then each guest with their answer */
+.guest-add {
+  display: flex;
+  gap: 6px;
+}
+.guest-add input {
+  flex: 1;
+  min-width: 0;
+}
+.guest-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guest-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.guest-address {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.guest-answer {
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+}
 @media (max-width: 760px) {
   /* A week, as a month, is a list of its days here; a day keeps its hours */
   .month,

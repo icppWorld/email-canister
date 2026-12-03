@@ -3,13 +3,13 @@ release's wasm, from GitHub and checked by its sha256, takes mail, and is then
 upgraded to this build.
 
 From v0.5.0, this build takes control.db to its schema, and its pump takes each
-mailbox file to its schema, 9. The mail, its folders and flags, and the blocks stay,
+mailbox file to its schema, 10. The mail, its folders and flags, and the blocks stay,
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
 From v0.17.2, the last final release with a backend of its own, the mailbox
-files go from schema 8 to 9, which deletes a cancelled invitation's event and
-keeps it out. The mail, the calendar and its secret address stay, and so do an
+files go from schema 8 to 10, which deletes a cancelled invitation's event and
+keeps it out, and adds the guests' answers. The mail, the calendar and its secret address stay, and so do an
 accepted invitation and the organizer an answer goes to, which its
 sender's update still finds, the windows a member set and the mail a member
 keeps for ever, which the first cleanup after the upgrade leaves in the Inbox

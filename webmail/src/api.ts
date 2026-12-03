@@ -297,6 +297,10 @@ export type Mailbox = {
   // Accepts or declines an invitation, and sends the answer to its organizer;
   // declining deletes the event. Replies the sent message's id.
   mail_cal_answer(uid: string, accept: boolean): Promise<bigint>
+  // Sends a member's event to these of its guests as an invitation, or tells
+  // these guests it is cancelled for them. Replies the sent message's id.
+  mail_cal_invite(uid: string, guests: string[]): Promise<bigint>
+  mail_cal_uninvite(uid: string, guests: string[]): Promise<bigint>
   // Adds the invitation in a message; false when the calendar has it
   mail_cal_add(uid: bigint): Promise<boolean>
   // The token of the calendar's secret address, while it is shared

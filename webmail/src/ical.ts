@@ -12,6 +12,32 @@ import ICAL from 'ical.js'
 import type { CalendarEvent, EventRequest, ZoneBlock } from './api'
 import { shown } from './format'
 
+// A guest's answer, as their PARTSTAT says it (RFC 5545 3.2.12)
+export type Answer = 'accepted' | 'declined' | 'tentative' | 'none'
+
+// Someone a member's event invites: an address, in lower case
+export type Guest = { address: string; answer: Answer }
+
+const PARTSTAT: Record<Answer, string> = {
+  accepted: 'ACCEPTED',
+  declined: 'DECLINED',
+  tentative: 'TENTATIVE',
+  none: 'NEEDS-ACTION',
+}
+
+function answerOf(partstat: unknown): Answer {
+  const found = Object.entries(PARTSTAT).find(
+    ([, value]) => value === String(partstat ?? '').toUpperCase()
+  )
+  return found ? (found[0] as Answer) : 'none'
+}
+
+// mailto:Someone@example.org as someone@example.org
+const addressOf = (value: unknown) =>
+  String(value ?? '')
+    .replace(/^mailto:/i, '')
+    .toLowerCase()
+
 // What the event form edits. Dates are YYYY-MM-DD and times HH:MM, in the
 // browser's time zone; an all-day event's end date is its last day.
 export type EventFields = {
@@ -26,6 +52,10 @@ export type EventFields = {
   endTime: string
   sequence: number // raised on each change, so subscribers take the new one
   created: string // as written first, or ''
+  // Whom its guests' invitations come from, the mailbox's address, once it
+  // has had guests; else ''
+  organizer: string
+  guests: Guest[]
   // A stored timed event's start and end, in ms: kept where the form's date
   // and time still name them, as a local time the clocks go back over names
   // two instants
@@ -55,7 +85,13 @@ const WRITTEN = new Set([
   'summary',
   'location',
   'description',
+  'organizer',
+  'attendee',
 ])
+
+// The parameters it writes on a guest's line; the backend writes a guest's
+// answer into PARTSTAT
+const GUEST_PARAMETERS = new Set(['partstat', 'rsvp'])
 
 export type Occurrence = {
   fields: EventFields
@@ -178,6 +214,16 @@ export function buildEvent(f: EventFields): EventRequest {
     event.addPropertyWithValue('location', oneLine(f.location))
   if (multiLine(f.notes))
     event.addPropertyWithValue('description', multiLine(f.notes))
+  if (f.organizer)
+    event.addPropertyWithValue('organizer', `mailto:${f.organizer}`)
+  for (const guest of f.guests) {
+    const line = event.addPropertyWithValue(
+      'attendee',
+      `mailto:${guest.address}`
+    )
+    line.setParameter('partstat', PARTSTAT[guest.answer])
+    line.setParameter('rsvp', 'TRUE')
+  }
   const margin = f.allDay ? DAY_MARGIN : 0
   return {
     uid: f.uid,
@@ -188,19 +234,22 @@ export function buildEvent(f: EventFields): EventRequest {
   }
 }
 
-// Only what the form writes, as it writes it: each property once and without
-// parameters, a start and an end both in UTC or both dates, and a created
-// time in UTC
+// Only what the form writes, as it writes it: each property once, but a
+// guest, and without parameters, but a guest's, a start and an end both in
+// UTC or both dates, and a created time in UTC
 function editable(event: ICAL.Event): boolean {
   const component = event.component
   if (component.getAllSubcomponents().length > 0) return false
   const seen = new Set<string>()
   for (const p of component.getAllProperties()) {
-    if (!WRITTEN.has(p.name) || seen.has(p.name)) return false
+    const guest = p.name === 'attendee'
+    if (!WRITTEN.has(p.name) || (seen.has(p.name) && !guest)) return false
     seen.add(p.name)
-    // A date's VALUE=DATE is the only parameter the form writes
+    // A date's VALUE=DATE is the only other parameter the form writes
     const parameters = Object.keys(p.toJSON()[1] as object)
-    if (parameters.some((name) => name !== 'value')) return false
+    const allowed = (name: string) =>
+      guest ? GUEST_PARAMETERS.has(name) : name === 'value'
+    if (!parameters.every(allowed)) return false
   }
   if (!seen.has('dtend')) return false
   const created = component.getFirstPropertyValue('created') as ICAL.Time | null
@@ -365,6 +414,11 @@ function shownAs(
       endTime: allDay ? '' : timeKey(end),
       sequence: event.sequence ?? 0,
       created: created ? created.toString() : '',
+      organizer: addressOf(component.getFirstPropertyValue('organizer') ?? ''),
+      guests: component.getAllProperties('attendee').map((p) => ({
+        address: addressOf(p.getFirstValue()),
+        answer: answerOf(p.getParameter('partstat')),
+      })),
       stored: allDay ? null : { start: start.getTime(), end: end.getTime() },
       readOnly: invitation !== undefined || !editable(event),
       invitation: invitation

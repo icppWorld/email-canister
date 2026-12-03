@@ -27,6 +27,7 @@ import {
   newUid,
   occurrences,
   pad,
+  type Answer,
   type EventFields,
   type Occurrence,
 } from './ical'
@@ -167,6 +168,8 @@ function newFields(date: string, hour = 9): EventFields {
     endTime: lastHour ? '00:00' : `${pad(hour + 1)}:00`,
     sequence: 0,
     created: '',
+    organizer: '',
+    guests: [],
     stored: null,
     readOnly: false,
     invitation: null,
@@ -451,6 +454,7 @@ export function Calendar({
       {editing && (
         <EventDialog
           backend={backend}
+          address={address}
           fields={editing.fields}
           isNew={editing.isNew}
           onClose={() => setEditing(null)}
@@ -780,14 +784,29 @@ function Dialog({
   )
 }
 
+// What a guest's answer shows as
+const ANSWERS: Record<Answer, string> = {
+  accepted: 'accepted',
+  declined: 'declined',
+  tentative: 'maybe',
+  none: 'no answer yet',
+}
+
+const MAX_GUESTS = 50
+const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+const guestCount = (n: number) => `${n} guest${n === 1 ? '' : 's'}`
+
 function EventDialog({
   backend,
+  address,
   fields: initial,
   isNew,
   onClose,
   onSaved,
 }: {
   backend: Mailbox
+  address: string // the mailbox's, which invitations come from
   fields: EventFields
   isNew: boolean
   onClose: () => void
@@ -798,6 +817,14 @@ function EventDialog({
   const [error, setError] = useState('')
   // A save or delete is running
   const [busy, setBusy] = useState(false)
+  // The address being typed into Guests
+  const [adding, setAdding] = useState('')
+  // A save or delete that tells the guests, while it waits for a yes
+  const [asking, setAsking] = useState<'save' | 'delete' | null>(null)
+  // Guests taken off since the event was stored, whom a save tells
+  const removed = initial.guests
+    .map((g) => g.address)
+    .filter((a) => !f.guests.some((g) => g.address === a))
   const set = (change: Partial<EventFields>) =>
     setF((now) => ({ ...now, ...change }))
   // An invitation whose organizer an answer can go to
@@ -815,20 +842,96 @@ function EventDialog({
     if (done) onSaved(movedTo)
   }
 
-  const save = () => {
-    const why = invalidFields(f)
+  // The guests with the typed address too, or null when it cannot be one
+  const withTyped = (): EventFields['guests'] | null => {
+    const typed = adding.trim().toLowerCase()
+    if (!typed) return f.guests
+    if (!ADDRESS.test(typed)) {
+      setError(`${typed} is not an email address.`)
+      return null
+    }
+    if (typed === address.toLowerCase()) {
+      setError('This mailbox sends the invitations: it is not a guest.')
+      return null
+    }
+    if (f.guests.some((g) => g.address === typed)) return f.guests
+    if (f.guests.length >= MAX_GUESTS) {
+      setError(`An event has at most ${MAX_GUESTS} guests.`)
+      return null
+    }
+    return [...f.guests, { address: typed, answer: 'none' }]
+  }
+
+  const addGuest = () => {
+    const guests = withTyped()
+    if (!guests) return
+    set({ guests })
+    setAdding('')
+    setError('')
+  }
+
+  // Saves, and tells the guests once they agreed to it
+  const save = (told: boolean) => {
+    const guests = withTyped()
+    if (!guests) return
+    const next = {
+      ...f,
+      guests,
+      // Kept once set, so that guests taken off can be told
+      organizer: f.organizer || (guests.length > 0 ? address : ''),
+    }
+    setF(next)
+    setAdding('')
+    const why = invalidFields(next)
     if (why) {
       setError(why)
       return
     }
+    const gone = initial.guests
+      .map((g) => g.address)
+      .filter((a) => !guests.some((g) => g.address === a))
+    if (!told && guests.length + gone.length > 0) {
+      setError('')
+      setAsking('save')
+      return
+    }
+    setAsking(null)
     run(
-      () =>
-        backend.mail_cal_put(
-          buildEvent({ ...f, sequence: isNew ? 0 : f.sequence + 1 })
-        ),
+      async () => {
+        await backend.mail_cal_put(
+          buildEvent({ ...next, sequence: isNew ? 0 : f.sequence + 1 })
+        )
+        if (gone.length > 0) await backend.mail_cal_uninvite(f.uid, gone)
+        if (guests.length > 0)
+          await backend.mail_cal_invite(
+            f.uid,
+            guests.map((g) => g.address)
+          )
+      },
       f.startDate !== initial.startDate ? f.startDate : undefined
     )
   }
+
+  // Deletes, after telling the guests the event is cancelled
+  const remove = (told: boolean) => {
+    const stored = initial.guests.map((g) => g.address)
+    if (!told && stored.length > 0) {
+      setAsking('delete')
+      return
+    }
+    setAsking(null)
+    run(async () => {
+      if (stored.length > 0) await backend.mail_cal_uninvite(f.uid, stored)
+      await backend.mail_cal_delete(f.uid)
+    })
+  }
+
+  const question =
+    asking === 'delete'
+      ? `Delete the event, and tell ${guestCount(initial.guests.length)} it is cancelled?`
+      : f.guests.length > 0
+        ? `Send ${isNew ? 'the invitation' : 'the change'} to ${guestCount(f.guests.length)}${removed.length > 0 ? `, and tell ${guestCount(removed.length)} taken off it is cancelled` : ''}?`
+        : `Tell ${guestCount(removed.length)} taken off it is cancelled?`
 
   const label = isNew ? 'New event' : 'Event'
   return (
@@ -842,7 +945,7 @@ function EventDialog({
         className="compose-body"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!f.readOnly) save()
+          if (!f.readOnly && !asking) save(false)
         }}
       >
         {f.invitation && (
@@ -864,7 +967,10 @@ function EventDialog({
           </p>
         )}
         {/* Held while it saves: a later change would not be in the save */}
-        <fieldset className="event-fields" disabled={f.readOnly || busy}>
+        <fieldset
+          className="event-fields"
+          disabled={f.readOnly || busy || asking !== null}
+        >
           <label>
             Title
             <input
@@ -933,6 +1039,58 @@ function EventDialog({
               )}
             </span>
           </label>
+          {(!f.readOnly || f.guests.length > 0) && !f.invitation && (
+            <div className="guests">
+              <label>
+                Guests
+                <span className="guest-add">
+                  <input
+                    aria-label="Guest address"
+                    type="email"
+                    placeholder="name@example.org"
+                    value={adding}
+                    onChange={(e) => setAdding(e.target.value)}
+                    onKeyDown={(e) => {
+                      // Enter adds the guest typed; with none, it saves
+                      if (e.key !== 'Enter' || !adding.trim()) return
+                      e.preventDefault()
+                      addGuest()
+                    }}
+                  />
+                  <IconButton
+                    label="Add guest"
+                    icon="addMember"
+                    disabled={!adding.trim()}
+                    onClick={addGuest}
+                  />
+                </span>
+              </label>
+              {f.guests.length > 0 && (
+                <ul className="guest-list" aria-label="Guests">
+                  {f.guests.map((g) => (
+                    <li key={g.address}>
+                      <span className="guest-address">{g.address}</span>
+                      <span className={`guest-answer ${g.answer}`}>
+                        {ANSWERS[g.answer]}
+                      </span>
+                      <IconButton
+                        className="bare"
+                        label={`Remove ${g.address}`}
+                        icon="removeMember"
+                        onClick={() =>
+                          set({
+                            guests: f.guests.filter(
+                              (other) => other.address !== g.address
+                            ),
+                          })
+                        }
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <label>
             Where
             <input
@@ -950,6 +1108,36 @@ function EventDialog({
             />
           </label>
         </fieldset>
+        {asking && (
+          <div className="share-confirm" role="group" aria-label={question}>
+            <p>
+              {question} They get it by mail from {address}
+              {asking === 'save' &&
+                ', and their calendars show it; their answers show here'}
+              .
+            </p>
+            <div className="toolbar">
+              <IconButton
+                variant={asking === 'delete' ? 'danger' : 'primary'}
+                label={
+                  asking === 'delete' ? 'Delete and tell' : 'Save and send'
+                }
+                icon={asking === 'delete' ? 'trash' : 'send'}
+                autoFocus
+                disabled={busy}
+                onClick={() =>
+                  asking === 'delete' ? remove(true) : save(true)
+                }
+              />
+              <IconButton
+                label="Cancel"
+                icon="undo"
+                disabled={busy}
+                onClick={() => setAsking(null)}
+              />
+            </div>
+          </div>
+        )}
         {error && (
           <p className="error" role="alert">
             {error}
@@ -962,7 +1150,7 @@ function EventDialog({
               variant="primary"
               label="Save"
               icon="check"
-              disabled={busy}
+              disabled={busy || asking !== null}
             />
           )}
           {f.invitation?.state === 'unanswered' && (
@@ -994,8 +1182,8 @@ function EventDialog({
               variant="danger"
               label="Delete"
               icon="trash"
-              disabled={busy}
-              onClick={() => run(() => backend.mail_cal_delete(f.uid))}
+              disabled={busy || asking !== null}
+              onClick={() => remove(false)}
             />
           )}
         </div>

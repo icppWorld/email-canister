@@ -44,6 +44,20 @@ std::optional<Invitation> read_invitation(const std::string &ics,
                                           const std::string &sender,
                                           const std::string &domain);
 
+// A guest's answer to one of the mailbox's own events (RFC 5546 REPLY)
+struct Reply {
+  std::string uid;   // the event's, as the mailbox sent it
+  std::string guest; // the sender, in lower case, who is the answering ATTENDEE
+  std::string answer; // ACCEPTED, DECLINED or TENTATIVE
+  int64_t stamp{0};   // DTSTAMP, in UTC seconds
+};
+
+// The answer in a REPLY from `sender` for the whole of one event, or nullopt
+// for anything else, as an answer for one date of a repeat or one in which
+// the sender answers for someone else
+std::optional<Reply> read_reply(const std::string &ics,
+                                const std::string &sender);
+
 // With a to z in upper case
 std::string upper_ascii(std::string s);
 
