@@ -182,7 +182,8 @@ bool drop_unused_zones(sqlite3 *file) {
 }
 
 // Folds a line we write ourselves at 75 octets, as RFC 5545 asks, without
-// splitting a UTF-8 character
+// splitting a UTF-8 character. Where no character starts in the room, as in
+// bytes that are not UTF-8, it cuts where the room ends.
 void append_line(std::string &out, std::string_view line) {
   size_t taken = 0;
   size_t room = 75;
@@ -191,6 +192,7 @@ void append_line(std::string &out, std::string_view line) {
     while (cut > taken &&
            (static_cast<unsigned char>(line[cut]) & 0xC0) == 0x80)
       --cut;
+    if (cut == taken) cut = taken + room;
     out.append(line.substr(taken, cut - taken));
     out.append("\r\n ");
     taken = cut;

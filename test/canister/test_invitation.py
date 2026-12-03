@@ -929,13 +929,14 @@ def answer(uid: str, accept: bool = True) -> str:
 
 
 def answered(uid: str, accept: bool = True) -> Tuple[str, str]:
-    """The answer's sent message, and its calendar"""
+    """The answer's sent message, and its calendar, with each byte that is no
+    UTF-8 as a surrogate"""
     output = answer(uid, accept)
     found = re.search(r"\(([\d_]+)\s*(?::\s*nat64)?,?\s*\)", output)
     assert found, output
     sent = mail("mail_outbox_get", "alice", f"({found.group(1)} : nat64)", USER_A)
     assert 'filename = "invite.ics"' in sent
-    return sent, blob_of(sent, "content").decode()
+    return sent, blob_of(sent, "content").decode(errors="surrogateescape")
 
 
 def test__a_refused_answer_leaves_the_invitation_unanswered() -> None:
@@ -993,6 +994,22 @@ def test__an_answer_carries_its_event_s_zone(bridge: None) -> None:
     assert zone == 4 and lines.index("END:VTIMEZONE") < event
     assert "TZID:America/New_York" in lines[zone:event]
     assert lines[event + 2 : event + 4] == ZONED
+
+
+def test__a_line_without_a_character_start_is_folded(bridge: None) -> None:
+    send(ics("bytes@sender.example"))
+    uid = only_event()
+    # No mail brings these bytes: the text from mail is UTF-8
+    junk = "80" * 100
+    call(
+        "dev_file_exec",
+        '("alice", "UPDATE events SET vevent = replace(vevent, \'DTEND:\', '
+        f"'DTEND;X-JUNK=' || CAST(X'{junk}' AS TEXT) || ':')\")",
+    )
+    reply = answered(uid)[1].encode(errors="surrogateescape")
+    assert all(len(line) <= 75 for line in reply.split(b"\r\n"))
+    lines = reply.replace(b"\r\n ", b"").split(b"\r\n")
+    assert b"DTEND;X-JUNK=" + bytes.fromhex(junk) + b":20261202T220000Z" in lines
 
 
 def test__declining_sends_the_answer_and_deletes_the_event(bridge: None) -> None:
