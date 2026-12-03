@@ -87,11 +87,11 @@ function rangeOf(view: View, anchor: Date): Range {
   )
 }
 
-// The day a view is shown from: a month's first, or the day itself
+// The day a view is shown from: a month's first, a week's Monday, or the day
+// itself, so that each range has one
 function anchorFor(view: View, d: Date): Date {
-  return view === 'month'
-    ? new Date(d.getFullYear(), d.getMonth(), 1)
-    : dayAfter(d, 0)
+  if (view === 'month') return new Date(d.getFullYear(), d.getMonth(), 1)
+  return view === 'week' ? mondayOf(d) : dayAfter(d, 0)
 }
 
 // Midnight today
@@ -526,13 +526,15 @@ function lanesOf(segments: Segment[]): Placed[] {
   return out
 }
 
-// A line at the time now in today's column, moved each minute
-function NowLine() {
+// A line at the time now in the day's column while it is today, moved each
+// minute
+function NowLine({ day }: { day: string }) {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000)
     return () => window.clearInterval(timer)
   }, [])
+  if (dayKey(now) !== day) return null
   const minutes = now.getHours() * 60 + now.getMinutes()
   return (
     <div
@@ -694,7 +696,7 @@ function TimeGrid({
                     </button>
                   )
                 })}
-                {key === todayKey && <NowLine />}
+                {key === todayKey && <NowLine day={key} />}
               </div>
             )
           })}
