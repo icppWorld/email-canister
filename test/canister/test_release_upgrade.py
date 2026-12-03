@@ -7,10 +7,9 @@ mailbox file to its schema, 7. The mail, its folders and flags, and the blocks s
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
-From v0.15.0, the last final release with a backend of its own, the pump takes
-each mailbox file from schema 6 to 7, which adds the invitations that come by
-mail: one received before is added when a member asks, one received since by
-itself. The mail, the calendar and its secret address stay, and so do the
+From v0.16.0, the last final release with a backend of its own, the mailbox
+files keep schema 7. The mail, the calendar and its secret address stay, and
+so do an accepted invitation, which its sender's update still finds, the
 windows a member set and the mail a member keeps for ever, which the first
 cleanup after the upgrade leaves in the Inbox while it moves the rest of the
 old Inbox mail to Trash.
@@ -49,7 +48,7 @@ from .support import (
     wait_until,
     wait_until_drained,
 )
-from .test_calendar import listed
+from .test_calendar import listed, uids_in
 from .test_invitation import ics
 from .test_invitation import send as send_invitation
 from .test_mailbox import (
@@ -72,8 +71,8 @@ SCHEMA_RELEASE = (
 # The last final release with a backend of its own, moved to each such
 # release once it is published
 LAST_RELEASE = (
-    "v0.15.0",
-    "4204cc04dbf6b5a9aa4fbfc2cec1147eee512f46e7687f3de1ae937b9d42d4bf",
+    "v0.16.0",
+    "b117d27d904599fb3580fae6cb60f3aa2fd753a8a574babc03ca44d45ed32de9",
 )
 REPO = "icppWorld/email-canister"
 
@@ -216,7 +215,9 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     for n, bird in enumerate(("razorbill", "fulmar")):
         assert re.search(OK, deliver(f"Kept {bird}", f"<last{n}@sender.example>"))
     assert re.search(OK, deliver("Lapsed gannet", "<last2@sender.example>"))
-    send_invitation(ics("before@sender.example", "Before"), subject="Invited dunlin")
+    send_invitation(ics("before@sender.example", "Before"))
+    (invited,) = [u for u in uids_in(invitations()) if u.startswith("invitation-")]
+    assert "(true)" in mail("mail_cal_accept", "alice", f'("{invited}")', USER_A)
     fulmar = uids(found(USER_A, "fulmar"))[0]
     mail("mail_move", "alice", f"(vec {{ {fulmar} : nat64 }}, 1 : nat64)", USER_A)
     # A member's windows and keep, set on the last release
@@ -256,11 +257,13 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
         "limit = 10 : nat64 })",
         USER_A,
     )
-    # Schema 7's invitations: the one received before is not in the calendar
-    invited = uids(found(USER_A, "dunlin"))[0]
-    assert "SUMMARY:Before" not in invitations()
-    assert "(true)" in mail("mail_cal_add", "alice", f"({invited} : nat64)", USER_A)
-    assert "SUMMARY:Before" in invitations()
+    # The invitation accepted before is still accepted, and its sender's update
+    # finds it
+    assert "accepted = true" in invitations()
+    send_invitation(ics("before@sender.example", "Moved", sequence=1))
+    assert invited in uids_in(invitations())
+    assert "SUMMARY:Moved" in invitations() and "SUMMARY:Before" not in invitations()
+    assert "accepted = true" in invitations()
     send_invitation(ics("since@sender.example", "Since"))
     assert "SUMMARY:Since" in invitations()
     # The secret address is the one from before the upgrade
