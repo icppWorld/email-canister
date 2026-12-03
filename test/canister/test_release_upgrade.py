@@ -225,10 +225,14 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     send_invitation(ics("gone@sender.example", "Gone"))
     send_invitation(ics("gone@sender.example", method="CANCEL", sequence=1))
     assert "STATUS:CANCELLED" in invitations() and "SUMMARY:Gone" in invitations()
+    before_series = set(uids_in(all_events()))
     send_invitation(ics("series@sender.example", "Series", extra=DAILY))
     send_invitation(one_date("series@sender.example", 23))
+    series = set(uids_in(all_events())) - before_series
+    assert len(series) == 2
     send_invitation(ics("series@sender.example", method="CANCEL", sequence=2))
-    assert all_events().count("STATUS:CANCELLED") == 2
+    # Gone, the repeat and its moved date
+    assert all_events().count("STATUS:CANCELLED") == 3
     fulmar = uids(found(USER_A, "fulmar"))[0]
     mail("mail_move", "alice", f"(vec {{ {fulmar} : nat64 }}, 1 : nat64)", USER_A)
     # A member's windows and keep, set on the last release
@@ -288,7 +292,8 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     send_invitation(ics("gone@sender.example", "Gone again", sequence=2))
     assert "SUMMARY:Gone again" in invitations()
     # The repeat, sent again later without its moved date, has all its dates
-    assert "Series" not in all_events() and "Moved" not in all_events()
+    assert "Series" not in all_events()
+    assert not series & set(uids_in(all_events()))
     send_invitation(
         ics("series@sender.example", "Series again", sequence=3, extra=DAILY)
     )
