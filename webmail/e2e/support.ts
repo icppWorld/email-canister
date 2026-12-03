@@ -544,10 +544,24 @@ export const folder = navItem
 
 export const reader = (page: Page) => page.locator('article.reader')
 
-// Waits until the open message's body is shown. In CI, a confirm opened while
-// the reader's frames still loaded was closed before the test could answer it.
-export const bodyShown = (page: Page) =>
-  expect(reader(page).locator('iframe.body')).toHaveAttribute('data-fit', /./)
+// Waits until the open message is measured and its own frame has loaded its
+// document, not the blank one it starts with. In CI, a confirm opened while the
+// reader's frames still loaded was closed before the test could answer it.
+export async function bodyShown(page: Page): Promise<void> {
+  await expect(reader(page).locator('iframe.body')).toHaveAttribute(
+    'data-fit',
+    /./
+  )
+  await expect
+    .poll(() =>
+      bodyOf(page).evaluate(
+        (body) =>
+          body.ownerDocument.readyState === 'complete' &&
+          body.ownerDocument.querySelector('meta[name="referrer"]') !== null
+      )
+    )
+    .toBe(true)
+}
 
 // The open message to Spam, once it has loaded: Reply waits for that
 export async function spamFromReader(page: Page): Promise<void> {
