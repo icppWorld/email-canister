@@ -138,10 +138,9 @@ void send_to_guests(const char *method, bool cancel) {
   message.sent_by = ic_api.get_caller().get_text();
   message.client_id = client_id(cancel ? "cancel" : "invite", uid, now);
   message.to = guests;
-  message.subject = subject_of((cancel                ? "Cancelled: "
-                                : invite.sequence > 0 ? "Updated invitation: "
-                                                      : "Invitation: ") +
-                               title);
+  // The same for a change: a guest's calendar tells it by its SEQUENCE
+  message.subject =
+      subject_of((cancel ? "Cancelled: " : "Invitation: ") + title);
   message.html_body =
       "<p>" + html_text(address) +
       (cancel ? " cancelled this event: " : " invites you to this event: ") +

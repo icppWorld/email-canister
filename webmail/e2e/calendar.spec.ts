@@ -1503,8 +1503,10 @@ test('guests are invited, told of changes, and their answers show', async ({
     .click()
   await expect(dialog(page)).toBeHidden()
   expect(await sentTo('Cancelled: Board games')).toEqual([['pal@example.org']])
-  expect(await sentTo('Updated invitation: Board games')).toEqual([
+  // Newest first
+  expect(await sentTo('Invitation: Board games')).toEqual([
     ['friend@example.org'],
+    ['friend@example.org', 'pal@example.org'],
   ])
 
   // Deleting it tells the guests too, once asked

@@ -668,13 +668,13 @@ std::optional<std::string> put_event(const Mailbox &box, const Event &event,
       return "the calendar is full: it holds " + std::to_string(k_max_events) +
              " events";
   }
-  // With the answers its guests sent
+  // With the answers its guests sent, unless they would make it too large:
+  // they stay recorded
   Event stored = event;
   const std::optional<std::string> answered =
       with_answers(box.file, event.uid, event.vevent);
   if (!answered) return std::nullopt;
-  stored.vevent = *answered;
-  if (stored.vevent.size() > k_max_event_bytes) return "the block is too large";
+  if (answered->size() <= k_max_event_bytes) stored.vevent = *answered;
   const std::optional<int64_t> id = upsert_event(box.file, stored);
   if (!id) return std::nullopt;
 
@@ -840,6 +840,7 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
   const std::string stamp = select.column_text(1);
   const std::string own = ingest::lower_ascii(organizer);
   bool organized = false;
+  int64_t sequence = 0;
   std::vector<std::string> attendees;
   std::vector<std::string> times;
   std::string organizer_line;
@@ -857,7 +858,7 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
           !std::all_of(n.begin(), n.end(),
                        [](char c) { return c >= '0' && c <= '9'; }))
         return "the event's SEQUENCE is not a number";
-      out.sequence = std::stoll(n);
+      sequence = std::stoll(n);
     } else if (parts.name == "SUMMARY") {
       summary = parts.value;
     } else if (parts.name == "DTSTART" || parts.name == "DTEND" ||
@@ -892,7 +893,7 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
     // A later version than any the guests had
     std::vector<std::string> cancelled = {
         "BEGIN:VEVENT", "UID:" + uid, "DTSTAMP:" + stamp,
-        "SEQUENCE:" + std::to_string(out.sequence + 1), organizer_line};
+        "SEQUENCE:" + std::to_string(sequence + 1), organizer_line};
     for (const std::string &guest : guests)
       cancelled.push_back("ATTENDEE:mailto:" + ingest::lower_ascii(guest));
     cancelled.insert(cancelled.end(), times.begin(), times.end());

@@ -1175,10 +1175,11 @@ def test__guests_are_sent_the_event_as_an_invitation(bridge: None) -> None:
     assert f"ORGANIZER:mailto:alice@{DOMAIN}" in lines
     assert "ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:two@guest.example" in lines
     assert invite.endswith("END:VEVENT\r\nEND:VCALENDAR\r\n")
-    # A change is sent as one
+    # A change is sent the same way: the guest's calendar tells it by its
+    # SEQUENCE
     put_with_guests(sequence=1)
-    sent, _ = sent_calendar(to_guests("party", GUESTS))
-    assert 'subject = "Updated invitation: Party"' in sent
+    sent, invite = sent_calendar(to_guests("party", GUESTS))
+    assert 'subject = "Invitation: Party"' in sent and "SEQUENCE:1\r\n" in invite
 
 
 def test__an_invitation_carries_its_event_s_zone(bridge: None) -> None:
@@ -1377,3 +1378,14 @@ def test__a_deleted_event_forgets_its_answers() -> None:
     # The same answer again counts for the event added again
     answer_from(reply())
     assert "PARTSTAT=ACCEPTED" in guest_line()
+
+
+def test__answers_that_do_not_fit_leave_the_event_as_saved() -> None:
+    # One long line, which the answer's rewrite folds, so that it no longer fits
+    notes = ["DESCRIPTION:" + "x" * 15_900]
+    put_with_guests(guests=("guest@guest.example",), extra=notes)
+    answer_from(reply())
+    assert "PARTSTAT=ACCEPTED" not in events()
+    # The member still saves it
+    put_with_guests(sequence=1, guests=("guest@guest.example",), extra=notes)
+    assert "SEQUENCE:1" in events()

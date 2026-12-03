@@ -98,9 +98,8 @@ std::optional<std::string> answer_of(const Mailbox &box, const std::string &uid,
 
 // A member's event as mail for its guests
 struct Invite {
-  std::string title;   // the event's, as plain text, or empty
-  int64_t sequence{0}; // the event's, which is above 0 once it changed
-  std::string ics;     // a METHOD:REQUEST or METHOD:CANCEL calendar (RFC 5546)
+  std::string title; // the event's, as plain text, or empty
+  std::string ics;   // a METHOD:REQUEST or METHOD:CANCEL calendar (RFC 5546)
 };
 
 // The invitation to the event with this uid for `guests`, who must each be an
@@ -130,9 +129,12 @@ Applied apply_invitation(sqlite3 *file, int64_t message_uid,
                          const ingest::Invitation &invitation, int64_t now_ns,
                          bool by_member);
 
-// Writes a guest's answer into the member's event it is about, in the
-// caller's write: the event must have an ORGANIZER and name the guest as an
-// ATTENDEE. An answer no later than the last one recorded changes nothing.
+// Records a guest's answer to the member's event it is about, and writes it
+// into the event's block, in the caller's write: the event must have an
+// ORGANIZER and name the guest as an ATTENDEE. An answer no later than the
+// last one recorded changes nothing. A block the answers would make too large
+// stays as it is (Refused), and so does a member's save of it: the answers
+// stay recorded.
 Applied apply_reply(sqlite3 *file, const ingest::Reply &reply, int64_t now_ns);
 
 // Takes an invitation's event out of the calendar while no member has accepted
