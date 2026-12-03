@@ -1775,7 +1775,8 @@ test('every button is an icon, with its name as its tooltip', async ({
     .getByRole('button', { name: 'Close' })
     .click()
 
-  // The compose window
+  // The compose window, from the mail: the calendar shows no Compose
+  await folder(page, 'Inbox')
   await page.getByRole('button', { name: 'Compose' }).click()
   const window = page.getByRole('dialog', { name: 'New message' })
   await expect(window).toBeVisible()
