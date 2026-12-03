@@ -108,7 +108,6 @@ function newFields(date: string): EventFields {
 function invitationText({ invitation }: EventFields): string | undefined {
   if (!invitation) return undefined
   const { sender, state } = invitation
-  if (state === 'cancelled') return `Cancelled by ${sender}.`
   return `Invitation from ${sender}, ${state === 'accepted' ? 'accepted' : 'not answered'}.`
 }
 
@@ -446,9 +445,8 @@ function EventDialog({
   const [busy, setBusy] = useState(false)
   const set = (change: Partial<EventFields>) =>
     setF((now) => ({ ...now, ...change }))
-  // An invitation that is not cancelled, whose organizer an answer can go to
-  const answering =
-    f.invitation?.organizer != null && f.invitation.state !== 'cancelled'
+  // An invitation whose organizer an answer can go to
+  const answering = f.invitation?.organizer != null
 
   // Runs a change, then closes; a refusal shows and the form stays
   const run = async (work: () => Promise<unknown>, movedTo?: string) => {

@@ -450,18 +450,25 @@ def test__an_empty_envelope_sender_brings_no_invitation() -> None:
     assert "no invitation" in add(message_uid("Unnamed"))
 
 
-def test__a_cancellation_marks_the_event_until_it_is_deleted() -> None:
+def test__a_cancellation_deletes_the_event() -> None:
     token = address()
     send(ics("off@sender.example", "Called off"))
     uid = only_event()
     assert "(true)" in accept(uid)
+    assert "SUMMARY:Called off" in feed(token)
     send(ics("off@sender.example", "Called off", "CANCEL", sequence=1))
-    assert only_event() == uid
-    assert "STATUS:CANCELLED" in events() and "STATUS:CONFIRMED" not in events()
-    assert "STATUS:CANCELLED" in feed(token)
+    assert uids_in(events()) == []
+    assert "Called off" not in feed(token)
+    assert "(false)" in mail("mail_cal_delete", "alice", f'("{uid}")', USER_A)
+    # An older copy brings it back no more; a later one does, not answered
+    send(ics("off@sender.example", "Called off"))
+    assert uids_in(events()) == []
+    send(ics("off@sender.example", "Back on", sequence=2))
+    assert only_event() == uid and "SUMMARY:Back on" in events()
+    assert "accepted = false" in events()
     # Deleted, it stays deleted, whatever its sender sends
     assert "(true)" in mail("mail_cal_delete", "alice", f'("{uid}")', USER_A)
-    send(ics("off@sender.example", "Back on", sequence=2))
+    send(ics("off@sender.example", "Back again", sequence=3))
     assert uids_in(events()) == []
 
 
@@ -714,10 +721,12 @@ def test__a_repeat_arrives_with_the_dates_that_differ() -> None:
     uid = only_event()
     send(both.replace("END:VCALENDAR", moved[start:].strip()))
     assert len(uids_in(events())) == 2 and "EXDATE:20261203T210000Z" in events()
-    # Cancelled, all of it is, and deleted too
+    # Cancelled, all of it leaves the calendar, and none of it comes back
+    # with an older copy
     send(ics("both@sender.example", method="CANCEL", sequence=9))
-    assert events().count("STATUS:CANCELLED") == 2
-    mail("mail_cal_delete", "alice", f'("{uid}")', USER_A)
+    assert uids_in(events()) == []
+    assert "(false)" in mail("mail_cal_delete", "alice", f'("{uid}")', USER_A)
+    send(both.replace("END:VCALENDAR", moved[start:].strip()))
     assert uids_in(events()) == []
 
 
@@ -797,11 +806,14 @@ def test__accepting_a_one_off_accepts_no_dates() -> None:
     assert only_event() == date
 
 
-def test__a_cancelled_repeat_cancels_the_one_date_that_is_here() -> None:
+def test__a_cancelled_repeat_deletes_the_one_date_that_is_here() -> None:
     send(one_date("alone@sender.example", 23))
     assert "(true)" in accept(only_event())
     send(ics("alone@sender.example", method="CANCEL", sequence=2))
-    assert "STATUS:CANCELLED" in events()
+    assert uids_in(events()) == []
+    # The date sent again, as before the cancellation, stays out
+    send(one_date("alone@sender.example", 23))
+    assert uids_in(events()) == []
 
 
 def test__a_deleted_repeat_added_again_lacks_its_deleted_dates() -> None:

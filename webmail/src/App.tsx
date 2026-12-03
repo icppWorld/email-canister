@@ -757,8 +757,9 @@ export function App() {
         {current === 'admin' && <AdminPanel backend={backend} />}
       </div>
       {/* Compose floats at the bottom right, and gives way to a message
-          being written, whose window or minimised bar is there */}
-      {box && shown && !draft && (
+          being written, whose window or minimised bar is there, and to the
+          calendar, whose own button adds an event */}
+      {box && shown && !draft && current !== 'calendar' && (
         <IconButton
           className="fab"
           variant="primary"

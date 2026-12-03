@@ -3,13 +3,14 @@ release's wasm, from GitHub and checked by its sha256, takes mail, and is then
 upgraded to this build.
 
 From v0.5.0, this build takes control.db to its schema, and its pump takes each
-mailbox file to its schema, 8. The mail, its folders and flags, and the blocks stay,
+mailbox file to its schema, 9. The mail, its folders and flags, and the blocks stay,
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
 From v0.17.2, the last final release with a backend of its own, the mailbox
-files keep schema 8. The mail, the calendar and its secret address stay, and
-so do an accepted invitation and the organizer an answer goes to, which its
+files go from schema 8 to 9, which deletes a cancelled invitation's event and
+keeps it out. The mail, the calendar and its secret address stay, and so do an
+accepted invitation and the organizer an answer goes to, which its
 sender's update still finds, the windows a member set and the mail a member
 keeps for ever, which the first cleanup after the upgrade leaves in the Inbox
 while it moves the rest of the old Inbox mail to Trash.
@@ -49,7 +50,8 @@ from .support import (
     wait_until_drained,
 )
 from .test_calendar import listed, uids_in
-from .test_invitation import ics
+from .test_invitation import DAILY, ics, one_date
+from .test_invitation import events as all_events
 from .test_invitation import send as send_invitation
 from .test_mailbox import (
     USER_A,
@@ -218,6 +220,19 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     send_invitation(ics("before@sender.example", "Before"))
     (invited,) = [u for u in uids_in(invitations()) if u.startswith("invitation-")]
     assert "(true)" in mail("mail_cal_accept", "alice", f'("{invited}")', USER_A)
+    # Cancelled on the last release, which keeps it marked so, and a repeat
+    # with a moved date
+    send_invitation(ics("gone@sender.example", "Gone"))
+    send_invitation(ics("gone@sender.example", method="CANCEL", sequence=1))
+    assert "STATUS:CANCELLED" in invitations() and "SUMMARY:Gone" in invitations()
+    before_series = set(uids_in(all_events()))
+    send_invitation(ics("series@sender.example", "Series", extra=DAILY))
+    send_invitation(one_date("series@sender.example", 23))
+    series = set(uids_in(all_events())) - before_series
+    assert len(series) == 2
+    send_invitation(ics("series@sender.example", method="CANCEL", sequence=2))
+    # Gone, the repeat and its moved date
+    assert all_events().count("STATUS:CANCELLED") == 3
     fulmar = uids(found(USER_A, "fulmar"))[0]
     mail("mail_move", "alice", f"(vec {{ {fulmar} : nat64 }}, 1 : nat64)", USER_A)
     # A member's windows and keep, set on the last release
@@ -268,6 +283,21 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     assert "accepted = true" in invitations()
     send_invitation(ics("since@sender.example", "Since"))
     assert "SUMMARY:Since" in invitations()
+    # The cancelled event is gone, and an older copy brings it back no more; a
+    # later one does
+    assert "SUMMARY:Gone" not in invitations()
+    assert "STATUS:CANCELLED" not in invitations()
+    send_invitation(ics("gone@sender.example", "Gone"))
+    assert "SUMMARY:Gone" not in invitations()
+    send_invitation(ics("gone@sender.example", "Gone again", sequence=2))
+    assert "SUMMARY:Gone again" in invitations()
+    # The repeat, sent again later without its moved date, has all its dates
+    assert "Series" not in all_events()
+    assert not series & set(uids_in(all_events()))
+    send_invitation(
+        ics("series@sender.example", "Series again", sequence=3, extra=DAILY)
+    )
+    assert "SUMMARY:Series again" in all_events() and "EXDATE" not in all_events()
     # The secret address is the one from before the upgrade
     token = re.search(r'"([0-9a-f]{32})"', address)
     assert token and token.group(1) in mail("mail_cal_feed", "alice", "()", USER_A)
