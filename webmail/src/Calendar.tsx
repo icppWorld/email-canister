@@ -283,11 +283,12 @@ export function Calendar({
       const to = anchorFor(next, d)
       return to.getTime() === a.getTime() ? a : to
     })
+  // From the anchor as it is then, so clicks before a render each move
   const shift = (n: number) =>
-    goTo(
+    setAnchor((a) =>
       view === 'month'
-        ? new Date(anchor.getFullYear(), anchor.getMonth() + n, 1)
-        : dayAfter(anchor, view === 'week' ? 7 * n : n)
+        ? new Date(a.getFullYear(), a.getMonth() + n, 1)
+        : dayAfter(a, view === 'week' ? 7 * n : n)
     )
   const show = (next: View, d: Date) => {
     store(VIEW_KEY, next)
