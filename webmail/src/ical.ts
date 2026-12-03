@@ -12,24 +12,17 @@ import ICAL from 'ical.js'
 import type { CalendarEvent, EventRequest, ZoneBlock } from './api'
 import { shown } from './format'
 
-// A guest's answer, as their PARTSTAT says it (RFC 5545 3.2.12)
-export type Answer = 'accepted' | 'declined' | 'tentative' | 'none'
+// A guest's answer: their PARTSTAT (RFC 5545 3.2.12), in lower case
+export type Answer = 'accepted' | 'declined' | 'tentative' | 'needs-action'
 
 // Someone a member's event invites: an address, in lower case
 export type Guest = { address: string; answer: Answer }
 
-const PARTSTAT: Record<Answer, string> = {
-  accepted: 'ACCEPTED',
-  declined: 'DECLINED',
-  tentative: 'TENTATIVE',
-  none: 'NEEDS-ACTION',
-}
+const ANSWERED = ['accepted', 'declined', 'tentative']
 
 function answerOf(partstat: unknown): Answer {
-  const found = Object.entries(PARTSTAT).find(
-    ([, value]) => value === String(partstat ?? '').toUpperCase()
-  )
-  return found ? (found[0] as Answer) : 'none'
+  const answer = String(partstat ?? '').toLowerCase()
+  return ANSWERED.includes(answer) ? (answer as Answer) : 'needs-action'
 }
 
 // mailto:Someone@example.org as someone@example.org
@@ -221,7 +214,7 @@ export function buildEvent(f: EventFields): EventRequest {
       'attendee',
       `mailto:${guest.address}`
     )
-    line.setParameter('partstat', PARTSTAT[guest.answer])
+    line.setParameter('partstat', guest.answer.toUpperCase())
     line.setParameter('rsvp', 'TRUE')
   }
   const margin = f.allDay ? DAY_MARGIN : 0

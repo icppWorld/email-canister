@@ -262,34 +262,17 @@ Claim claim_parse(int64_t max_attempts, int64_t now_ns, int64_t defer_ns,
                                 : claim;
 }
 
-// The invitation in a message from an address a reply can go to, delivered by
-// a named domain: an empty envelope sender is anyone's
-static std::optional<ingest::Invitation>
-invitation_in(const MimeSummary &summary, const std::string &envelope_from) {
+// The invitation or the answer in a message from an address a reply can go
+// to, delivered by a named domain, whose SPF the gateway checks: an empty
+// envelope sender is anyone's
+static ingest::CalendarPart calendar_in(const MimeSummary &summary,
+                                        const std::string &envelope_from) {
   if (summary.calendar == nullptr || summary.sender_address == nullptr ||
       !valid_address(summary.sender_address) || !valid_address(envelope_from))
-    return std::nullopt;
-  return ingest::read_invitation(
+    return {};
+  return ingest::read_calendar(
       summary.calendar, summary.sender_address,
       envelope_from.substr(envelope_from.rfind('@') + 1));
-}
-
-// A guest's answer in a message from the guest's own address, delivered by
-// the domain of that address or one under it, whose SPF the gateway checks
-static std::optional<ingest::Reply> reply_in(const MimeSummary &summary,
-                                             const std::string &envelope_from) {
-  if (summary.calendar == nullptr || summary.sender_address == nullptr ||
-      !valid_address(summary.sender_address) || !valid_address(envelope_from))
-    return std::nullopt;
-  const std::string from = ingest::upper_ascii(summary.sender_address);
-  const std::string own = from.substr(from.rfind('@') + 1);
-  const std::string domain =
-      ingest::upper_ascii(envelope_from.substr(envelope_from.rfind('@') + 1));
-  if (domain != own && (domain.size() <= own.size() ||
-                        domain.compare(domain.size() - own.size() - 1,
-                                       std::string::npos, "." + own) != 0))
-    return std::nullopt;
-  return ingest::read_reply(summary.calendar, summary.sender_address);
 }
 
 // The attempt claimed for message `id`, if it is still the one claimed
@@ -377,9 +360,10 @@ bool process(int64_t mailbox, int64_t id) {
   const std::string preview = make_preview(text.c_str());
   const int64_t sent_at = summary.sent_at_seconds;
   const int64_t attachments = summary.attachments;
-  const std::optional<ingest::Invitation> invitation =
-      invitation_in(summary, envelope_from);
-  const std::optional<ingest::Reply> reply = reply_in(summary, envelope_from);
+  // Only mail in the Inbox adds to the calendar
+  const ingest::CalendarPart calendar =
+      folder == Inbox ? calendar_in(summary, envelope_from)
+                      : ingest::CalendarPart{};
   mime_summary_free(&summary);
   // Mail from a blocked From address goes to Spam, as the move sends mail
   // from a blocked envelope sender there, unless a member put it in the
@@ -429,14 +413,14 @@ bool process(int64_t mailbox, int64_t id) {
   }
   // An invitation in the Inbox goes into the calendar. One that cannot is
   // mail like any other.
-  if (ok && invitation && folder == Inbox && !*spam)
-    ok = apply_invitation(box.file, uid, *invitation,
+  if (ok && calendar.invitation && !*spam)
+    ok = apply_invitation(box.file, uid, *calendar.invitation,
                           static_cast<int64_t>(IC_API::time()),
                           false) != Applied::Failed;
   // So does a guest's answer to a member's event
-  if (ok && reply && folder == Inbox && !*spam)
-    ok = apply_reply(box.file, *reply, static_cast<int64_t>(IC_API::time())) !=
-         Applied::Failed;
+  if (ok && calendar.reply && !*spam)
+    ok = apply_reply(box.file, *calendar.reply,
+                     static_cast<int64_t>(IC_API::time())) != Applied::Failed;
   return ok && write.commit();
 }
 
@@ -460,7 +444,7 @@ std::optional<bool> add_invitation(const Mailbox &box, int64_t uid,
   MimeSummary summary;
   if (mime_extract(reinterpret_cast<const char *>(raw.data()), raw.size(),
                    &summary) == 0) {
-    invitation = invitation_in(summary, message.envelope_from);
+    invitation = calendar_in(summary, message.envelope_from).invitation;
     mime_summary_free(&summary);
   }
   if (!invitation || invitation->cancel) {

@@ -1325,6 +1325,9 @@ def test__a_guest_s_answer_marks_them_in_the_event() -> None:
     assert "PARTSTAT=ACCEPTED" in guest_line()
     answer_from(reply(partstat="TENTATIVE", stamp="20261203T130000Z"))
     assert "PARTSTAT=TENTATIVE" in guest_line()
+    # A member's save of a copy read before the answer came keeps it
+    put_with_guests(sequence=1)
+    assert "PARTSTAT=TENTATIVE" in guest_line()
     # From a domain under the guest's, and in any case
     answer_from(
         reply(attendee="Two@Guest.Example", partstat="DECLINED"),

@@ -29,6 +29,7 @@ import {
   pad,
   type Answer,
   type EventFields,
+  type Guest,
   type Occurrence,
 } from './ical'
 import { useModal } from './modal'
@@ -784,14 +785,60 @@ function Dialog({
   )
 }
 
+// A change asked about in a dialog, before it is made: what it asks, what it
+// says of the change, and its button, which has the focus
+function Confirm({
+  question,
+  text,
+  label,
+  icon,
+  danger,
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  question: string
+  text: string
+  label: string
+  icon: IconName
+  danger: boolean
+  busy: boolean
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  return (
+    <div className="confirm" role="group" aria-label={question}>
+      <p>{text}</p>
+      <div className="toolbar">
+        <IconButton
+          variant={danger ? 'danger' : 'primary'}
+          label={label}
+          icon={icon}
+          autoFocus
+          disabled={busy}
+          onClick={onConfirm}
+        />
+        <IconButton
+          label="Cancel"
+          icon="undo"
+          disabled={busy}
+          onClick={onCancel}
+        />
+      </div>
+    </div>
+  )
+}
+
 // What a guest's answer shows as
 const ANSWERS: Record<Answer, string> = {
   accepted: 'accepted',
   declined: 'declined',
   tentative: 'maybe',
-  none: 'no answer yet',
+  'needs-action': 'no answer yet',
 }
 
+// As the backend has them: at most 50 guests (k_max_guests), and an address
+// it takes (valid_address). They are checked here to say so before a save.
 const MAX_GUESTS = 50
 const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -821,10 +868,12 @@ function EventDialog({
   const [adding, setAdding] = useState('')
   // A save or delete that tells the guests, while it waits for a yes
   const [asking, setAsking] = useState<'save' | 'delete' | null>(null)
-  // Guests taken off since the event was stored, whom a save tells
-  const removed = initial.guests
-    .map((g) => g.address)
-    .filter((a) => !f.guests.some((g) => g.address === a))
+  // The guests as stored, and those of them not among `guests`, whom a save
+  // tells the event is cancelled
+  const stored = initial.guests.map((g) => g.address)
+  const takenOff = (guests: Guest[]) =>
+    stored.filter((a) => !guests.some((g) => g.address === a))
+  const removed = takenOff(f.guests)
   const set = (change: Partial<EventFields>) =>
     setF((now) => ({ ...now, ...change }))
   // An invitation whose organizer an answer can go to
@@ -843,7 +892,7 @@ function EventDialog({
   }
 
   // The guests with the typed address too, or null when it cannot be one
-  const withTyped = (): EventFields['guests'] | null => {
+  const withTyped = (): Guest[] | null => {
     const typed = adding.trim().toLowerCase()
     if (!typed) return f.guests
     if (!ADDRESS.test(typed)) {
@@ -859,7 +908,7 @@ function EventDialog({
       setError(`An event has at most ${MAX_GUESTS} guests.`)
       return null
     }
-    return [...f.guests, { address: typed, answer: 'none' }]
+    return [...f.guests, { address: typed, answer: 'needs-action' }]
   }
 
   const addGuest = () => {
@@ -887,9 +936,7 @@ function EventDialog({
       setError(why)
       return
     }
-    const gone = initial.guests
-      .map((g) => g.address)
-      .filter((a) => !guests.some((g) => g.address === a))
+    const gone = takenOff(guests)
     if (!told && guests.length + gone.length > 0) {
       setError('')
       setAsking('save')
@@ -901,12 +948,15 @@ function EventDialog({
         await backend.mail_cal_put(
           buildEvent({ ...next, sequence: isNew ? 0 : f.sequence + 1 })
         )
-        if (gone.length > 0) await backend.mail_cal_uninvite(f.uid, gone)
-        if (guests.length > 0)
-          await backend.mail_cal_invite(
-            f.uid,
-            guests.map((g) => g.address)
-          )
+        // Apart, once the event is stored
+        await Promise.all([
+          gone.length > 0 && backend.mail_cal_uninvite(f.uid, gone),
+          guests.length > 0 &&
+            backend.mail_cal_invite(
+              f.uid,
+              guests.map((g) => g.address)
+            ),
+        ])
       },
       f.startDate !== initial.startDate ? f.startDate : undefined
     )
@@ -914,7 +964,6 @@ function EventDialog({
 
   // Deletes, after telling the guests the event is cancelled
   const remove = (told: boolean) => {
-    const stored = initial.guests.map((g) => g.address)
     if (!told && stored.length > 0) {
       setAsking('delete')
       return
@@ -928,7 +977,7 @@ function EventDialog({
 
   const question =
     asking === 'delete'
-      ? `Delete the event, and tell ${guestCount(initial.guests.length)} it is cancelled?`
+      ? `Delete the event, and tell ${guestCount(stored.length)} it is cancelled?`
       : f.guests.length > 0
         ? `Send ${isNew ? 'the invitation' : 'the change'} to ${guestCount(f.guests.length)}${removed.length > 0 ? `, and tell ${guestCount(removed.length)} taken off it is cancelled` : ''}?`
         : `Tell ${guestCount(removed.length)} taken off it is cancelled?`
@@ -1109,34 +1158,16 @@ function EventDialog({
           </label>
         </fieldset>
         {asking && (
-          <div className="share-confirm" role="group" aria-label={question}>
-            <p>
-              {question} They get it by mail from {address}
-              {asking === 'save' &&
-                ', and their calendars show it; their answers show here'}
-              .
-            </p>
-            <div className="toolbar">
-              <IconButton
-                variant={asking === 'delete' ? 'danger' : 'primary'}
-                label={
-                  asking === 'delete' ? 'Delete and tell' : 'Save and send'
-                }
-                icon={asking === 'delete' ? 'trash' : 'send'}
-                autoFocus
-                disabled={busy}
-                onClick={() =>
-                  asking === 'delete' ? remove(true) : save(true)
-                }
-              />
-              <IconButton
-                label="Cancel"
-                icon="undo"
-                disabled={busy}
-                onClick={() => setAsking(null)}
-              />
-            </div>
-          </div>
+          <Confirm
+            question={question}
+            text={`${question} They get it by mail from ${address}${asking === 'save' ? ', and their calendars show it; their answers show here' : ''}.`}
+            label={asking === 'delete' ? 'Delete and tell' : 'Save and send'}
+            icon={asking === 'delete' ? 'trash' : 'send'}
+            danger={asking === 'delete'}
+            busy={busy}
+            onConfirm={() => (asking === 'delete' ? remove(true) : save(true))}
+            onCancel={() => setAsking(null)}
+          />
         )}
         {error && (
           <p className="error" role="alert">
@@ -1357,29 +1388,16 @@ function SubscribeDialog({
           </>
         )}
         {asking && (
-          <div
-            className="share-confirm"
-            role="group"
-            aria-label={LINK_CHANGES[asking].confirm}
-          >
-            <p>{LINK_CHANGES[asking].warning}</p>
-            <div className="toolbar">
-              <IconButton
-                variant={asking === 'stop' ? 'danger' : 'primary'}
-                label={LINK_CHANGES[asking].confirm}
-                icon="check"
-                autoFocus
-                disabled={busy}
-                onClick={() => run(asking)}
-              />
-              <IconButton
-                label="Cancel"
-                icon="undo"
-                disabled={busy}
-                onClick={() => setAsking(null)}
-              />
-            </div>
-          </div>
+          <Confirm
+            question={LINK_CHANGES[asking].confirm}
+            text={LINK_CHANGES[asking].warning}
+            label={LINK_CHANGES[asking].confirm}
+            icon="check"
+            danger={asking === 'stop'}
+            busy={busy}
+            onConfirm={() => run(asking)}
+            onCancel={() => setAsking(null)}
+          />
         )}
         {error && (
           <p className="error" role="alert">

@@ -321,13 +321,15 @@ DELETE FROM invitations WHERE series IN (SELECT uid FROM invitations WHERE state
 DELETE FROM invitation_zones WHERE uid IN (SELECT uid FROM invitations WHERE state = 3);
 DELETE FROM events WHERE uid IN (SELECT uid FROM invitations WHERE state = 3);
 )sql",
-    // Version 10: when each guest of a member's event last answered, so that
-    // an older answer that comes later changes nothing
+    // Version 10: the answers of the guests of members' events, kept apart
+    // from the events so that a member's save keeps them, with when each was
+    // sent, so that an older answer that comes later changes nothing
     R"sql(
 CREATE TABLE guest_answers(
   uid TEXT NOT NULL, -- the event's
   guest TEXT NOT NULL, -- the address, in lower case
   stamp INTEGER NOT NULL, -- the answer's DTSTAMP, in UTC seconds
+  answer TEXT NOT NULL, -- ACCEPTED, DECLINED or TENTATIVE
   PRIMARY KEY(uid, guest)
 ) WITHOUT ROWID;
 )sql",
