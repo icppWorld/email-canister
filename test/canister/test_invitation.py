@@ -1002,6 +1002,30 @@ def test__a_date_of_a_repeat_is_answered_with_its_whole_event(bridge: None) -> N
     assert "accepted = false" not in events()
 
 
+def test__a_date_of_a_one_off_is_not_answered_as_the_one_off(bridge: None) -> None:
+    send(ics("single@sender.example", "Single"))
+    whole = only_event()
+    send(one_date("single@sender.example", 23))
+    (date,) = set(uids_in(events())) - {whole}
+    assert "this date cannot be answered by mail" in answer(date)
+    assert "accepted = true" not in events()
+
+
+def test__a_date_of_a_deleted_repeat_is_not_answered(bridge: None) -> None:
+    send(ics("gone@sender.example", "Gone", extra=DAILY))
+    whole = only_event()
+    send(one_date("gone@sender.example", 23))
+    (date,) = set(uids_in(events())) - {whole}
+    # As when the repeat is deleted and its sender sends the date again
+    call(
+        "dev_file_exec",
+        f'("alice", "UPDATE invitations SET state = 2 WHERE uid = \'{whole}\'; '
+        f"DELETE FROM events WHERE uid = '{whole}'\")",
+    )
+    assert "this date cannot be answered by mail" in answer(date)
+    assert "accepted = false" in events()
+
+
 def test__an_invitation_with_no_organizer_to_answer_is_accepted_alone(
     bridge: None,
 ) -> None:

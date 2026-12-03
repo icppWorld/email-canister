@@ -651,10 +651,9 @@ std::optional<bool> accept_invitation(const Mailbox &box,
 std::optional<std::string> answer_of(const Mailbox &box, const std::string &uid,
                                      bool accept, const std::string &attendee,
                                      int64_t now_seconds, Answer &out) {
-  // One date of a repeat is answered with its whole event, when that is here
   db::Stmt select(box.file,
-                  "SELECT coalesce(w.uid, i.uid), coalesce(w.state, i.state), "
-                  "coalesce(w.sequence, i.sequence), i.organizer, i.source, "
+                  "SELECT i.state, i.sequence, w.uid, w.state, w.sequence, "
+                  "i.organizer, i.source, "
                   "strftime('%Y%m%dT%H%M%SZ', ?2, 'unixepoch') "
                   "FROM invitations i LEFT JOIN invitations w "
                   "ON i.series != '' AND w.uid = i.series WHERE i.uid = ?1");
@@ -662,12 +661,24 @@ std::optional<std::string> answer_of(const Mailbox &box, const std::string &uid,
   if (!select.text(1, uid).integer(2, now_seconds).row())
     return select.failed() ? std::nullopt
                            : std::optional<std::string>("no such invitation");
-  out.event = select.column_text(0);
-  const int64_t state = select.column_integer(1);
-  const int64_t sequence = select.column_integer(2);
-  out.organizer = select.column_text(3);
-  const std::string source = select.column_text(4);
-  const std::string stamp = select.column_text(5);
+  out.event = uid;
+  int64_t state = select.column_integer(0);
+  int64_t sequence = select.column_integer(1);
+  out.organizer = select.column_text(5);
+  const std::string source = select.column_text(6);
+  const std::string stamp = select.column_text(7);
+  if (!select.column_is_null(2)) {
+    // One date of a repeat is answered with its whole event. A date whose
+    // event was deleted, or does not repeat, is not: the answer would be the
+    // other event's.
+    const std::string whole = select.column_text(2);
+    const std::optional<bool> repeats = is_repeat(box.file, whole);
+    if (!repeats) return std::nullopt;
+    if (!*repeats) return "this date cannot be answered by mail";
+    out.event = whole;
+    state = select.column_integer(3);
+    sequence = select.column_integer(4);
+  }
   if (state != Unanswered && state != Accepted) return "no such invitation";
   if (out.organizer.empty())
     return "this invitation cannot be answered by mail";
