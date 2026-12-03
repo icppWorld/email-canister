@@ -309,6 +309,14 @@ ALTER TABLE messages ADD COLUMN invite TEXT NOT NULL DEFAULT ''; -- the uid of t
 ALTER TABLE invitations ADD COLUMN organizer TEXT NOT NULL DEFAULT ''; -- the address an answer goes to, in lower case, or empty
 ALTER TABLE invitations ADD COLUMN source TEXT NOT NULL DEFAULT ''; -- the sender's uid of the event
 )sql",
+    // Version 9: a cancelled invitation's event leaves the calendar, where it
+    // stayed marked STATUS:CANCELLED before. Its row stays, called off, so
+    // that an older copy does not bring it back.
+    R"sql(
+UPDATE invitations SET state = 3 WHERE state < 2 AND uid IN (SELECT uid FROM events WHERE instr(vevent, char(13, 10) || 'STATUS:CANCELLED' || char(13, 10)) > 0);
+DELETE FROM invitation_zones WHERE uid IN (SELECT uid FROM invitations WHERE state = 3);
+DELETE FROM events WHERE uid IN (SELECT uid FROM invitations WHERE state = 3);
+)sql",
 };
 
 // The changes to control.db after version 1: step i takes it from version

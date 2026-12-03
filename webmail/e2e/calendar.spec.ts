@@ -248,6 +248,22 @@ test('a calendar app subscribes at the secret address', async ({ browser }) => {
   await context.close()
 })
 
+test('the calendar shows no Compose button, the mail does', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A)
+  const compose = page.getByRole('button', { name: 'Compose' })
+  await expect(compose).toBeVisible()
+  await openCalendar(page)
+  await expect(
+    page.getByRole('button', { name: 'New event', exact: true })
+  ).toBeVisible()
+  await expect(compose).toHaveCount(0)
+  await page.getByRole('button', { name: 'Inbox', exact: true }).click()
+  await expect(compose).toBeVisible()
+  await context.close()
+})
+
 test('a calendar that cannot load leaves the webmail working', async ({
   browser,
 }) => {
@@ -1263,22 +1279,15 @@ test('an invitation by mail shows, is accepted, and follows its sender', async (
     expect.stringContaining('ATTENDEE;PARTSTAT=ACCEPTED:mailto:alice@'),
   ])
 
-  // Cancelled, it stays until a member deletes it
+  // Cancelled, it leaves the calendar, while another invitation of the same
+  // day shows
   await invite('e2e-party', 'Party', { method: 'CANCEL', sequence: 1 })
+  await invite('e2e-picnic', 'Picnic')
   await page.reload()
   await openCalendar(page)
-  await expect(party).toHaveClass(/cancelled/)
-  await party.click()
-  await expect(dialog(page)).toContainText(
-    'Cancelled by sender@sender.example.'
+  await expect(month(page).getByRole('button', { name: /Picnic/ })).toHaveCount(
+    1
   )
-  await expect(
-    dialog(page).getByRole('button', { name: 'Accept' })
-  ).toHaveCount(0)
-  await expect(
-    dialog(page).getByRole('button', { name: 'Decline' })
-  ).toHaveCount(0)
-  await dialog(page).getByRole('button', { name: 'Delete' }).click()
   await expect(party).toHaveCount(0)
   await context.close()
 })

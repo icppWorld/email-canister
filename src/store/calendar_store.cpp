@@ -135,8 +135,8 @@ std::string invalid_block(std::string_view block, std::string_view component,
   return "";
 }
 
-// Of an invitation. A date its sender took out of a repeat, and one a member
-// deleted, have a row and no event.
+// Of an invitation. One its sender cancelled, a date its sender took out of a
+// repeat, and one a member deleted, have a row and no event.
 enum InvitationState : int64_t {
   Unanswered = 0,
   Accepted = 1,
@@ -146,12 +146,6 @@ enum InvitationState : int64_t {
 
 // An invitation's event has a uid that starts so, and no other event
 const std::string_view k_invitation_prefix = "invitation-";
-
-// The line of an invitation's block that a cancellation changes: the block is
-// ours, so it has this line once, and no text in it holds a line break
-const std::string k_confirmed = "\r\nSTATUS:CONFIRMED\r\n";
-const std::string k_cancelled_line = "STATUS:CANCELLED";
-const std::string k_cancelled = "\r\n" + k_cancelled_line + "\r\n";
 
 std::string invalid_event(const Event &event) {
   if (!plain_name(event.uid, k_max_uid, "@._-"))
@@ -681,6 +675,7 @@ std::optional<std::string> answer_of(const Mailbox &box, const std::string &uid,
     state = select.column_integer(3);
     sequence = select.column_integer(4);
   }
+  if (state == CalledOff) return "the invitation is cancelled";
   if (state != Unanswered && state != Accepted) return "no such invitation";
   if (out.organizer.empty())
     return "this invitation cannot be answered by mail";
@@ -692,7 +687,6 @@ std::optional<std::string> answer_of(const Mailbox &box, const std::string &uid,
   // loads none from an answer that lacks its start
   std::vector<std::string> times;
   for (const std::string &line : *lines) {
-    if (line == k_cancelled_line) return "the invitation is cancelled";
     if (line.compare(0, 8, "SUMMARY:") == 0) summary = line.substr(8);
     const std::string name = line.substr(0, line.find_first_of(":;"));
     if (name == "DTSTART" || name == "DTEND" || name == "DURATION" ||
@@ -728,26 +722,33 @@ std::optional<std::string> answer_of(const Mailbox &box, const std::string &uid,
   return "";
 }
 
-// Marks the event cancelled, and the dates of a repeat with it
+// The row of an invitation. One deleted or called off before gets `state`.
+static bool put_row(sqlite3 *file, const std::string &uid,
+                    const std::string &series,
+                    const ingest::Invitation &invitation, int64_t state);
+
+// Takes a cancelled event out of the calendar, with the dates of a repeat. Its
+// row stays, called off, with the cancellation's version: an older copy of the
+// event brings it back no more, and a later one does. A repeat that is not
+// here gets such a row while dates of it are.
 static bool call_off(sqlite3 *file, const std::string &uid,
-                     const ingest::Invitation &invitation, int64_t now_ns) {
-  const std::string rows = "(uid = ?1 OR (series = ?1 AND series != ''))";
-  db::Stmt change(file,
-                  ("UPDATE events SET vevent = replace(vevent, ?2, ?3), "
-                   "modified_ns = ?4 WHERE uid IN (SELECT uid FROM invitations "
-                   "WHERE " +
-                   rows + ")")
-                      .c_str());
-  db::Stmt record(file, ("UPDATE invitations SET sequence = ?2, stamp = ?3 "
-                         "WHERE (sequence, stamp) < (?2, ?3) AND " +
-                         rows)
-                            .c_str());
-  return change && record &&
-         change.text(1, uid)
-             .text(2, k_confirmed)
-             .text(3, k_cancelled)
-             .integer(4, now_ns)
-             .done() &&
+                     const ingest::Invitation &invitation) {
+  db::Stmt dates(file, "SELECT count(*) FROM invitations WHERE series = ?1 "
+                       "AND series != ''");
+  db::Stmt off(file,
+               "UPDATE invitations SET state = 3 WHERE uid = ? AND state < 2");
+  db::Stmt record(file, "UPDATE invitations SET sequence = ?2, stamp = ?3 "
+                        "WHERE uid = ?1 AND (sequence, stamp) < (?2, ?3)");
+  std::optional<Known> own;
+  if (!dates || !off || !record || !known_invitation(file, uid, own) ||
+      !dates.text(1, uid).row())
+    return false;
+  const bool has_dates = dates.column_integer(0) > 0;
+  dates.reset();
+  if (!own && has_dates && !put_row(file, uid, "", invitation, CalledOff))
+    return false;
+  return remove_dates(file, uid, "1", true) && off.text(1, uid).done() &&
+         remove_event(file, uid) &&
          record.text(1, uid)
              .integer(2, invitation.sequence)
              .integer(3, invitation.stamp)
@@ -821,11 +822,11 @@ static Applied apply_one(sqlite3 *file, int64_t message_uid,
     // older one. One called off comes back with a later version.
     const bool later = version > own->version;
     if (own->state == Deleted && !by_member) {
-      const bool ok = (!later || put_row(file, uid, is_date ? whole_uid : "",
-                                         invitation, Deleted)) &&
-                      // The dates a member added of a deleted repeat
-                      (!invitation.cancel || is_date ||
-                       call_off(file, uid, invitation, now_ns));
+      const bool ok =
+          (!later ||
+           put_row(file, uid, is_date ? whole_uid : "", invitation, Deleted)) &&
+          // The dates a member added of a deleted repeat
+          (!invitation.cancel || is_date || call_off(file, uid, invitation));
       return ok ? Applied::Unchanged : Applied::Failed;
     }
     const bool outdated = version < own->version ||
@@ -839,14 +840,13 @@ static Applied apply_one(sqlite3 *file, int64_t message_uid,
   if (invitation.cancel) {
     if (live) {
       if (version < own->version) return Applied::Unchanged;
-      return call_off(file, uid, invitation, now_ns) && remember()
-                 ? Applied::Changed
-                 : Applied::Failed;
+      return call_off(file, uid, invitation) && remember() ? Applied::Changed
+                                                           : Applied::Failed;
     }
     // Of an event that is not here, the dates that are
     if (!is_date)
-      return call_off(file, uid, invitation, now_ns) ? Applied::Changed
-                                                     : Applied::Failed;
+      return call_off(file, uid, invitation) ? Applied::Changed
+                                             : Applied::Failed;
     if (!whole) return Applied::Refused;
     const std::optional<bool> fits = own ? true : date_fits(file, whole_uid);
     if (!fits) return Applied::Failed;
@@ -951,21 +951,10 @@ bool drop_unanswered(sqlite3 *file, const std::string &uid) {
   std::optional<Known> known;
   if (!known_invitation(file, uid, known)) return false;
   if (!known || known->state != Unanswered) return true;
-  // A date that was called off stays out of its repeat; one that had moved is
-  // one of its repeat's again
-  const std::string dates = "state = 0 AND series != '' AND "
-                            "(uid = ?1 OR series = ?1)";
-  db::Stmt off(file, ("UPDATE invitations SET state = 3 WHERE " + dates +
-                      " AND uid IN (SELECT uid FROM events WHERE "
-                      "instr(vevent, ?2) > 0)")
-                         .c_str());
-  if (!off || !off.text(1, uid).text(2, k_cancelled).done() ||
-      !remove_dates(file, uid, "state = 3", false) ||
-      !remove_dates(file, uid, "state = 0", true) ||
-      !known_invitation(file, uid, known))
-    return false;
-  return known->state == Unanswered ? remove_invitation(file, uid)
-                                    : remove_event(file, uid);
+  // A date that was called off stays out of its repeat, by its row; one that
+  // had moved is one of its repeat's again
+  return remove_dates(file, uid, "state = 0", true) &&
+         remove_invitation(file, uid);
 }
 
 std::optional<std::string> feed_token(int64_t mailbox) {

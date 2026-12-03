@@ -36,7 +36,7 @@ export type EventFields = {
   // When it came by mail: whose, and what became of it
   invitation: {
     sender: string
-    state: 'unanswered' | 'accepted' | 'cancelled'
+    state: 'unanswered' | 'accepted'
     repeats: boolean
     organizer: string | null // whom an answer goes to, when it can be sent
   } | null
@@ -370,12 +370,7 @@ function shownAs(
       invitation: invitation
         ? {
             sender: shown(invitation.sender),
-            state:
-              component.getFirstPropertyValue('status') === 'CANCELLED'
-                ? 'cancelled'
-                : invitation.accepted
-                  ? 'accepted'
-                  : 'unanswered',
+            state: invitation.accepted ? 'accepted' : 'unanswered',
             repeats: event.isRecurring(),
             organizer: invitation.organizer[0] ?? null,
           }

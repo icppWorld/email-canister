@@ -3,13 +3,14 @@ release's wasm, from GitHub and checked by its sha256, takes mail, and is then
 upgraded to this build.
 
 From v0.5.0, this build takes control.db to its schema, and its pump takes each
-mailbox file to its schema, 8. The mail, its folders and flags, and the blocks stay,
+mailbox file to its schema, 9. The mail, its folders and flags, and the blocks stay,
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
 From v0.17.2, the last final release with a backend of its own, the mailbox
-files keep schema 8. The mail, the calendar and its secret address stay, and
-so do an accepted invitation and the organizer an answer goes to, which its
+files go from schema 8 to 9, which deletes a cancelled invitation's event and
+keeps it out. The mail, the calendar and its secret address stay, and so do an
+accepted invitation and the organizer an answer goes to, which its
 sender's update still finds, the windows a member set and the mail a member
 keeps for ever, which the first cleanup after the upgrade leaves in the Inbox
 while it moves the rest of the old Inbox mail to Trash.
@@ -218,6 +219,10 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     send_invitation(ics("before@sender.example", "Before"))
     (invited,) = [u for u in uids_in(invitations()) if u.startswith("invitation-")]
     assert "(true)" in mail("mail_cal_accept", "alice", f'("{invited}")', USER_A)
+    # Cancelled on the last release, which keeps it marked so
+    send_invitation(ics("gone@sender.example", "Gone"))
+    send_invitation(ics("gone@sender.example", method="CANCEL", sequence=1))
+    assert "STATUS:CANCELLED" in invitations() and "SUMMARY:Gone" in invitations()
     fulmar = uids(found(USER_A, "fulmar"))[0]
     mail("mail_move", "alice", f"(vec {{ {fulmar} : nat64 }}, 1 : nat64)", USER_A)
     # A member's windows and keep, set on the last release
@@ -268,6 +273,14 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     assert "accepted = true" in invitations()
     send_invitation(ics("since@sender.example", "Since"))
     assert "SUMMARY:Since" in invitations()
+    # The cancelled event is gone, and an older copy brings it back no more; a
+    # later one does
+    assert "SUMMARY:Gone" not in invitations()
+    assert "STATUS:CANCELLED" not in invitations()
+    send_invitation(ics("gone@sender.example", "Gone"))
+    assert "SUMMARY:Gone" not in invitations()
+    send_invitation(ics("gone@sender.example", "Gone again", sequence=2))
+    assert "SUMMARY:Gone again" in invitations()
     # The secret address is the one from before the upgrade
     token = re.search(r'"([0-9a-f]{32})"', address)
     assert token and token.group(1) in mail("mail_cal_feed", "alice", "()", USER_A)

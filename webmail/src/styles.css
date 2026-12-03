@@ -1284,9 +1284,6 @@ button.fab {
   outline: 1px dashed var(--ink-muted);
   outline-offset: -1px;
 }
-.calendar button.event.cancelled .event-title {
-  text-decoration: line-through;
-}
 .event-time {
   color: var(--ink-muted);
 }
