@@ -1261,7 +1261,12 @@ def test__guests_taken_off_are_told_it_is_cancelled(bridge: None) -> None:
     assert f"ORGANIZER:mailto:alice@{DOMAIN}" in event
     assert "ATTENDEE:mailto:two@guest.example" in event
     assert "ATTENDEE:mailto:guest@guest.example" not in "\r\n".join(event)
-    assert "DTSTART:20261210T180000Z" in event and "STATUS:CANCELLED" in event
+    assert "DTSTART:20261210T180000Z" in event
+    # Taken off: the event goes on for the others
+    assert "STATUS:CANCELLED" not in event
+    # Before a delete, the guests still on it are told the event is called off
+    _, whole = sent_calendar(to_guests("party", ("GUEST@guest.example",), cancel=True))
+    assert "\r\nSTATUS:CANCELLED\r\n" in whole
     # Only from the mailbox that organizes it
     put_with_guests("theirs", organizer="someone@else.example")
     assert "not organized from this mailbox" in to_guests(

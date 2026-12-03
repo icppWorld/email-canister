@@ -1249,7 +1249,12 @@ test('a time the clocks skip is refused, not saved as another', async ({
 async function invite(
   uid: string,
   title: string,
-  { method = 'REQUEST', sequence = 0, extra = [] as string[] } = {}
+  {
+    method = 'REQUEST',
+    sequence = 0,
+    extra = [] as string[],
+    organizer = 'ORGANIZER:mailto:sender@sender.example',
+  } = {}
 ): Promise<void> {
   const ics = [
     'BEGIN:VCALENDAR',
@@ -1273,7 +1278,7 @@ async function invite(
     'BEGIN:VEVENT',
     `UID:${uid}`,
     'DTSTAMP:20261202T152400Z',
-    'ORGANIZER:mailto:sender@sender.example',
+    ...(organizer ? [organizer] : []),
     `SEQUENCE:${sequence}`,
     `DTSTART;TZID=America/New_York:${ymd(0, 12)}T160000`,
     `DTEND;TZID=America/New_York:${ymd(0, 12)}T170000`,
@@ -1576,6 +1581,28 @@ test('an event another organizer wrote shows its guests and tells them nothing',
     month(page).getByRole('button', { name: /Their meeting/ })
   ).toHaveCount(0)
   expect(await sentTo('Cancelled: Their meeting')).toEqual([])
+  await context.close()
+})
+
+test('an invitation without an organizer is deleted and tells no one', async ({
+  browser,
+}) => {
+  await invite('e2e-no-organizer', 'Picnic', {
+    organizer: '',
+    extra: ['ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:friend@example.org'],
+  })
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  await month(page)
+    .getByRole('button', { name: /Picnic/ })
+    .click()
+  await expect(dialog(page).getByLabel('Guest address')).toHaveCount(0)
+  await dialog(page).getByRole('button', { name: 'Delete' }).click()
+  await expect(dialog(page)).toBeHidden()
+  await expect(month(page).getByRole('button', { name: /Picnic/ })).toHaveCount(
+    0
+  )
+  expect(await sentTo('Cancelled: Picnic')).toEqual([])
   await context.close()
 })
 

@@ -898,7 +898,14 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
       cancelled.push_back("ATTENDEE:mailto:" + ingest::lower_ascii(guest));
     cancelled.insert(cancelled.end(), times.begin(), times.end());
     if (!summary.empty()) cancelled.push_back("SUMMARY:" + summary);
-    cancelled.push_back("STATUS:CANCELLED");
+    // The whole event is called off when the guests told are still on it, as
+    // before a delete; a guest taken off is told without STATUS (RFC 5546
+    // 3.2.5)
+    if (std::all_of(guests.begin(), guests.end(), [&](const std::string &g) {
+          return std::find(attendees.begin(), attendees.end(),
+                           ingest::lower_ascii(g)) != attendees.end();
+        }))
+      cancelled.push_back("STATUS:CANCELLED");
     cancelled.push_back("END:VEVENT");
     out.ics += block_of(cancelled);
   } else {

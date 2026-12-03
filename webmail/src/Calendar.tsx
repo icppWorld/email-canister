@@ -881,7 +881,10 @@ function EventDialog({
   }, [asking])
   // This mailbox sends the guests' mail: it organizes the event, or will. An
   // event another organizer wrote shows its guests, and tells them nothing.
-  const ours = !initial.organizer || initial.organizer === address.toLowerCase()
+  // An invitation is its sender's, with or without an ORGANIZER line
+  const ours =
+    !initial.invitation &&
+    (!initial.organizer || initial.organizer === address.toLowerCase())
   // The guests as stored, and those of them not among `guests`, whom a save
   // tells the event is cancelled
   const stored = initial.guests.map((g) => g.address)
