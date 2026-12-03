@@ -1037,8 +1037,8 @@ button.fab {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-dialog);
 }
-/* The end of each page beside Compose scrolls clear of it (the calendar's
-   below, after its own padding) */
+/* The end of each page beside Compose scrolls clear of it (the calendar
+   shows no Compose) */
 .list,
 .reader,
 .blocked,
@@ -1302,6 +1302,117 @@ button.fab {
   padding: 6px 4px;
   border-bottom: 1px solid var(--border);
 }
+/* The month, week and day switch: the view shown is pressed */
+.view-switch {
+  display: flex;
+  gap: 2px;
+}
+.view-switch button[aria-pressed='true'] {
+  background: var(--selected);
+}
+/* A week or a day: its all-day events, then its hours. The days' names and
+   all-day events stay in sight while the hours scroll under them. */
+.timegrid {
+  flex: 1;
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+}
+.tg-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.tg-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.tg-row {
+  display: grid;
+  grid-template-columns: 56px repeat(var(--days), minmax(0, 1fr));
+}
+.tg-gutter {
+  padding: 2px 6px;
+  font-size: 11px;
+  color: var(--ink-muted);
+  text-align: right;
+}
+.tg-day-head {
+  border-left: 1px solid var(--border);
+  text-align: center;
+}
+.tg-day-head button {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  padding: 2px 8px;
+  font-weight: normal;
+}
+.tg-day-head button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.tg-weekday {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.tg-date {
+  font-size: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+}
+.tg-day-head.today .tg-date {
+  background: var(--action);
+  color: var(--on-action);
+}
+.tg-all-day .tg-cell {
+  min-width: 0;
+  min-height: 24px;
+  padding: 0 2px 2px;
+  border-left: 1px solid var(--border);
+}
+.tg-all-day .tg-gutter {
+  align-self: center;
+}
+.tg-hour {
+  position: relative;
+  top: -0.6em;
+  height: 48px; /* HOUR_PX in Calendar.tsx */
+}
+.tg-column {
+  position: relative;
+  height: calc(24 * 48px);
+  border-left: 1px solid var(--border);
+  /* A line at each hour */
+  background-image: linear-gradient(var(--border) 1px, transparent 1px);
+  background-size: 100% 48px;
+  cursor: pointer;
+}
+.calendar button.event.timed {
+  position: absolute;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 2px 4px;
+  overflow: hidden;
+  background: var(--selected);
+  border: 1px solid var(--surface);
+  cursor: pointer;
+}
+.tg-now {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--action);
+  pointer-events: none;
+  z-index: 1;
+}
 /* A modal dialog element, placed as the compose window is */
 dialog.dialog.event-dialog {
   inset: auto 18px 18px auto;
@@ -1335,10 +1446,9 @@ dialog.event-dialog::backdrop {
   min-height: 80px;
 }
 @media (max-width: 760px) {
-  .calendar {
-    padding-bottom: 88px;
-  }
-  .month {
+  /* A week, as a month, is a list of its days here; a day keeps its hours */
+  .month,
+  .timegrid.week {
     display: none;
   }
   .agenda {

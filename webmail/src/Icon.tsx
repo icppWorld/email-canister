@@ -6,6 +6,8 @@
 // Shapes that several icons share
 const SHIELD =
   'M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'
+const SQUARE =
+  'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z'
 const CIRCLE = 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0'
 const PERSON = [
   'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2',
@@ -102,6 +104,10 @@ const PATHS = {
     'M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z',
     'M3 10h18',
   ],
+  // A calendar's views: a month's grid, a week's columns, one day
+  viewMonth: [SQUARE, 'M3 9h18', 'M3 15h18', 'M9 3v18', 'M15 3v18'],
+  viewWeek: [SQUARE, 'M9 3v18', 'M15 3v18'],
+  viewDay: [SQUARE, 'M3 9h18'],
   chevronLeft: ['m15 18-6-6 6-6'],
   chevronRight: ['m9 18 6-6-6-6'],
   link: [
@@ -116,7 +122,7 @@ const PATHS = {
     'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
   ],
   image: [
-    'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z',
+    SQUARE,
     'M7 9a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
     'm21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21',
   ],
