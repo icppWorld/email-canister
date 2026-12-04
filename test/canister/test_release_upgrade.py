@@ -7,15 +7,14 @@ mailbox file to its schema, 11. The mail, its folders and flags, and the blocks 
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
-From v0.19.0, the last final release with a backend of its own, the pump takes
-each mailbox file from schema 10 to 11, which records the SEQUENCE each guest
-answered. The mail, the calendar and its secret address stay, and so do an
-accepted invitation and the organizer an answer goes to, which its sender's
-update still finds, a cancelled invitation's event, which stays deleted, a
-guest's answer, which an answer to a later version follows, the windows a
-member set and the mail a member keeps for ever, which the first cleanup after
-the upgrade leaves in the Inbox while it moves the rest of the old Inbox mail
-to Trash.
+From v0.20.0, the last final release with a backend of its own, the mailbox
+files are at this build's schema, 11, already. The mail, the calendar and its
+secret address stay, and so do an accepted invitation and the organizer an
+answer goes to, which its sender's update still finds, a cancelled
+invitation's event, which stays deleted, a guest's answer, which an answer to
+a later version follows, the windows a member set and the mail a member keeps
+for ever, which the first cleanup after the upgrade leaves in the Inbox while
+it moves the rest of the old Inbox mail to Trash.
 
 v0.5.0 exports over 2000 items. A replica with the IC's limit of 1100 exports
 refuses it, and its test then fails.
@@ -83,8 +82,8 @@ SCHEMA_RELEASE = (
 # The last final release with a backend of its own, moved to each such
 # release once it is published
 LAST_RELEASE = (
-    "v0.19.0",
-    "6c15cd1440cccd2493efb67d687aca83660a26af37e5f8f99c2e3bff36381d42",
+    "v0.20.0",
+    "f34f5e6a61d51623a6ba9ea78583342b584cdcb28331d315b8f94d784cd30a6c",
 )
 REPO = "icppWorld/email-canister"
 
@@ -265,7 +264,7 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     assert mail("mail_cal_put", "alice", put, USER_A) == "()"
     address = mail("mail_cal_feed_reset", "alice", "()", USER_A)
     assert re.search(r'"[0-9a-f]{32}"', address)
-    # A guest's answer to a member's event, recorded without its SEQUENCE
+    # A guest's answer to a member's event, to SEQUENCE 0
     put_with_guests(sequence=1)
     answer_from(reply())
     assert "PARTSTAT=ACCEPTED" in guest_line()
@@ -319,7 +318,7 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
         ics("series@sender.example", "Series again", sequence=3, extra=DAILY)
     )
     assert "SUMMARY:Series again" in all_events() and "EXDATE" not in all_events()
-    # The answer recorded before stays, as one to SEQUENCE 0: an answer to the
+    # The answer recorded before stays, one to SEQUENCE 0: an answer to the
     # event's SEQUENCE 1 follows it, though its DTSTAMP is earlier, and one
     # to SEQUENCE 0 written later no longer does (docs/protocols.md, D7)
     assert "PARTSTAT=ACCEPTED" in guest_line()
