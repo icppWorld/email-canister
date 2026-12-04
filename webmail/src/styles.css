@@ -80,11 +80,12 @@ button.icon-button:not(.primary) {
   border-color: transparent;
   background: transparent;
 }
-/* No more specific than button.icon-button, so that a place's own hover,
-   selected or pressed tint (the rail's, the view switch's, the banner's)
-   still wins */
+/* A tint of the text colour, which shows on any surface, the muted title
+   bars' and navigation's included. No more specific than
+   button.icon-button, so that a place's own hover, selected or pressed tint
+   (the rail's, the view switch's, the banner's) still wins */
 button.icon-button:hover:where(:not(.primary, :disabled)) {
-  background: var(--surface-muted);
+  background: color-mix(in srgb, currentColor 12%, transparent);
 }
 input,
 select,
@@ -356,7 +357,7 @@ nav.navigation {
 }
 .menu summary:hover,
 .menu[open] summary {
-  background: var(--surface-muted);
+  background: color-mix(in srgb, currentColor 12%, transparent);
 }
 .menu-items {
   display: flex;

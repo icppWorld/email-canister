@@ -116,7 +116,13 @@ test('the navigation, beside the page, holds the folders, with the account at it
     'title',
     `Account alice@${DOMAIN}`
   )
+  const background = (locator: Locator) =>
+    locator.evaluate((el) => getComputedStyle(el).backgroundColor)
   await accountSummary(navigation).click()
+  // Its row marked open, on the navigation's own surface
+  expect(await background(accountSummary(navigation))).not.toBe(
+    await background(navigation)
+  )
   const items = account(navigation).locator('.menu-items')
   await expect(items.locator(':scope > *')).toHaveText([
     `alice@${DOMAIN}`,
@@ -2445,6 +2451,15 @@ test("the account's menu shows the release, and the calendar's Reload asks first
   // The calendar's own Reload, where it could not load, is the one left
   await page.route(/\/Calendar-[^/]*\.js$/, (route) => route.abort())
   await compose(page, 'Unsent loon')
+  // A title bar's button shows its hover on the bar's muted surface
+  const window = page.getByRole('dialog', { name: 'New message' })
+  const close = window.getByRole('button', { name: 'Close', exact: true })
+  await close.hover()
+  const tint = (locator: Locator) =>
+    locator.evaluate((el) => getComputedStyle(el).backgroundColor)
+  await expect
+    .poll(() => tint(close))
+    .not.toBe(await tint(window.locator('.compose-bar')))
   await folder(page, 'Calendar')
   const calendarReload = page
     .locator('.calendar')
