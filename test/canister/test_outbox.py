@@ -1,4 +1,4 @@
-"""The outbox against a stub of the bridge, on a local replica.
+"""The outbox against a stub of the bridge, on a local replica (scratch).
 
 $ make build-test
 $ make build-relay-stub
