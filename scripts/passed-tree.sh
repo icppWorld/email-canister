@@ -16,7 +16,7 @@
 # This keeps a marker from any other branch's run from skipping main's tests.
 # It does not guard against someone who can push: they can push to main
 # directly, and the push that merges their change runs their copy of this
-# script. Reviews and branch protection guard that.
+# script. Reviews guard that: main has no branch protection.
 set -uo pipefail
 scripts=$(dirname "$0")
 
@@ -68,7 +68,8 @@ decide_pull_request() {
   }
   # Its earlier heads, newest first, each merged into this base as GitHub
   # merges it. That is the tree a run of that head tested, unless the base
-  # moved since, and then no marker names it
+  # moved since, and then no marker names it. A lookup that fails rules out
+  # only that head: another head's run is checked in full
   for earlier in $(git rev-list --max-count=20 "$head^@" "^$base"); do
     tree_then=$(git merge-tree --write-tree "$base" "$earlier") || continue
     asks=$("$scripts/pr-changes.sh" "$tree_then" "$tree") || return 1

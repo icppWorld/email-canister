@@ -13,7 +13,10 @@
 set -euo pipefail
 export LC_ALL=C # a name that is not UTF-8 is still a line, not binary
 
-if [ $# -eq 2 ]; then
+if [ $# -ne 0 ] && [ $# -ne 2 ]; then
+  echo "Usage: pr-changes.sh [<from> <to>]" >&2
+  exit 2
+elif [ $# -eq 2 ]; then
   # A renamed file under both names, so code moved into docs/ counts. Names
   # with a newline or a quote stay quoted, so they count as code
   files=$(git -c core.quotePath=false diff-tree -r --no-renames --name-only "$1" "$2")

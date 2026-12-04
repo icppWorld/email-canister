@@ -165,3 +165,17 @@ def test__between_two_revisions_a_rename_counts_under_both_names(
     assert between("HEAD", tree) == set(JOBS)
     git("mv", "docs/code.cpp", "src/code.cpp")
     assert not between("HEAD", git("write-tree"))
+
+
+@pytest.mark.parametrize("args", [["HEAD"], ["HEAD^", "HEAD", "x"]])
+def test__a_wrong_number_of_revisions_is_refused(args: list[str]) -> None:
+    # Not names from stdin, which a terminal would wait on
+    result = subprocess.run(
+        [SCRIPT, *args],
+        input="src/main.cpp",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert not result.stdout
