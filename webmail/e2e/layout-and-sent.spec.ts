@@ -27,6 +27,7 @@ import {
   compose,
   deliver,
   DOMAIN,
+  EXPORT,
   drawer,
   drawerButton,
   drawerItem,
@@ -93,8 +94,8 @@ test('the navigation, beside the page, holds the folders and the account items, 
     'Trash',
     'Calendar',
     'Blocked senders',
-    'Download a copy',
-    'Reload',
+    EXPORT,
+    'Reload the webmail',
     'Sign out',
   ]) {
     await expect(
@@ -178,7 +179,7 @@ test('the navigation, beside the page, holds the folders and the account items, 
     admin.page.getByRole('heading', { name: 'Administration' })
   ).toBeVisible()
   const adminNav = nav(admin.page)
-  for (const name of ['Admin', 'Reload', 'Sign out']) {
+  for (const name of ['Admin', 'Reload the webmail', 'Sign out']) {
     await expect(
       adminNav.getByRole('button', { name, exact: true })
     ).toBeVisible()
@@ -877,12 +878,12 @@ test('at phone width the ☰ drawer goes to each folder and switches mailbox, an
   await context.close()
 })
 
-test('at phone width the drawer holds Blocked senders, Download a copy, the usage, Reload with the release, and Sign out', async ({
+test('at phone width the drawer holds Blocked senders, the usage, Export mailbox, Reload the webmail with the release, and Sign out', async ({
   browser,
 }) => {
   const { context, page } = await signedInPhone(browser, USER_A)
   await openDrawer(page)
-  for (const name of ['Blocked senders', 'Download a copy', 'Reload']) {
+  for (const name of ['Blocked senders', EXPORT, 'Reload the webmail']) {
     await expect(drawerButton(page, name)).toBeVisible()
   }
   // Admin only for a controller
@@ -2371,7 +2372,7 @@ const markPage = (page: Page) =>
 const reloaded = (page: Page) =>
   page.waitForFunction(() => !('notReloaded' in window))
 
-test('the navigation shows the release, and its Reload loads the page again', async ({
+test('the navigation shows the release, and its Reload the webmail loads the page again, as its tooltip says', async ({
   browser,
 }) => {
   const { context, page } = await signedIn(browser, USER_A)
@@ -2379,8 +2380,13 @@ test('the navigation shows the release, and its Reload loads the page again', as
   await expect(nav(page).getByTestId('version')).toHaveText(
     `Webmail v${VERSION}`
   )
+  // Named for what it reloads: the webmail, not the mail list
+  await expect(navButton(page, 'Reload the webmail')).toHaveAttribute(
+    'title',
+    'Load the latest webmail from the server'
+  )
   await markPage(page)
-  await navItem(page, 'Reload')
+  await navItem(page, 'Reload the webmail')
   await reloaded(page)
   await expect(page.getByTestId('address')).toHaveText(`alice@${DOMAIN}`)
 
@@ -2389,7 +2395,7 @@ test('the navigation shows the release, and its Reload loads the page again', as
   await markPage(page)
   // No, then yes
   const asked = answer(page, false, true)
-  await navItem(page, 'Reload')
+  await navItem(page, 'Reload the webmail')
   expect(asked).toEqual([expect.stringContaining('message being written')])
   await page.waitForTimeout(1_000)
   expect(await page.evaluate(() => 'notReloaded' in window)).toBe(true)
@@ -2397,7 +2403,7 @@ test('the navigation shows the release, and its Reload loads the page again', as
     'Unsent loon'
   )
   // and a yes reloads, losing it
-  await navItem(page, 'Reload')
+  await navItem(page, 'Reload the webmail')
   await reloaded(page)
   await expect(page.getByRole('dialog', { name: 'New message' })).toHaveCount(0)
   await context.close()

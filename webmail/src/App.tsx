@@ -26,7 +26,7 @@ import { IconButton } from './Buttons'
 import { formatBytes } from './format'
 import { Icon, type IconName } from './Icon'
 import { Compose, type Draft } from './Compose'
-import { useDownload } from './Download'
+import { ExportDialog, useDownload } from './Download'
 import { Drawer, focusMenu } from './Drawer'
 import { Inbox, isFolder } from './Inbox'
 import { Menu } from './Menu'
@@ -356,6 +356,8 @@ export function App() {
   const current = box !== null ? view : 'admin'
   const [retention, setRetention] = useRetention(box ?? undefined)
   const download = useDownload(box, shown?.address ?? '', backend)
+  // The dialog asked before a download, which names what it holds
+  const [exporting, setExporting] = useState(false)
 
   // The webmail's Reload asks first while a message is being written or a copy
   // downloading
@@ -626,10 +628,6 @@ export function App() {
               {PAGES[page]}
             </button>
           ))}
-          <button onClick={download.start} disabled={download.busy}>
-            <Icon name="download" />
-            Download a copy
-          </button>
         </>
       )}
       {me.is_controller && (
@@ -647,10 +645,17 @@ export function App() {
           {usage}
         </p>
       )}
-      {/* The page again from the server, as a phone can keep an old one */}
-      <button onClick={reload}>
+      {box && (
+        <button onClick={() => setExporting(true)} disabled={download.busy}>
+          <Icon name="download" />
+          Export mailbox…
+        </button>
+      )}
+      {/* The webmail again from the server, as a phone can keep an old one;
+          not the mail list, which its own Refresh fetches again */}
+      <button onClick={reload} title="Load the latest webmail from the server">
         <Icon name="refresh" />
-        Reload
+        Reload the webmail
       </button>
       <p className="menu-note" data-testid="version">
         Webmail v{VERSION}
@@ -714,6 +719,14 @@ export function App() {
         </nav>
       )}
       {drawer && <Drawer onClose={() => setDrawer(false)}>{navigation}</Drawer>}
+      {exporting && shown && (
+        <ExportDialog
+          address={shown.address}
+          size={shown.used_bytes}
+          onDownload={download.start}
+          onClose={() => setExporting(false)}
+        />
+      )}
       <div className="app-head" ref={setHead} />
       {!listed && <AppBar />}
       {/* A download started from the navigation, shown while it runs */}

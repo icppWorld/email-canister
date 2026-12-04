@@ -13,6 +13,7 @@ import {
   compose,
   deliver,
   DOMAIN,
+  EXPORT,
   downloadCopy,
   downloadStatus,
   drawer,
@@ -525,7 +526,7 @@ test('a download started from the menu shows below the folders, keeps going, and
   await downloadCopy(page)
   await chunks.seen
   // The download shows below the bar, and waits for its end to start again
-  await expect(navButton(page, 'Download a copy')).toBeDisabled()
+  await expect(navButton(page, EXPORT)).toBeDisabled()
   const status = downloadStatus(page)
   await expect(status).toHaveClass(/download-status/)
   await expect(status).toContainText(`heron@${DOMAIN}`)

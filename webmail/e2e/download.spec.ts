@@ -15,8 +15,10 @@ import {
   callsTo,
   deliver,
   DOMAIN,
+  EXPORT,
   download,
   downloadCopy,
+  exportDialog,
   downloadStatus,
   freshBackend,
   hold,
@@ -289,6 +291,37 @@ test('flagging during a download says why it is refused', async ({
   }
 })
 
+test('Export mailbox asks first, saying what the file is, and Cancel or Escape starts nothing', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A)
+  const freezes = watch(page, 'mail_export_freeze')
+  const exportButton = navButton(page, EXPORT)
+  for (const close of ['Cancel', 'Escape']) {
+    await exportButton.click()
+    const dialog = exportDialog(page)
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toContainText(`alice@${DOMAIN}`)
+    await expect(dialog).toContainText(
+      /SQLite database file, about [\d.]+ [KMG]?B/
+    )
+    await expect(dialog).toContainText('New mail waits')
+    // Download has the focus, so Enter starts it
+    await expect(
+      dialog.getByRole('button', { name: 'Download', exact: true })
+    ).toBeFocused()
+    if (close === 'Escape') await page.keyboard.press('Escape')
+    else await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+    // The focus goes back to the navigation's button
+    await expect(exportButton).toBeFocused()
+  }
+  await page.waitForTimeout(500)
+  expect(freezes).toHaveLength(0)
+  await expect(downloadStatus(page)).toHaveCount(0)
+  await context.close()
+})
+
 test('the Download button waits until the download has ended', async ({
   browser,
 }) => {
@@ -297,7 +330,7 @@ test('the Download button waits until the download has ended', async ({
   await download(page, () => downloadCopy(page))
   await thaw.seen
   // Saved, but the freeze has not ended yet: a new download would be refused
-  const button = navButton(page, 'Download a copy')
+  const button = navButton(page, EXPORT)
   await expect(button).toBeDisabled()
   await expect(downloadStatus(page)).toBeVisible()
   thaw.release()
@@ -331,7 +364,7 @@ test('signing out ends a download under way, and the next sign-in shows none', a
   // Nothing of it is left on the new sign-in: a new download can start
   await expect(downloadStatus(page)).toHaveCount(0)
   await expect(page.locator('.notices')).toHaveCount(0)
-  await expect(navButton(page, 'Download a copy')).toBeEnabled()
+  await expect(navButton(page, EXPORT)).toBeEnabled()
   await context.close()
 })
 

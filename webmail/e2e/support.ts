@@ -354,8 +354,18 @@ export const navButton = (page: Page, name: string) =>
 export const navItem = (page: Page, name: string) =>
   navButton(page, name).click()
 
-// A download of the mailbox shown, started from the navigation
-export const downloadCopy = (page: Page) => navItem(page, 'Download a copy')
+// The navigation's export of the mailbox shown, and the dialog it asks in
+export const EXPORT = 'Export mailbox…'
+export const exportDialog = (page: Page) =>
+  page.getByRole('dialog', { name: 'Export mailbox' })
+
+// A download of the mailbox shown, started from the navigation and its dialog
+export async function downloadCopy(page: Page): Promise<void> {
+  await navItem(page, EXPORT)
+  await exportDialog(page)
+    .getByRole('button', { name: 'Download', exact: true })
+    .click()
+}
 
 // The bar along the top
 export const appBar = (page: Page) => page.locator('.appbar')
