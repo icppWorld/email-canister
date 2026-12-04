@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test'
 import { asUser } from './as_user'
 import { env } from './local'
 import {
+  accountButton,
   ADMIN,
   appBar,
   asAlice,
@@ -29,8 +30,6 @@ import {
   mailboxButton,
   mailboxMenu,
   openMailboxMenu,
-  menuItem,
-  navButton,
   openDrawer,
   openMail,
   phoneOpenMail,
@@ -455,7 +454,7 @@ test("at phone width the drawer chooses the mailbox, and lists the open one's fo
   // Compose covers an open Seen by list
   deliver({ subject: 'Covered stint', body: '<p>Under</p>', to: 'shore' })
   await waitDrained()
-  await menuItem(page, 'List actions', 'Refresh')
+  await refreshList(page)
   await phoneOpenMail(page, 'Covered stint')
   await page.getByText(/^Seen by/).click()
   const seen = page.getByRole('list', { name: 'Seen by' })
@@ -526,7 +525,7 @@ test('a download started from the menu shows below the folders, keeps going, and
   await downloadCopy(page)
   await chunks.seen
   // The download shows below the bar, and waits for its end to start again
-  await expect(navButton(page, EXPORT)).toBeDisabled()
+  await expect(accountButton(page, EXPORT)).toBeDisabled()
   const status = downloadStatus(page)
   await expect(status).toHaveClass(/download-status/)
   await expect(status).toContainText(`heron@${DOMAIN}`)

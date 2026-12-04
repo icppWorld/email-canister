@@ -254,6 +254,62 @@ function MailboxMenu({
   )
 }
 
+// The account, at the foot of the navigation: the address signed in to,
+// which opens a menu upward with the mailbox's usage, its export and the
+// release, then Sign out. In the folded rail, its initial alone.
+function AccountMenu({
+  address,
+  usage,
+  exportBusy,
+  onExport,
+  onSignOut,
+}: {
+  address: string
+  usage?: string
+  exportBusy: boolean
+  onExport?: () => void // with a mailbox shown
+  onSignOut: () => void
+}) {
+  return (
+    <div className="navigation-foot">
+      <Menu
+        className="account"
+        label={`Account ${address}`}
+        button={
+          <>
+            <span className="avatar" aria-hidden="true">
+              {address.charAt(0).toUpperCase()}
+            </span>
+            <span className="account-address">{address}</span>
+            <Icon name="chevronUp" />
+          </>
+        }
+      >
+        <p className="menu-note account-head">{address}</p>
+        {usage && (
+          <p className="menu-note" data-testid="usage">
+            {usage}
+          </p>
+        )}
+        {onExport && (
+          <button onClick={onExport} disabled={exportBusy}>
+            <Icon name="download" />
+            Export mailbox…
+          </button>
+        )}
+        <p className="menu-note" data-testid="version">
+          Webmail v{VERSION}
+        </p>
+        <hr />
+        <button onClick={onSignOut}>
+          <Icon name="signOut" />
+          Sign out
+        </button>
+      </Menu>
+    </div>
+  )
+}
+
 function NotActivated({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const principal = me.principal.toText()
   const [copied, setCopied] = useState(false)
@@ -293,7 +349,8 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(() => route().local)
   const [view, setView] = useState<View>(() => route().view)
   const [refresh, setRefresh] = useState(0)
-  // Sends made here, for the Sent list alone: other folders keep their pages
+  // Sends made here and its Refresh, for the Sent list alone: other folders
+  // keep their pages
   const [sends, setSends] = useState(0)
   const [draft, setDraft] = useState<Draft | null>(null)
   // The navigation: wider than a phone, beside the page, where ☰ folds it to
@@ -359,8 +416,9 @@ export function App() {
   // The dialog asked before a download, which names what it holds
   const [exporting, setExporting] = useState(false)
 
-  // The webmail's Reload asks first while a message is being written or a copy
-  // downloading
+  // A reload of the webmail, from the banner of a newer one or the calendar
+  // that could not load, asks first while a message is being written or a
+  // copy downloading
   const unsaved = draft !== null || download.busy
   useEffect(() => {
     setUnsaved(unsaved)
@@ -575,19 +633,33 @@ export function App() {
     setRefresh((count) => count + 1)
     reloadMailboxes()
   }
+  // The same for the Sent list, which keeps its own count
+  const refreshSent = () => {
+    setSends((count) => count + 1)
+    reloadMailboxes()
+  }
 
   const usage =
     shown &&
     `${formatBytes(shown.used_bytes)} of ${formatBytes(shown.quota_bytes)} used`
 
   const address = shown?.address ?? 'Administrator'
+  const account = (
+    <AccountMenu
+      address={address}
+      usage={usage}
+      exportBusy={download.busy}
+      onExport={box ? () => setExporting(true) : undefined}
+      onSignOut={signOut}
+    />
+  )
   const brand = (
     <strong className="brand">
       {deployment().brand.logo ? <Logo /> : deployment().brand.label}
     </strong>
   )
   // The navigation, beside the page or in the ☰ drawer: the mailboxes, their
-  // folders and pages, and the account's own
+  // folders and pages; the account below it
   const navigation = (
     <>
       <div className="navigation-head">{brand}</div>
@@ -639,31 +711,6 @@ export function App() {
           Admin
         </button>
       )}
-      <hr />
-      {usage && (
-        <p className="usage" data-testid="usage">
-          {usage}
-        </p>
-      )}
-      {box && (
-        <button onClick={() => setExporting(true)} disabled={download.busy}>
-          <Icon name="download" />
-          Export mailbox…
-        </button>
-      )}
-      {/* The webmail again from the server, as a phone can keep an old one;
-          not the mail list, which its own Refresh fetches again */}
-      <button onClick={reload} title="Load the latest webmail from the server">
-        <Icon name="refresh" />
-        Reload the webmail
-      </button>
-      <p className="menu-note" data-testid="version">
-        Webmail v{VERSION}
-      </p>
-      <button onClick={signOut}>
-        <Icon name="signOut" />
-        Sign out
-      </button>
     </>
   )
 
@@ -676,9 +723,11 @@ export function App() {
       {docked && (
         <nav className="navigation" aria-label="Navigation">
           <div className="navigation-body">{navigation}</div>
+          {account}
         </nav>
       )}
-      {/* Folded: the folders as icons, and the open mailbox's unread count */}
+      {/* Folded: the folders as icons, and the open mailbox's unread count;
+          the account at its foot */}
       {rail && (
         <nav className="navigation rail" aria-label="Folders">
           <ul>
@@ -716,9 +765,14 @@ export function App() {
               </li>
             )}
           </ul>
+          {account}
         </nav>
       )}
-      {drawer && <Drawer onClose={() => setDrawer(false)}>{navigation}</Drawer>}
+      {drawer && (
+        <Drawer onClose={() => setDrawer(false)} foot={account}>
+          {navigation}
+        </Drawer>
+      )}
       {exporting && shown && (
         <ExportDialog
           address={shown.address}
@@ -728,7 +782,18 @@ export function App() {
         />
       )}
       <div className="app-head" ref={setHead} />
-      {!listed && <AppBar />}
+      {!listed && (
+        <AppBar>
+          {/* The calendar's range again, as a folder's Refresh */}
+          {current === 'calendar' && box && (
+            <IconButton
+              label="Refresh"
+              icon="refresh"
+              onClick={refreshFolder}
+            />
+          )}
+        </AppBar>
+      )}
       {/* A download started from the navigation, shown while it runs */}
       {(download.progress || download.error) && (
         <div className="notices">
@@ -772,6 +837,7 @@ export function App() {
             principal={principal}
             shared={shared}
             refresh={sends}
+            onRefresh={refreshSent}
             notify={notify}
             onUsage={reloadMailboxes}
             onRetention={() => setView('retention')}
@@ -791,7 +857,12 @@ export function App() {
         )}
         {current === 'calendar' && box && shown && (
           <Suspense fallback={<p className="hint">Loading the calendar…</p>}>
-            <Calendar key={local} backend={box} address={shown.address} />
+            <Calendar
+              key={local}
+              backend={box}
+              address={shown.address}
+              refresh={refresh}
+            />
           </Suspense>
         )}
         {current === 'admin' && <AdminPanel backend={backend} />}

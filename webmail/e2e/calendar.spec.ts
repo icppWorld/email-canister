@@ -14,6 +14,7 @@ import {
   deliver,
   freshBackend,
   openMail,
+  refreshList,
   sentMessage,
   signedIn,
   USER_A,
@@ -360,7 +361,7 @@ test('a calendar that cannot load leaves the webmail working', async ({
   await expect(page.getByRole('alert')).toHaveText(
     'The calendar could not load. Reload the webmail to try again.'
   )
-  // The calendar's own, beside the navigation's of the same name
+  // The calendar's own: the navigation has no Reload
   await expect(
     page
       .locator('.calendar')
@@ -1176,6 +1177,31 @@ test('a calendar opened again shows what changed meanwhile', async ({
   await expect(
     month(page).getByRole('button', { name: /Before/ })
   ).toBeEnabled()
+  await context.close()
+})
+
+test("the bar's Refresh shows what changed meanwhile, without leaving the calendar", async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  await expect(month(page)).toBeVisible()
+  // Another member adds an event meanwhile
+  await putRaw(
+    'refreshed',
+    [
+      'DTSTAMP:20260101T000000Z',
+      `DTSTART:${ymd(0, 9)}T090000Z`,
+      `DTEND:${ymd(0, 9)}T100000Z`,
+      'SUMMARY:Refreshed',
+    ],
+    new Date(now.getFullYear(), now.getMonth(), 9),
+    new Date(now.getFullYear(), now.getMonth(), 10)
+  )
+  await refreshList(page)
+  await expect(
+    month(page).getByRole('button', { name: /Refreshed/ })
+  ).toHaveCount(1)
   await context.close()
 })
 

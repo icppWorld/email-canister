@@ -200,9 +200,11 @@ const acrossDays = (o: Occurrence) =>
 export function Calendar({
   backend,
   address,
+  refresh,
 }: {
   backend: Mailbox
   address: string
+  refresh: number // raised by the bar's Refresh: the range shown loads again
 }) {
   const [view, setView] = useState(storedView)
   const [anchor, setAnchor] = useState(() => anchorFor(storedView(), today()))
@@ -256,7 +258,7 @@ export function Calendar({
 
   useEffect(() => {
     load()
-  }, [load])
+  }, [load, refresh])
 
   const { items, byDay, cut } = useMemo(() => {
     const days = new Map<string, Occurrence[]>()

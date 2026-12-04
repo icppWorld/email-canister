@@ -16,9 +16,11 @@ export const focusMenu = () =>
 
 export function Drawer({
   onClose,
+  foot,
   children,
 }: {
   onClose: () => void
+  foot: ReactNode // below the navigation, which scrolls above it
   children: ReactNode
 }) {
   const box = useRef<HTMLDialogElement>(null)
@@ -38,6 +40,7 @@ export function Drawer({
       }}
     >
       <div className="navigation-body">{children}</div>
+      {foot}
     </dialog>
   )
 }

@@ -262,6 +262,7 @@ export function Sent({
   principal,
   shared,
   refresh,
+  onRefresh,
   notify,
   onUsage,
   onRetention,
@@ -270,8 +271,10 @@ export function Sent({
   backend: Mailbox
   principal: string // the reader's own
   shared: boolean // the mailbox has other members
-  // Changes after a send: the list reloads, also while older mail is shown
+  // Changes after a send or a Refresh: the list reloads, also while older
+  // mail is shown
   refresh: number
+  onRefresh: () => void // the list and the mailboxes' counts again
   notify: (toast: Toast) => void
   onUsage: () => void // the mailbox's usage changed
   onRetention: () => void // to the Retention page
@@ -417,6 +420,7 @@ export function Sent({
           listed={items.length > 0}
           empty={emptySent}
           reading={selected !== null}
+          onRefresh={onRefresh}
         />
         <RetentionLine
           retention={retention}
