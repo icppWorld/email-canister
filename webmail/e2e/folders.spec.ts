@@ -37,6 +37,7 @@ import {
   openMenu,
   reader,
   refreshList,
+  roleColour,
   rowAction,
   search,
   selectAll,
@@ -210,6 +211,43 @@ test('ticked messages are read, unread, starred and deleted together, and Trash 
   page.once('dialog', (dialog) => dialog.accept())
   await menuItem(page, 'List actions', 'Empty Trash')
   await expect(page.getByText('Nothing in Trash.')).toBeVisible()
+  await context.close()
+})
+
+test('an unread row shows sender, subject and date in bold, and a read row all three at normal weight on a muted background', async ({
+  browser,
+}) => {
+  deliver({ subject: 'Weighted dunlin read', body: '<p>A dunlin.</p>' })
+  deliver({ subject: 'Weighted dunlin unread', body: '<p>A dunlin.</p>' })
+  await waitDrained()
+  const { context, page } = await signedIn(browser, USER_A)
+  await search(page, 'Weighted dunlin')
+  await expect(messageRow(page, 'Weighted dunlin')).toHaveCount(2)
+  // Marked read from the row, so that it is not the row shown in the reader
+  await rowAction(page, 'Weighted dunlin read', 'Mark read')
+  const read = messageRow(page, 'Weighted dunlin read')
+  const unread = messageRow(page, 'Weighted dunlin unread')
+  await expect(read).not.toHaveClass(/unread/)
+  await expect(unread).toHaveClass(/unread/)
+
+  const weights = (row: typeof read) =>
+    row.evaluate((el) =>
+      ['.who', '.subject', '.date'].map(
+        (part) => getComputedStyle(el.querySelector(part)!).fontWeight
+      )
+    )
+  expect(await weights(unread)).toEqual(['700', '700', '700'])
+  expect(await weights(read)).toEqual(['400', '400', '400'])
+
+  // The read row on the muted surface, the unread one on the list's own
+  const background = (row: typeof read) =>
+    row.evaluate(
+      (el) => getComputedStyle(el.closest('li.message-row')!).backgroundColor
+    )
+  // Away from both rows, whose hover tints them
+  await page.mouse.move(0, 0)
+  expect(await background(read)).toBe(await roleColour(page, '--surface-muted'))
+  expect(await background(unread)).not.toBe(await background(read))
   await context.close()
 })
 
