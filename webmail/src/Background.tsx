@@ -3,15 +3,10 @@
 // bar along the top lie on it with no surface of their own, and the page is
 // a rounded, see-through panel over it (styles.css, .app.wallpaper).
 
-import {
-  useCallback,
-  useEffect,
-  useState,
-  useSyncExternalStore,
-  type CSSProperties,
-} from 'react'
+import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 
 import type { Backend, StoredBackground } from './api'
+import { mediaQueryHook } from './AppBar'
 import { deployment, type Background } from './settings'
 
 // What the person chose: the deployment's picture, none, or their own image,
@@ -28,13 +23,7 @@ export function backgroundOf(choice: Choice): Background | null {
   return deployment().brand.background
 }
 
-let scheme: MediaQueryList | undefined
-const darkScheme = () =>
-  (scheme ??= window.matchMedia('(prefers-color-scheme: dark)'))
-const watchScheme = (changed: () => void) => {
-  darkScheme().addEventListener('change', changed)
-  return () => darkScheme().removeEventListener('change', changed)
-}
+const useDarkScheme = mediaQueryHook('(prefers-color-scheme: dark)')
 
 // Below this mean luminance, white text reads better on the picture than
 // black: where the two have the same contrast, about 4.6:1
@@ -97,20 +86,19 @@ export function useWallpaper(background: Background | null): {
   // The picture's tone where the navigation lies on it, once known
   tone?: 'dark' | 'light'
 } {
-  const dark = useSyncExternalStore(watchScheme, () => darkScheme().matches)
-  const shown = background && (dark ? background.dark : background.light)
+  const dark = useDarkScheme()
   const darkPicture = useDarkPicture(
-    background?.fit === 'cover' ? (shown ?? undefined) : undefined
+    background?.fit === 'cover'
+      ? dark
+        ? background.dark
+        : background.light
+      : undefined
   )
   if (!background) return { className: '' }
+  const tone = darkPicture === null ? undefined : darkPicture ? 'dark' : 'light'
   return {
-    tone: darkPicture === null ? undefined : darkPicture ? 'dark' : 'light',
-    className: [
-      'wallpaper',
-      background.fit,
-      darkPicture === true && 'on-dark',
-      darkPicture === false && 'on-light',
-    ]
+    tone,
+    className: ['wallpaper', background.fit, tone && `on-${tone}`]
       .filter(Boolean)
       .join(' '),
     style: {
@@ -122,7 +110,7 @@ export function useWallpaper(background: Background | null): {
 
 // The pictures a person can upload, and the most the canister keeps of one
 export const UPLOAD_TYPES = ['image/jpeg', 'image/png', 'image/webp']
-export const MAX_BYTES = 1024 * 1024
+const MAX_BYTES = 1024 * 1024
 // The longest side kept: enough for a large screen
 const MAX_SIDE = 2560
 // A file larger than this is not even decoded

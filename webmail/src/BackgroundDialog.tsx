@@ -45,28 +45,27 @@ export function BackgroundDialog({
   const brand = deployment().brand.background
   // Without the deployment's picture, the default is none
   const pressed = choice.kind === 'default' && !brand ? 'none' : choice.kind
-  const choose = async (next: NewChoice, doing: string) => {
+  // Does the work with what it is doing shown, and its error if it fails
+  const run = async (doing: string, work: () => Promise<void>) => {
     setError('')
     setBusy(doing)
     try {
-      await onChoose(next)
+      await work()
     } catch (e) {
       setError(errorText(e))
     } finally {
       setBusy('')
     }
   }
+  const choose = (next: NewChoice, doing: string) =>
+    run(doing, () => onChoose(next))
   const upload = async (picked: File | undefined) => {
     if (!picked) return
-    setError('')
-    setBusy('Preparing the picture…')
-    try {
+    await run('Preparing the picture…', async () => {
       const image = await prepareImage(picked)
-      await choose({ kind: 'image', image }, 'Saving the picture…')
-    } catch (e) {
-      setError(errorText(e))
-      setBusy('')
-    }
+      setBusy('Saving the picture…')
+      await onChoose({ kind: 'image', image })
+    })
   }
 
   const tile = (

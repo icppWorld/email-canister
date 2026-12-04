@@ -19,19 +19,23 @@ import { createPortal } from 'react-dom'
 
 import { IconButton } from './Buttons'
 
-// The phone layout's breakpoint, as in styles.css, made on first use
-let query: MediaQueryList | undefined
-const phoneWidth = () => (query ??= window.matchMedia('(max-width: 760px)'))
-
-const watchWidth = (changed: () => void) => {
-  const width = phoneWidth()
-  width.addEventListener('change', changed)
-  return () => width.removeEventListener('change', changed)
+// A hook for whether a media query matches, rendered again as that changes.
+// The query is made on first use.
+export function mediaQueryHook(text: string): () => boolean {
+  let query: MediaQueryList | undefined
+  const list = () => (query ??= window.matchMedia(text))
+  const watch = (changed: () => void) => {
+    const media = list()
+    media.addEventListener('change', changed)
+    return () => media.removeEventListener('change', changed)
+  }
+  return function useMediaQuery() {
+    return useSyncExternalStore(watch, () => list().matches)
+  }
 }
 
-// Whether the page is at phone width, rendered again as that changes
-export const usePhone = () =>
-  useSyncExternalStore(watchWidth, () => phoneWidth().matches)
+// Whether the page is at phone width, the breakpoint in styles.css
+export const usePhone = mediaQueryHook('(max-width: 760px)')
 
 // What App gives every page's bar
 export const PageBar = createContext<{
