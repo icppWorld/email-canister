@@ -2,11 +2,17 @@
 // with Node.js alone
 
 export type Logo = { light: string; dark: string; alt: string }
+export type Background = {
+  light: string
+  dark: string
+  fit: 'cover' | 'contain'
+}
 export type Brand = {
   name: string
   label: string
   tagline: string
   logo: Logo | null
+  background: Background | null
 }
 export type Loaded = {
   brand: Brand

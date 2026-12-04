@@ -357,6 +357,24 @@ export function loadBrand(folder) {
         }
       })()
     : null
+  // The page behind the panels, for a member who has chosen none of their
+  // own: a photo that covers the window, or a picture such as the logo,
+  // shown whole in its middle
+  const background = own.background
+    ? (() => {
+        const fit = own.background.fit ?? 'cover'
+        if (fit !== 'cover' && fit !== 'contain')
+          fail(`background.fit ${fit}: use cover or contain`)
+        const light = publish(own.background.light, IMAGES)
+        return {
+          light,
+          dark: own.background.dark
+            ? publish(own.background.dark, IMAGES)
+            : light,
+          fit,
+        }
+      })()
+    : null
   const links = (own.icons ?? []).map((icon) => {
     if (icon.sizes && !/^(any|\d+x\d+( \d+x\d+)*)$/.test(icon.sizes))
       fail(`icon sizes ${icon.sizes}`)
@@ -376,6 +394,7 @@ export function loadBrand(folder) {
       label: text('label', own.label, name),
       tagline: text('tagline', own.tagline, defaults.tagline),
       logo,
+      background,
     },
     links,
     outputs,

@@ -1,0 +1,185 @@
+// Where a person chooses the picture behind their webmail: the deployment's,
+// none, or one of their own, uploaded from this device. A choice applies at
+// once. Escape and ✕ close it.
+
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
+
+import { errorText } from './api'
+import { prepareImage, UPLOAD_TYPES, type Choice } from './Background'
+import { IconButton } from './Buttons'
+import { focusMenu } from './Drawer'
+import { Icon } from './Icon'
+import { useModal } from './modal'
+import { deployment } from './settings'
+
+// What a choice saves: a picture of their own is the prepared image
+export type NewChoice =
+  | { kind: 'default' }
+  | { kind: 'none' }
+  | { kind: 'image'; image: Blob }
+
+export function BackgroundDialog({
+  choice,
+  onChoose,
+  onClose,
+}: {
+  choice: Choice
+  onChoose: (next: NewChoice) => Promise<void>
+  onClose: () => void
+}) {
+  const box = useRef<HTMLDialogElement>(null)
+  const file = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  // Opened from the ☰ drawer, which closed as it did, the focus goes to ☰
+  useModal(box, focusMenu)
+  // The focus on the choice in use, after the dialog focused its first button
+  const chosen = useRef<HTMLButtonElement>(null)
+  useEffect(() => chosen.current?.focus(), [])
+
+  const brand = deployment().brand.background
+  const choose = async (next: NewChoice, doing: string) => {
+    setError('')
+    setBusy(doing)
+    try {
+      await onChoose(next)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy('')
+    }
+  }
+  const upload = async (picked: File | undefined) => {
+    if (!picked) return
+    setError('')
+    setBusy('Preparing the picture…')
+    try {
+      const image = await prepareImage(picked)
+      await choose({ kind: 'image', image }, 'Saving the picture…')
+    } catch (e) {
+      setError(errorText(e))
+      setBusy('')
+    }
+  }
+
+  const tile = (
+    kind: Choice['kind'],
+    label: string,
+    preview: CSSProperties,
+    onClick: () => void,
+    inside?: ReactNode
+  ) => (
+    <button
+      className="background-choice"
+      aria-pressed={choice.kind === kind}
+      ref={choice.kind === kind ? chosen : undefined}
+      disabled={busy !== ''}
+      onClick={onClick}
+    >
+      <span className="background-preview" style={preview}>
+        {inside}
+      </span>
+      {label}
+    </button>
+  )
+
+  return (
+    <dialog
+      ref={box}
+      className="export-dialog"
+      aria-label="Background"
+      // Escape: the browser closes it, and the page follows
+      onClose={onClose}
+    >
+      <div className="compose-bar">
+        <h2>Background</h2>
+        <IconButton
+          className="bare"
+          label="Close"
+          icon="close"
+          onClick={onClose}
+        />
+      </div>
+      <div className="export-body">
+        <p className="hint">
+          The picture behind your mail, in every mailbox you open. It is yours
+          alone: other members choose their own.
+        </p>
+        <div className="background-choices">
+          {brand &&
+            tile(
+              'default',
+              'Default',
+              {
+                backgroundImage: `url("${brand.light}")`,
+                backgroundSize: brand.fit,
+              },
+              () => choose({ kind: 'default' }, 'Saving…')
+            )}
+          {tile('none', 'None', {}, () => choose({ kind: 'none' }, 'Saving…'))}
+          {/* Their own picture; without one, the way to upload it */}
+          {tile(
+            'image',
+            'Your picture',
+            choice.kind === 'image'
+              ? { backgroundImage: `url("${choice.url}")` }
+              : {},
+            // Chosen, it changes through the buttons below
+            () => choice.kind !== 'image' && file.current?.click(),
+            choice.kind !== 'image' && <Icon name="image" />
+          )}
+        </div>
+        <input
+          ref={file}
+          type="file"
+          accept={UPLOAD_TYPES.join(',')}
+          hidden
+          onChange={(e) => {
+            upload(e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
+        {choice.kind === 'image' && (
+          <div className="toolbar">
+            <IconButton
+              label="Upload another picture"
+              icon="image"
+              disabled={busy !== ''}
+              onClick={() => file.current?.click()}
+            />
+            <IconButton
+              label="Remove your picture"
+              icon="trash"
+              disabled={busy !== ''}
+              onClick={() =>
+                choose(
+                  { kind: brand ? 'default' : 'none' },
+                  'Removing the picture…'
+                )
+              }
+            />
+          </div>
+        )}
+        <p className="hint">
+          JPEG, PNG or WebP. It is kept at up to 2560 pixels wide.
+        </p>
+        {busy && (
+          <p className="hint" role="status">
+            {busy}
+          </p>
+        )}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </dialog>
+  )
+}

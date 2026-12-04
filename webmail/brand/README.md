@@ -35,6 +35,11 @@ The folder holds `brand.json` and the files it names. Every field is optional:
     "dark": "logo-on-dark.svg",
     "alt": "Example"
   },
+  "background": {
+    "light": "background.jpg",
+    "dark": "background-dark.jpg",
+    "fit": "cover"
+  },
   "icons": [
     { "file": "favicon.svg", "sizes": "any" },
     { "file": "favicon-32.png", "sizes": "32x32" }
@@ -61,6 +66,7 @@ The folder holds `brand.json` and the files it names. Every field is optional:
 
 - `name` is the browser tab's title. `label` is shown on the sign-in page, and in the navigation when there is no logo, and defaults to `name`.
 - `logo.dark` is shown when the system is in dark mode. Logos can be SVG, PNG, JPG or WebP. Icons can be SVG, PNG or ICO, and fonts WOFF2 or WOFF.
+- `background` is the picture behind the webmail's panels for a member who has not chosen one of their own. With it, the navigation and the top bar lie on the picture, and the page is a rounded, see-through panel over it; the text on the picture turns white or black with the picture's brightness. `fit` is `cover` (the default), which fills the window, as for a photo or a logo's mark blown up, or `contain`, which shows the picture whole in the middle of the window on `surface-muted`, as for a logo with its name. `dark` is shown in dark mode, and defaults to `light`. Pictures can be SVG, PNG, JPG or WebP; keep a photo under about 500 KB, as every page load fetches it. Without `background` the webmail has no picture until a member chooses one.
 - `tokens` names a token file in the design-system format: `color.themes` with `light` and `dark`, and lists of `{ "name", "value" }` under `color`, `radius`, `shadow` and so on. A value is a string or `{ "light", "dark" }`.
 - `roles` sets the webmail's own variables. A value is a literal, `{ "light", "dark" }`, or `"{token}"` for a token in the tokens file. Roles left out keep their greyscale default, except `action-text`, which follows the brand's `action`. `default.json` lists every role.
 - `action` fills the primary button. `action-text` colours links in mail and the bar beside the selected folder; set it when `action` is too dark or too light to read on `surface-raised` and `selected`.

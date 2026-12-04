@@ -1683,3 +1683,157 @@ dialog.event-dialog::backdrop {
     padding-left: 0;
   }
 }
+/* A picture behind the panels (Background.tsx): the navigation and the bar
+   along the top lie on it with no surface of their own, and the page is a
+   rounded, see-through panel over it. The picture is drawn on a layer of its
+   own, fixed to the window: a photo covers it, a logo is shown whole in its
+   middle, on the brand's muted surface. */
+.app.wallpaper {
+  isolation: isolate;
+  /* The panel's surface, and an unread row's over it */
+  --panel: color-mix(in srgb, var(--surface) 78%, transparent);
+  --panel-row: color-mix(in srgb, var(--surface) 70%, transparent);
+  /* Text straight on the picture, with a halo that keeps it apart from the
+     picture's detail. Until the picture's tone is known, and for a logo on
+     the brand's surface, the brand's ink */
+  --wall-ink: var(--ink);
+  --wall-halo: var(--surface);
+}
+/* On a dark photo, white text; on a light one, black, whatever the scheme */
+.app.wallpaper.on-dark {
+  --wall-ink: #fff;
+  --wall-halo: rgb(0 0 0 / 55%);
+}
+.app.wallpaper.on-light {
+  --wall-ink: #111;
+  --wall-halo: rgb(255 255 255 / 70%);
+}
+.app.wallpaper.contain {
+  background: var(--surface-muted);
+}
+.app.wallpaper::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--wallpaper-light) center / cover no-repeat;
+}
+.app.wallpaper.contain::before {
+  inset: 10vh 10vw;
+  background-size: contain;
+}
+@media (prefers-color-scheme: dark) {
+  .app.wallpaper::before {
+    background-image: var(--wallpaper-dark);
+  }
+}
+.app.wallpaper nav.navigation,
+.app.wallpaper .appbar {
+  background: transparent;
+  border: 0;
+}
+.app.wallpaper nav.navigation,
+.app.wallpaper .appbar,
+.app.wallpaper .notices {
+  color: var(--wall-ink);
+  text-shadow:
+    0 0 2px var(--wall-halo),
+    0 0 8px var(--wall-halo);
+}
+.app.wallpaper .appbar-title span {
+  color: inherit;
+}
+.app.wallpaper nav.navigation .icon,
+.app.wallpaper .appbar .icon {
+  filter: drop-shadow(0 0 1.5px var(--wall-halo));
+}
+/* Hover and the page shown: a tint of the text's own colour, which shows on
+   any picture, and the bar beside the page shown in it too */
+.app.wallpaper nav .navigation-body button:hover:not(:disabled),
+.app.wallpaper nav .navigation-body button[aria-current='true'],
+.app.wallpaper .rail button:hover,
+.app.wallpaper .rail button[aria-current='true'] {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+.app.wallpaper nav .navigation-folders button[aria-current='true'],
+.app.wallpaper .rail button[aria-current='true'] {
+  box-shadow: inset 3px 0 0 currentColor;
+}
+.app.wallpaper nav .navigation-body hr {
+  border-top-color: color-mix(in srgb, currentColor 30%, transparent);
+}
+.app.wallpaper .navigation-foot {
+  border-top: 0;
+}
+/* What has a surface of its own keeps the brand's ink and no halo: the
+   mailbox and account buttons, the search field, the menus */
+.app.wallpaper .mailboxes summary,
+.app.wallpaper .account summary,
+.app.wallpaper .menu-items,
+.app.wallpaper .appbar input {
+  color: var(--ink);
+  text-shadow: none;
+}
+.app.wallpaper .mailboxes summary .icon,
+.app.wallpaper .account summary .icon,
+.app.wallpaper .menu-items .icon {
+  filter: none;
+}
+.app.wallpaper .account summary {
+  background: var(--panel);
+}
+.app.wallpaper .content {
+  margin: 0 12px 12px 0;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--panel);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 15%);
+}
+/* Read rows let the picture show through the panel; unread ones stand out
+   on more of the surface */
+.app.wallpaper li.message-row:has(> .message:not(.unread)) {
+  background: transparent;
+}
+.app.wallpaper li.message-row:has(> .message.unread) {
+  background: var(--panel-row);
+}
+.app.wallpaper li.message-row:hover {
+  background: var(--surface-raised);
+}
+.app.wallpaper li.message-row:has(.pick:checked),
+.app.wallpaper li.message-row:has(.message[aria-current='true']) {
+  background: var(--selected);
+}
+@media (max-width: 760px) {
+  .app.wallpaper .content {
+    margin: 0 8px 8px;
+  }
+}
+/* The background dialog's choices: a preview over each one's name */
+.background-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+button.background-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-color: var(--border);
+}
+button.background-choice[aria-pressed='true'] {
+  border-color: var(--action-text);
+  box-shadow: inset 0 0 0 1px var(--action-text);
+}
+.background-preview {
+  display: grid;
+  place-items: center;
+  width: 112px;
+  height: 70px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted) center / cover no-repeat;
+  border: 1px solid var(--border);
+}

@@ -19,6 +19,8 @@ import {
 } from './api'
 import { createSession, type Session } from './auth'
 import { AdminPanel } from './AdminPanel'
+import { backgroundOf, useWallpaper, type Choice } from './Background'
+import { BackgroundDialog } from './BackgroundDialog'
 import { AppBar, PageBar, usePhone } from './AppBar'
 import { BlockedSenders } from './Blocked'
 import { RetentionSettings, useRetention } from './Retention'
@@ -127,13 +129,23 @@ const remember = (principal: string, local: string) =>
 // icons, in this browser: 'yes' once folded by ☰, else it is open
 const FOLDED = 'navigation:folded'
 
-// The light and dark versions swap with the system setting, without script
-function Logo({ large = false }: { large?: boolean }) {
+// The light and dark versions swap with the system setting, without script,
+// or follow the tone of the picture the navigation lies on
+function Logo({
+  large = false,
+  on,
+}: {
+  large?: boolean
+  on?: 'dark' | 'light'
+}) {
   const logo = deployment().brand.logo
   if (!logo) return null
   return (
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcSet={logo.dark} />
+      <source
+        media={on ? 'all' : '(prefers-color-scheme: dark)'}
+        srcSet={on === 'light' ? logo.light : logo.dark}
+      />
       <img
         className={large ? 'logo large' : 'logo'}
         src={logo.light}
@@ -262,12 +274,14 @@ function AccountMenu({
   usage,
   exportBusy,
   onExport,
+  onBackground,
   onSignOut,
 }: {
   address: string
   usage?: string
   exportBusy: boolean
   onExport?: () => void // with a mailbox shown
+  onBackground: () => void
   onSignOut: () => void
 }) {
   return (
@@ -297,6 +311,10 @@ function AccountMenu({
             Export mailbox…
           </button>
         )}
+        <button onClick={onBackground}>
+          <Icon name="image" />
+          Background…
+        </button>
         <p className="menu-note" data-testid="version">
           Webmail v{VERSION}
         </p>
@@ -415,6 +433,18 @@ export function App() {
   const download = useDownload(box, shown?.address ?? '', backend)
   // The dialog asked before a download, which names what it holds
   const [exporting, setExporting] = useState(false)
+  // The picture behind the panels, which the person chooses for themself
+  const [backgroundChoice, setBackgroundChoice] = useState<Choice>({
+    kind: 'default',
+  })
+  const back = useWallpaper(backgroundOf(backgroundChoice))
+  const [choosingBackground, setChoosingBackground] = useState(false)
+  // The URL of the person's own picture lasts while it is shown
+  useEffect(() => {
+    if (backgroundChoice.kind !== 'image') return
+    const url = backgroundChoice.url
+    return () => URL.revokeObjectURL(url)
+  }, [backgroundChoice])
 
   // A reload of the webmail, from the banner of a newer one or the calendar
   // that could not load, asks first while a message is being written or a
@@ -650,12 +680,17 @@ export function App() {
       usage={usage}
       exportBusy={download.busy}
       onExport={box ? () => setExporting(true) : undefined}
+      onBackground={() => setChoosingBackground(true)}
       onSignOut={signOut}
     />
   )
   const brand = (
     <strong className="brand">
-      {deployment().brand.logo ? <Logo /> : deployment().brand.label}
+      {deployment().brand.logo ? (
+        <Logo on={phone ? undefined : back.tone} />
+      ) : (
+        deployment().brand.label
+      )}
     </strong>
   )
   // The navigation, beside the page or in the ☰ drawer: the mailboxes, their
@@ -719,7 +754,12 @@ export function App() {
   const listed = box !== null && (isFolder(current) || current === 'sent')
 
   const app = (
-    <div className={docked ? 'app docked' : rail ? 'app railed' : 'app'}>
+    <div
+      className={['app', docked && 'docked', rail && 'railed', back.className]
+        .filter(Boolean)
+        .join(' ')}
+      style={back.style}
+    >
       {docked && (
         <nav className="navigation" aria-label="Navigation">
           <div className="navigation-body">{navigation}</div>
@@ -772,6 +812,19 @@ export function App() {
         <Drawer onClose={() => setDrawer(false)} foot={account}>
           {navigation}
         </Drawer>
+      )}
+      {choosingBackground && (
+        <BackgroundDialog
+          choice={backgroundChoice}
+          onChoose={async (next) =>
+            setBackgroundChoice(
+              next.kind === 'image'
+                ? { kind: 'image', url: URL.createObjectURL(next.image) }
+                : next
+            )
+          }
+          onClose={() => setChoosingBackground(false)}
+        />
       )}
       {exporting && shown && (
         <ExportDialog
