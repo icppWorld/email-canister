@@ -15,15 +15,18 @@ remote=$1
 changed=$(mktemp)
 pushed=$(mktemp)
 trap 'rm -f "$changed" "$pushed"' EXIT
-while read -r local_ref local_sha _ remote_sha; do
-  case $local_ref in refs/heads/*) ;; *) continue ;; esac # tags, deletions
+# Each update by its destination, as `git push origin <commit>:refs/heads/x`
+# names no local branch; tags and deletions are skipped
+while read -r _ local_sha remote_ref remote_sha; do
+  case $remote_ref in refs/heads/*) ;; *) continue ;; esac
+  case $local_sha in *[!0]*) ;; *) continue ;; esac
   if case $remote_sha in *[!0]*) true ;; *) false ;; esac &&
     git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
     base=$remote_sha
   # A new or rewritten branch is compared with main; origin's, for a URL
   elif ! base=$(git merge-base "$local_sha" "refs/remotes/$remote/main" 2>/dev/null) &&
     ! base=$(git merge-base "$local_sha" refs/remotes/origin/main 2>/dev/null); then
-    echo "pre-push: no $remote/main or origin/main to compare $local_ref with: git fetch" >&2
+    echo "pre-push: no $remote/main or origin/main to compare $remote_ref with: git fetch" >&2
     exit 1
   fi
   git diff --name-only --diff-filter=d "$base" "$local_sha" >>"$changed"

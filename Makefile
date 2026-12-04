@@ -62,7 +62,7 @@ test: test-python test-native test-wasm-exports test-domain test-canister test-e
 
 # Needs no replica
 test-python:
-	pytest test/test_build_config.py test/test_charsets.py test/test_check_method_lists.py test/test_passed_tree.py test/test_pr_changes.py
+	pytest test/test_build_config.py test/test_charsets.py test/test_check_method_lists.py test/test_passed_tree.py test/test_pr_changes.py test/test_pre_push.py
 
 # Needs no replica: the test build on icpp's Mock IC, as a native executable
 # (native/), in seconds. The libraries are built natively once, and again
