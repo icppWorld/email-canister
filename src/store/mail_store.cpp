@@ -298,12 +298,14 @@ void record_parse_failure(int64_t mailbox, int64_t id, const std::string &error,
   update.text(1, error).integer(2, mailbox).integer(3, id).done();
 }
 
-// The mailbox's own address, in lower case, or nullopt when the registry
-// failed
+// The mailbox's own address, in lower case, empty when the registry has no
+// such mailbox, or nullopt when the registry failed
 static std::optional<std::string> own_address(int64_t mailbox,
                                               const std::string &mail_domain) {
   db::Stmt select(db::control(), "SELECT local FROM mailboxes WHERE id = ?");
-  if (!select || !select.integer(1, mailbox).row()) return std::nullopt;
+  if (!select) return std::nullopt;
+  if (!select.integer(1, mailbox).row())
+    return select.failed() ? std::nullopt : std::optional<std::string>("");
   return ingest::lower_ascii(select.column_text(0) + "@" + mail_domain);
 }
 
@@ -431,8 +433,9 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
   if (ok && calendar.reply && !*spam) {
     const std::optional<std::string> own = own_address(mailbox, mail_domain);
     ok = own &&
-         apply_reply(box.file, *calendar.reply, *own,
-                     static_cast<int64_t>(IC_API::time())) != Applied::Failed;
+         (own->empty() ||
+          apply_reply(box.file, *calendar.reply, *own,
+                      static_cast<int64_t>(IC_API::time())) != Applied::Failed);
   }
   return ok && write.commit();
 }

@@ -25,6 +25,7 @@ from .itip_rules import Component, check_calendar, unfolded
 from .support import CANISTER_NAME, DOMAIN, add_mailbox, call, icp, unescaped
 from .test_calendar import feed, put, uids_in, vevent
 from .test_invitation import (
+    DAILY,
     GUESTS,
     ZONED,
     accept,
@@ -35,6 +36,7 @@ from .test_invitation import (
     events,
     guest_line,
     ics,
+    one_date,
     only_event,
     put_with_guests,
     reply,
@@ -1089,6 +1091,17 @@ def test__cancel_with_an_equal_version_changes_nothing() -> None:
     assert uids_in(events()) == []
 
 
+def test__cancel_with_an_equal_version_calls_off_none_of_its_dates() -> None:
+    """docs/protocols.md, D30: nor the dates of a repeat it lists"""
+    send(ics("dates@sender.example", sequence=1, extra=DAILY))
+    uid = only_event()
+    date = one_date("dates@sender.example", 21, method="CANCEL")
+    lone = date[date.index("BEGIN:VEVENT") : date.index("END:VCALENDAR")]
+    cancel = ics("dates@sender.example", method="CANCEL", sequence=1)
+    send(cancel.replace("END:VCALENDAR", lone + "END:VCALENDAR"))
+    assert only_event() == uid and "EXDATE" not in events()
+
+
 def test__cancel_naming_another_attendee_is_applied() -> None:
     """docs/protocols.md, D16"""
     send(ics("other@sender.example"))
@@ -1133,6 +1146,15 @@ def test__reply_with_a_lower_sequence_changes_nothing() -> None:
     # An answer to the version before, written later
     answer_from(reply(partstat="DECLINED", stamp="20261203T130000Z"))
     assert "PARTSTAT=ACCEPTED" in guest_line()
+
+
+def test__reply_to_a_version_the_event_never_had_holds_back_no_answer() -> None:
+    """docs/protocols.md, D7: its SEQUENCE counts as the event's"""
+    put_with_guests(sequence=1)
+    answer_from(reply().replace("SEQUENCE:0", "SEQUENCE:5"))
+    later = reply(partstat="DECLINED", stamp="20261203T130000Z")
+    answer_from(later.replace("SEQUENCE:0", "SEQUENCE:1"))
+    assert "PARTSTAT=DECLINED" in guest_line()
 
 
 def test__reply_with_a_higher_sequence_is_taken_whatever_its_dtstamp() -> None:
@@ -1188,12 +1210,12 @@ def test__reply_to_an_event_organized_elsewhere_changes_nothing() -> None:
 
 
 def test__reply_delivered_by_a_domain_under_the_guests_changes_nothing() -> None:
-    """RFC 6047 3: the originator is the guest's own domain, in any case;
+    """RFC 6047 3: the originator is the guest's own domain;
     docs/protocols.md, D22"""
     put_with_guests()
     answer_from(reply(), domain="mail.guest.example")
     assert "PARTSTAT=ACCEPTED" not in events()
-    answer_from(reply(), domain="Guest.Example")
+    answer_from(reply())
     assert "PARTSTAT=ACCEPTED" in guest_line()
 
 

@@ -992,18 +992,6 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
 Applied apply_reply(sqlite3 *file, const ingest::Reply &reply,
                     const std::string &organizer, int64_t now_ns) {
   if (is_invitation(reply.uid)) return Applied::Unchanged;
-  {
-    db::Stmt last(file, "SELECT sequence, stamp FROM guest_answers "
-                        "WHERE uid = ? AND guest = ?");
-    if (!last) return Applied::Failed;
-    if (last.text(1, reply.uid).text(2, reply.guest).row()) {
-      if (std::make_pair(last.column_integer(0), last.column_integer(1)) >=
-          std::make_pair(reply.sequence, reply.stamp))
-        return Applied::Unchanged;
-    } else if (last.failed()) {
-      return Applied::Failed;
-    }
-  }
   std::string block;
   {
     db::Stmt read(file, "SELECT vevent FROM events WHERE uid = ?");
@@ -1017,14 +1005,36 @@ Applied apply_reply(sqlite3 *file, const ingest::Reply &reply,
   const std::string own = ingest::lower_ascii(organizer);
   bool organized = false;
   bool invited = false;
+  int64_t sequence = 0; // the event's
   for (const auto &property : properties_of(unfolded(lines_of(block)))) {
     const Parts &parts = property.second;
     organized = organized || (parts.name == "ORGANIZER" &&
                               ingest::address_of(parts.value) == own);
     invited = invited || (parts.name == "ATTENDEE" &&
                           ingest::address_of(parts.value) == reply.guest);
+    const std::string &n = parts.value;
+    if (parts.name == "SEQUENCE" && !n.empty() && n.size() <= 9 &&
+        std::all_of(n.begin(), n.end(),
+                    [](char c) { return c >= '0' && c <= '9'; }))
+      sequence = std::stoll(n);
   }
   if (!organized || !invited) return Applied::Unchanged;
+  // An answer to a version the event never had counts as one to the event as
+  // it is, so that it holds back no answer to a later one
+  const auto version =
+      std::make_pair(std::min(reply.sequence, sequence), reply.stamp);
+  {
+    db::Stmt last(file, "SELECT sequence, stamp FROM guest_answers "
+                        "WHERE uid = ? AND guest = ?");
+    if (!last) return Applied::Failed;
+    if (last.text(1, reply.uid).text(2, reply.guest).row()) {
+      if (std::make_pair(last.column_integer(0), last.column_integer(1)) >=
+          version)
+        return Applied::Unchanged;
+    } else if (last.failed()) {
+      return Applied::Failed;
+    }
+  }
   db::Stmt record(file, "INSERT INTO guest_answers(uid, guest, stamp, answer, "
                         "sequence) VALUES(?1, ?2, ?3, ?4, ?5) "
                         "ON CONFLICT(uid, guest) DO UPDATE SET stamp = ?3, "
@@ -1033,7 +1043,7 @@ Applied apply_reply(sqlite3 *file, const ingest::Reply &reply,
                       .text(2, reply.guest)
                       .integer(3, reply.stamp)
                       .text(4, reply.answer)
-                      .integer(5, reply.sequence)
+                      .integer(5, version.first)
                       .done())
     return Applied::Failed;
   const std::optional<std::string> written =
@@ -1262,11 +1272,14 @@ Applied apply_invitation(sqlite3 *file, int64_t message_uid,
     return Applied::Failed;
   Applied out = apply_one(file, message_uid, invitation, now_ns, by_member,
                           !invitation.date.empty());
-  // The dates of an event that is refused, or has changed since, do not count
+  // The dates of an event that is refused, or has changed since, do not
+  // count; nor do those of a cancellation of the version the calendar has,
+  // which calls nothing off (RFC 5546 3.2.5)
+  const auto version = std::make_pair(invitation.sequence, invitation.stamp);
   if (out == Applied::Failed || out == Applied::Outdated ||
       out == Applied::Refused ||
-      (before &&
-       std::make_pair(invitation.sequence, invitation.stamp) < before->version))
+      (before && (version < before->version ||
+                  (invitation.cancel && version == before->version))))
     return out;
   for (const ingest::Invitation &date : invitation.dates) {
     const Applied one =
