@@ -832,6 +832,23 @@ def test__a_deleted_repeat_added_again_lacks_its_deleted_dates() -> None:
     assert len(uids_in(events())) == 2
 
 
+def test__an_older_cancel_keeps_the_dates_added_back_to_a_deleted_repeat() -> None:
+    send(ics("back@sender.example", "Back", extra=DAILY, sequence=1), subject="Back")
+    uid = only_event()
+    send(one_date("back@sender.example", 23, sequence=2), subject="Backdate")
+    mail("mail_cal_delete", "alice", f'("{uid}")', USER_A)
+    assert uids_in(events()) == []
+    assert "(true)" in add(message_uid("Backdate"))
+    (date,) = uids_in(events())
+    # Older than the repeat the member deleted, and as old: it calls nothing off
+    for sequence in [0, 1]:
+        send(ics("back@sender.example", method="CANCEL", sequence=sequence))
+        assert only_event() == date
+    # A later one does
+    send(ics("back@sender.example", method="CANCEL", sequence=3))
+    assert uids_in(events()) == []
+
+
 def test__an_empty_uid_accepts_nothing() -> None:
     send(ics("empty@sender.example"))
     assert "(false)" in accept("")
