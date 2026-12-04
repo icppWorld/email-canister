@@ -1,6 +1,6 @@
 // The ☰ drawer: the navigation as a modal dialog along the left edge, at
-// phone width, and at a wider one while it is not pinned beside the page. The
-// focus moves into it as it opens, and back to where it was when it closes,
+// phone width; wider, the navigation is beside the page. The focus moves into
+// it as it opens, and back to where it was when it closes,
 // or, when it went to a page of its own, to that page's ☰.
 // Escape, a click on the backdrop beside it, and choosing one of its buttons
 // close it.

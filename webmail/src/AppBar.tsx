@@ -1,5 +1,6 @@
 // Each page's bar along the top: ☰ for the navigation, which opens the
-// drawer (Drawer.tsx), or folds a pinned one away and back, then the page's
+// drawer (Drawer.tsx) at phone width, or folds the one beside the page to its
+// rail of folder icons and back, then the page's
 // title over the open mailbox's address, then the page's own actions. A mode,
 // such as selecting messages, puts its own title in their place, and its own
 // button after ☰, or in ☰'s place at phone width where room is short; or, as
@@ -37,7 +38,7 @@ export const PageBar = createContext<{
   title: string
   address: string
   menu: () => void // what ☰ does
-  expanded?: boolean // a pinned navigation's: shown or folded away
+  expanded?: boolean // the navigation beside the page: open or folded
   slot: HTMLElement | null // where the bar is drawn
 }>({ title: '', address: '', menu: () => {}, slot: null })
 
