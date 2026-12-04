@@ -402,7 +402,7 @@ nav.navigation {
 .mailboxes .menu-items {
   border-color: var(--border-strong);
 }
-/* The release, below Reload in the navigation */
+/* The release, below Reload the webmail in the navigation */
 .menu-note {
   margin: 0;
   padding: 0 12px 4px 46px;
@@ -1462,6 +1462,28 @@ button.fab {
   background: var(--action);
   pointer-events: none;
   z-index: 1;
+}
+/* Asked before a mailbox is exported (Download.tsx): in the middle of the
+   page, as the browser places a modal dialog */
+dialog.export-dialog {
+  width: min(440px, calc(100vw - 32px));
+  padding: 0;
+  color: inherit;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-dialog);
+  overflow: hidden;
+}
+dialog.export-dialog::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+.export-body {
+  padding: 12px 14px 14px;
+}
+.export-body p {
+  margin: 0 0 10px;
+  overflow-wrap: anywhere;
 }
 /* A modal dialog element, placed as the compose window is */
 dialog.dialog.event-dialog {

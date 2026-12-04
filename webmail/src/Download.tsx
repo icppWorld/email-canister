@@ -1,11 +1,16 @@
-// A copy of the whole mailbox, as the SQLite file the backend keeps it in.
+// A copy of the whole mailbox, as the SQLite file the backend keeps it in,
+// asked for in a dialog first.
 // The download freezes the file, so its chunks fit together; while it runs,
 // new mail waits and changes to the mailbox are paused.
 
 import { useEffect, useRef, useState } from 'react'
 
 import { errorText, type Mailbox } from './api'
+import { IconButton } from './Buttons'
+import { focusMenu } from './Drawer'
+import { formatBytes } from './format'
 import { saveFile } from './mime'
+import { useModal } from './modal'
 
 const CHUNK = 1_900_000n // the most the backend returns at once
 const PARALLEL = 4
@@ -132,4 +137,69 @@ export function useDownload(
   }
 
   return { start, busy: progress !== '', progress, error }
+}
+
+// Asked before a download starts: what the file is, and what waits while it
+// runs. Escape, Cancel and ✕ close it; Download starts it and closes it.
+export function ExportDialog({
+  address,
+  size,
+  onDownload,
+  onClose,
+}: {
+  address: string
+  size: bigint // the mailbox's usage, which the file is about as large as
+  onDownload: () => void
+  onClose: () => void
+}) {
+  const box = useRef<HTMLDialogElement>(null)
+  const download = useRef<HTMLButtonElement>(null)
+  // Opened from the ☰ drawer, which closed as it did, the focus goes to ☰
+  useModal(box, focusMenu)
+  // Download has the focus, so Enter starts it: after the dialog opened, which
+  // focuses its first button, ✕
+  useEffect(() => download.current?.focus(), [])
+  return (
+    <dialog
+      ref={box}
+      className="export-dialog"
+      aria-label="Export mailbox"
+      // Escape: the browser closes it, and the page follows
+      onClose={onClose}
+    >
+      <div className="compose-bar">
+        <h2>Export mailbox</h2>
+        <IconButton
+          className="bare"
+          label="Close"
+          icon="close"
+          onClick={onClose}
+        />
+      </div>
+      <div className="export-body">
+        <p>
+          Downloads the whole mailbox <strong>{address}</strong> as one SQLite
+          database file, about {formatBytes(size)}: a backup of its mail, to
+          keep or to open with SQLite tools.
+        </p>
+        <p className="hint">
+          New mail waits, and changes to the mailbox pause, until the download
+          is done.
+        </p>
+        <div className="toolbar">
+          <IconButton
+            variant="primary"
+            label="Download"
+            icon="download"
+            ref={download}
+            onClick={() => {
+              onClose()
+              onDownload()
+            }}
+          />
+          <IconButton label="Cancel" icon="close" onClick={onClose} />
+        </div>
+      </div>
+    </dialog>
+  )
 }
