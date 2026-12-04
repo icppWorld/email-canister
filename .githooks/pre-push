@@ -64,6 +64,9 @@ for name in sys.argv[1:]:
     if have != pins[name]:
         print(f"pre-push: {name} is {have}; CI uses {pins[name]}: scripts/pip-install.sh")
         wrong = 1
+if wrong:
+    # Most often the tools are installed, in another environment
+    print(f"pre-push: this is the Python at {sys.executable}; activate the environment you installed CI's tools into")
 sys.exit(wrong)
 EOF
 }

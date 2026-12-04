@@ -79,3 +79,24 @@ def test__a_push_to_a_branch_is_linted(repo: Path, local_ref: str) -> None:
 def test__a_tag_and_a_deletion_are_not_linted(repo: Path) -> None:
     assert "black" not in push(repo, "refs/tags/v1", "refs/tags/v1")
     assert "black" not in push(repo, "(delete)", "refs/heads/topic", ZERO)
+
+
+def test__a_tool_at_another_version_names_the_python_that_ran(repo: Path) -> None:
+    """Most often CI's tools are installed, in another environment"""
+    (repo / "requirements.txt").write_text(
+        f"black==0.0.0\npylint=={version('pylint')}\n"
+    )
+    update = (
+        f"refs/heads/topic {git(repo, 'rev-parse', 'HEAD')} refs/heads/topic {ZERO}\n"
+    )
+    done = subprocess.run(
+        ["bash", str(HOOK), "origin", "url"],
+        cwd=repo,
+        input=update,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode != 0
+    assert "CI uses 0.0.0" in done.stdout
+    assert "this is the Python at" in done.stdout
