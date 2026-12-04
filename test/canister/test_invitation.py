@@ -14,7 +14,7 @@ Reinstalls the email-canister-test canister, which erases its mail.
 import base64
 import itertools
 import re
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, Union
 
 import pytest
 
@@ -162,14 +162,15 @@ DAILY = ["RRULE:FREQ=DAILY"]
 
 
 def send(
-    text: str,
+    text: Union[str, bytes],
     subject: str = "Invitation",
     sender: str = "org@sender.example",
     domain: str = "sender.example",
 ) -> None:
     """As a calendar service sends it: an alternative to the mail's text, and
     the same again as an attachment"""
-    attached = base64.encodebytes(text.encode()).decode().replace("\n", "\r\n")
+    data = text.encode() if isinstance(text, str) else text
+    attached = base64.encodebytes(data).decode().replace("\n", "\r\n")
     body = "\r\n".join(
         [
             "--mixed",
@@ -269,7 +270,7 @@ def test__an_invitation_is_added_and_accepted_into_the_feed() -> None:
 
 
 def test__a_member_event_is_no_invitation() -> None:
-    assert put("mine", zones=[]) == "()"
+    assert put("mine") == "()"
     assert "invitation = null" in events()
 
 
@@ -1304,7 +1305,7 @@ def reply(
 
 
 def answer_from(
-    ics_text: str,
+    ics_text: Union[str, bytes],
     sender: str = "guest@guest.example",
     domain: str = "guest.example",
 ) -> None:

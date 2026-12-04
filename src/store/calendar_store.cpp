@@ -178,6 +178,8 @@ bool drop_unused_zones(sqlite3 *file) {
   return drop && drop.done();
 }
 
+} // namespace
+
 // Folds a line we write ourselves at 75 octets, as RFC 5545 3.1 asks, without
 // splitting a UTF-8 character. Where no character starts in the room, as in
 // bytes that are not UTF-8, it cuts where the room ends.
@@ -198,6 +200,8 @@ void append_line(std::string &out, std::string_view line) {
   out.append(line.substr(taken));
   out.append("\r\n");
 }
+
+namespace {
 
 // A TEXT value, escaped (RFC 5545 3.3.11)
 std::string text_value(std::string_view s) {
@@ -286,6 +290,33 @@ properties_of(const std::vector<std::string> &lines) {
       out.emplace_back(i, std::move(*parts));
   }
   return out;
+}
+
+// Why an event, one VEVENT block, would leave the feed or an invitation of it
+// invalid, or empty. It must have one DTSTAMP and one DTSTART, as a calendar
+// without METHOD asks (RFC 5545 3.6.1), and a VTIMEZONE among `zones` for
+// each TZID it names (RFC 5545 3.2.19).
+std::string incomplete_event(const Event &event,
+                             const std::vector<TimeZone> &zones) {
+  int stamps = 0;
+  int starts = 0;
+  for (const auto &property : properties_of(unfolded(lines_of(event.vevent)))) {
+    const Parts &parts = property.second;
+    stamps += parts.name == "DTSTAMP" ? 1 : 0;
+    starts += parts.name == "DTSTART" ? 1 : 0;
+    for (const std::string &param : parts.params) {
+      if (ingest::upper_ascii(param.substr(0, 5)) != "TZID=") continue;
+      std::string tzid = param.substr(5);
+      if (tzid.size() >= 2 && tzid.front() == '"' && tzid.back() == '"')
+        tzid = tzid.substr(1, tzid.size() - 2);
+      if (std::none_of(zones.begin(), zones.end(),
+                       [&](const TimeZone &z) { return z.tzid == tzid; }))
+        return "the event names a time zone it sends no VTIMEZONE for: " + tzid;
+    }
+  }
+  if (stamps != 1) return "the event must have one DTSTAMP";
+  if (starts != 1) return "the event must have one DTSTART";
+  return "";
 }
 
 // The start of a calendar sent by mail, ending in CRLF: PRODID, VERSION and
@@ -514,8 +545,8 @@ std::optional<std::vector<std::string>> stored_lines(sqlite3 *file,
 }
 
 // Each zone stored for the feed's events is served once (RFC 5545 3.2.19);
-// a member's event may name a TZID it stored no zone for (docs/protocols.md,
-// D26).
+// a member's event stored before docs/protocols.md, D26, was fixed may name a
+// TZID it stored no zone for.
 // Leaves of an invitation's zones those the feed must have right before its
 // event: not the ones `served` has, by name. One whose name another zone has
 // gets a name of its own, in `vevent` too. False when that name is taken as
@@ -667,6 +698,7 @@ std::optional<std::string> put_event(const Mailbox &box, const Event &event,
     return "the event is an invitation, which only its sender changes";
   std::string why = invalid_event(event);
   if (why.empty()) why = invalid_zones(zones);
+  if (why.empty()) why = incomplete_event(event, zones);
   if (!why.empty()) return why;
 
   MailboxWrite write(box);
@@ -681,11 +713,14 @@ std::optional<std::string> put_event(const Mailbox &box, const Event &event,
       return "the calendar is full: it holds " + std::to_string(k_max_events) +
              " events";
   }
-  // With the answers its guests sent, unless they would make it too large:
-  // they stay recorded
+  // Folded at 75 octets (RFC 5545 3.1), whatever folding its client chose, and
+  // with the answers its guests sent, unless either would make it too large:
+  // the answers stay recorded
   Event stored = event;
+  const std::string folded = block_of(unfolded(lines_of(event.vevent)));
+  if (folded.size() <= k_max_event_bytes) stored.vevent = folded;
   const std::optional<std::string> answered =
-      with_answers(box.file, event.uid, event.vevent);
+      with_answers(box.file, event.uid, stored.vevent);
   if (!answered) return std::nullopt;
   if (answered->size() <= k_max_event_bytes) stored.vevent = *answered;
   const std::optional<int64_t> id = upsert_event(box.file, stored);
@@ -1257,7 +1292,7 @@ Lookup feed_mailbox(const std::string &token, int64_t &id, std::string &local) {
 
 // One VCALENDAR without METHOD (RFC 5545 3.4, 3.7), named and refreshed as
 // RFC 7986 5.1 and 5.7 say, with the VTIMEZONEs stored for its events
-// (3.2.19; docs/protocols.md, D26)
+// (3.2.19; docs/protocols.md, D26, for events stored before its fix)
 std::optional<std::string> feed(sqlite3 *file, const std::string &name,
                                 int64_t now_seconds) {
   std::string out;
