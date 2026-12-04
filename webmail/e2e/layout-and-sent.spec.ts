@@ -196,6 +196,8 @@ test('the navigation, beside the page, holds the folders and the account items, 
 test('folded, the navigation is a rail of folder icons beside the page, never over it, as this browser keeps; at phone width the ☰ drawer', async ({
   browser,
 }) => {
+  deliver({ subject: 'Railed sanderling', body: '<p>A sanderling.</p>' })
+  await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
   await expect(page.getByTestId('address')).toHaveText(`alice@${DOMAIN}`)
   const menuButton = page.getByRole('button', { name: 'Menu', exact: true })
@@ -212,7 +214,7 @@ test('folded, the navigation is a rail of folder icons beside the page, never ov
   expect(railBox.width).toBeLessThan(80)
   expect(listBox.x).toBeGreaterThanOrEqual(railBox.x + railBox.width - 1)
   // Each folder as an icon with its name as the tooltip, the one shown marked
-  for (const name of ['Inbox', 'Sent', 'Spam', 'Trash', 'Calendar']) {
+  for (const name of ['Sent', 'Spam', 'Trash', 'Calendar']) {
     await expect(
       folders.getByRole('button', { name, exact: true })
     ).toHaveAttribute('title', name)
@@ -220,7 +222,12 @@ test('folded, the navigation is a rail of folder icons beside the page, never ov
   await expect(
     folders.getByRole('button', { name: 'Sent', exact: true })
   ).toHaveAttribute('aria-current', 'true')
-  await folders.getByRole('button', { name: 'Inbox', exact: true }).click()
+  // The Inbox's name says how many are unread, as its badge shows
+  const inbox = folders.getByRole('button', {
+    name: /^Inbox: [1-9]\d* unread$/,
+  })
+  await expect(inbox).toHaveAttribute('title', 'Inbox')
+  await inbox.click()
   await expect(barTitle(page)).toHaveText('Inbox')
   // ☰ never opens a drawer over the page wider than a phone
   await expect(drawer(page)).toHaveCount(0)

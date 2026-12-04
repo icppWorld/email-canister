@@ -683,12 +683,20 @@ export function App() {
                 <li key={page}>
                   <IconButton
                     label={PAGES[page]}
+                    // The count the badge shows, in the button's name
+                    name={
+                      page === 'inbox' && shown.unseen > 0n
+                        ? `${shown.unseen} unread`
+                        : undefined
+                    }
                     icon={PAGE_ICONS[page]}
                     aria-current={current === page}
                     onClick={() => setView(page)}
                   />
                   {page === 'inbox' && shown.unseen > 0n && (
-                    <span className="badge">{shown.unseen.toString()}</span>
+                    <span className="badge" aria-hidden="true">
+                      {shown.unseen.toString()}
+                    </span>
                   )}
                 </li>
               ))}
