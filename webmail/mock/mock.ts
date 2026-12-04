@@ -83,7 +83,9 @@ const items: Summary[] = messages.map(
   })
 )
 
-const box = (local: string, unseen: bigint, members: bigint): MailboxInfo => ({
+const unseen = BigInt(items.filter((item) => item.flags === 0n).length)
+
+const box = (local: string, members: bigint): MailboxInfo => ({
   local,
   address: `${local}@example.com`,
   members,
@@ -105,12 +107,23 @@ const answers: Partial<Backend> = {
     principal: new AnonymousIdentity().getPrincipal(),
     name: [],
     is_controller: false,
-    mailboxes: [
-      box('alex', 3n, 1n),
-      box('team', 0n, 3n),
-      box('dmarc-reports', 12n, 2n),
-    ],
+    mailboxes: [box('alex', 1n), box('team', 3n), box('dmarc-reports', 2n)],
   }),
+  // A message opens as plain text: its preview as the body
+  mail_get: async (local, uid) => {
+    const summary = items.find((item) => item.uid === uid) ?? items[0]
+    const raw = [
+      `From: ${summary.sender}`,
+      `To: ${local}@example.com`,
+      `Subject: ${summary.subject}`,
+      `Date: ${new Date(Number(summary.received_ns / 1_000_000n)).toUTCString()}`,
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      `${summary.preview}.`,
+      '',
+    ].join('\r\n')
+    return { summary, raw: new TextEncoder().encode(raw), seen_by: [] }
+  },
   mail_list: page,
   mail_search: page,
   mail_outbox_list: async () => ({ items: [], cursor: [] }),

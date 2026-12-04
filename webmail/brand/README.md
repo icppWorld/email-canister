@@ -19,7 +19,7 @@ The script writes these settings into `index.html` as a JSON block, which the br
 
 For development, `npm run dev` applies the same settings from the variables `WEBMAIL_BACKEND`, `WEBMAIL_NETWORK`, `WEBMAIL_ORIGIN` and `WEBMAIL_BRAND` (a folder relative to `webmail/`), set in the shell or in `webmail/.env.local`.
 
-To look at the webmail without a replica, as for screenshots, `npm run dev:mock` serves it with a fake backend and sign-in (`webmail/mock/mock.ts`): three mailboxes with a few messages in their Inbox, no other data, and every other call answers nothing. It applies `WEBMAIL_BRAND` and ignores the backend, network and origin settings. It is for the dev server only: its config (`vite.mock.config.ts`) refuses to build, and the build never includes `webmail/mock/`.
+To look at the webmail without a replica, as for screenshots, `npm run dev:mock` serves it with a fake backend and sign-in (`webmail/mock/mock.ts`): three mailboxes with the same few messages in their Inbox, which open as plain text, no other data, and every other call answers nothing. It applies `WEBMAIL_BRAND` and ignores the backend, network and origin settings. It is for the dev server only: its config (`vite.mock.config.ts`) refuses to build, and the build never includes `webmail/mock/`.
 
 ## The brand folder
 
