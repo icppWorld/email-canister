@@ -226,6 +226,27 @@ static int text_kind(const struct mailmime_content *content) {
   return 0;
 }
 
+// A calendar unfolded in place, byte by byte, before its charset is read: a
+// line break and the space or tab after it go (RFC 5545 3.1). A writer may
+// fold inside a UTF-8 character, which the reader must restore; read as
+// UTF-8 first, each half would become U+FFFD (docs/protocols.md, D32).
+// Returns the new length.
+static size_t unfold(char *s, size_t length) {
+  size_t out = 0;
+  for (size_t i = 0; i < length; ++i) {
+    const size_t eol = s[i] == '\n'                                         ? 1
+                       : s[i] == '\r' && i + 1 < length && s[i + 1] == '\n' ? 2
+                                                                            : 0;
+    if (eol > 0 && i + eol < length &&
+        (s[i + eol] == ' ' || s[i + eol] == '\t')) {
+      i += eol; // and the loop steps over the space
+      continue;
+    }
+    s[out++] = s[i];
+  }
+  return out;
+}
+
 static void read_single(const struct mailmime *mime, Text *plain, Text *html,
                         MimeSummary *out) {
   int kind = text_kind(mime->mm_content_type);
@@ -253,6 +274,17 @@ static void read_single(const struct mailmime *mime, Text *plain, Text *html,
   }
   const char *bytes = decoded ? decoded : body->dt_data.dt_text.dt_data;
   size_t length = decoded ? decoded_length : body->dt_data.dt_text.dt_length;
+  char *calendar = NULL;
+  if (kind == 3) {
+    calendar = malloc(length + 1);
+    if (calendar == NULL) {
+      if (decoded != NULL) mmap_string_unref(decoded);
+      return;
+    }
+    memcpy(calendar, bytes, length);
+    length = unfold(calendar, length);
+    bytes = calendar;
+  }
 
   char *utf8 = NULL;
   size_t utf8_length = 0;
@@ -275,6 +307,7 @@ static void read_single(const struct mailmime *mime, Text *plain, Text *html,
     }
     charconv_buffer_free(utf8);
   }
+  free(calendar);
   if (decoded != NULL) mmap_string_unref(decoded);
 }
 

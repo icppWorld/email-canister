@@ -79,7 +79,8 @@ def clean() -> None:
         "dev_file_exec",
         '("alice", "DELETE FROM events; DELETE FROM invitations; '
         "DELETE FROM invitation_zones; DELETE FROM blocked; "
-        'DELETE FROM guest_answers")',
+        "DELETE FROM guest_answers; DELETE FROM event_zones; "
+        'DELETE FROM zones")',
     )
     mail("mail_cal_feed_stop", "alice", "()", USER_A)
 

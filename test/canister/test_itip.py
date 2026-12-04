@@ -649,7 +649,7 @@ def test__4_4_1_a_repeat_across_zones_is_kept_without_its_rdate() -> None:
     # RDATE refuses it: docs/protocols.md, D2
     from_organizer(REPEAT_4_4_1, alice_is="b@example.fr")
     assert uids_in(events()) == []
-    without = re.sub(r"RDATE;[^\n]*\n", "", REPEAT_4_4_1)
+    without = re.sub(r"\n *RDATE;[^\n]*", "", REPEAT_4_4_1)
     from_organizer(without, alice_is="b@example.fr")
     (lines,) = stored()
     assert "DTSTART;TZID=America-SanJose:20530701T140000" in lines
