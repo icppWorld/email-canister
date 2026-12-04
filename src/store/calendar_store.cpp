@@ -912,7 +912,8 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
   std::vector<std::string> times;
   std::string organizer_line;
   std::string summary;
-  const std::vector<std::string> lines = unfolded(lines_of(block));
+  bool titled = false;
+  std::vector<std::string> lines = unfolded(lines_of(block));
   for (const auto &[i, parts] : properties_of(lines)) {
     if (parts.name == "ORGANIZER") {
       organized = ingest::address_of(parts.value) == own;
@@ -928,6 +929,7 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
       sequence = std::stoll(n);
     } else if (parts.name == "SUMMARY") {
       summary = parts.value;
+      titled = true;
     } else if (parts.name == "DTSTART" || parts.name == "DTEND" ||
                parts.name == "DURATION" || parts.name == "RRULE" ||
                parts.name == "RDATE" || parts.name == "EXDATE") {
@@ -976,22 +978,28 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
     cancelled.push_back("END:VEVENT");
     out.ics += block_of(cancelled);
   } else {
+    // A REQUEST has a SUMMARY, which may be empty (RFC 5546 3.2.2)
+    if (!titled) lines.insert(lines.end() - 1, "SUMMARY:");
     out.ics += block_of(lines);
   }
   out.ics += "\r\nEND:VCALENDAR\r\n";
   return "";
 }
 
-// A guest's REPLY (RFC 5546 3.2.3), later than their last by DTSTAMP (2.1.5
-// rule 4), sets their PARTSTAT in the event that invites them
-Applied apply_reply(sqlite3 *file, const ingest::Reply &reply, int64_t now_ns) {
+// A guest's REPLY (RFC 5546 3.2.3), later than their last by SEQUENCE, then
+// DTSTAMP (2.1.5 rules 2, 4), sets their PARTSTAT in the event that invites
+// them, which `organizer`, the mailbox's own address, organizes
+Applied apply_reply(sqlite3 *file, const ingest::Reply &reply,
+                    const std::string &organizer, int64_t now_ns) {
   if (is_invitation(reply.uid)) return Applied::Unchanged;
   {
-    db::Stmt last(file, "SELECT stamp FROM guest_answers "
+    db::Stmt last(file, "SELECT sequence, stamp FROM guest_answers "
                         "WHERE uid = ? AND guest = ?");
     if (!last) return Applied::Failed;
     if (last.text(1, reply.uid).text(2, reply.guest).row()) {
-      if (last.column_integer(0) >= reply.stamp) return Applied::Unchanged;
+      if (std::make_pair(last.column_integer(0), last.column_integer(1)) >=
+          std::make_pair(reply.sequence, reply.stamp))
+        return Applied::Unchanged;
     } else if (last.failed()) {
       return Applied::Failed;
     }
@@ -1004,23 +1012,28 @@ Applied apply_reply(sqlite3 *file, const ingest::Reply &reply, int64_t now_ns) {
       return read.failed() ? Applied::Failed : Applied::Unchanged;
     block = read.column_text(0);
   }
-  // Only to a member's event that invites the guest
+  // Only to a member's event that the mailbox organizes, as invite_of
+  // requires, and that invites the guest
+  const std::string own = ingest::lower_ascii(organizer);
   bool organized = false;
   bool invited = false;
   for (const auto &property : properties_of(unfolded(lines_of(block)))) {
     const Parts &parts = property.second;
-    organized = organized || parts.name == "ORGANIZER";
+    organized = organized || (parts.name == "ORGANIZER" &&
+                              ingest::address_of(parts.value) == own);
     invited = invited || (parts.name == "ATTENDEE" &&
                           ingest::address_of(parts.value) == reply.guest);
   }
   if (!organized || !invited) return Applied::Unchanged;
-  db::Stmt record(file, "INSERT INTO guest_answers(uid, guest, stamp, answer) "
-                        "VALUES(?1, ?2, ?3, ?4) ON CONFLICT(uid, guest) "
-                        "DO UPDATE SET stamp = ?3, answer = ?4");
+  db::Stmt record(file, "INSERT INTO guest_answers(uid, guest, stamp, answer, "
+                        "sequence) VALUES(?1, ?2, ?3, ?4, ?5) "
+                        "ON CONFLICT(uid, guest) DO UPDATE SET stamp = ?3, "
+                        "answer = ?4, sequence = ?5");
   if (!record || !record.text(1, reply.uid)
                       .text(2, reply.guest)
                       .integer(3, reply.stamp)
                       .text(4, reply.answer)
+                      .integer(5, reply.sequence)
                       .done())
     return Applied::Failed;
   const std::optional<std::string> written =
@@ -1153,7 +1166,9 @@ static Applied apply_one(sqlite3 *file, int64_t message_uid,
 
   if (invitation.cancel) {
     if (live) {
-      if (version < own->version) return Applied::Unchanged;
+      // The organizer raises the SEQUENCE of a cancellation (RFC 5546 3.2.5):
+      // the version the calendar has is not called off
+      if (version <= own->version) return Applied::Unchanged;
       return call_off(file, uid, invitation) && remember() ? Applied::Changed
                                                            : Applied::Failed;
     }

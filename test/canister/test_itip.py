@@ -805,11 +805,31 @@ NAMED_FUTURE_4_4_5 = FUTURE_4_4_5.replace(";THISANDFUTURE:", ";RANGE=THISANDFUTU
 
 
 def test__4_4_5_the_dates_from_one_on_are_not_changed() -> None:
-    """docs/protocols.md, D29: RANGE=THISANDFUTURE refuses the message"""
+    """docs/protocols.md, D29: a VEVENT with RANGE=THISANDFUTURE is not read"""
     from_organizer(SERIES_4_4_2)
     before = stored()
     from_organizer(NAMED_FUTURE_4_4_5)
     assert stored() == before
+
+
+def vevent_in(text: str) -> str:
+    """The one VEVENT of an example, with its indent"""
+    start = text.index("    BEGIN:VEVENT")
+    end = text.index("    END:VEVENT\n") + len("    END:VEVENT\n")
+    return text[start:end]
+
+
+def test__4_4_5_the_rest_of_its_message_is_read() -> None:
+    """docs/protocols.md, D29: the whole event that comes with a VEVENT with
+    RANGE=THISANDFUTURE changes the calendar"""
+    from_organizer(SERIES_4_4_2)
+    whole = SERIES_4_4_2.replace("SEQUENCE:0", "SEQUENCE:3").replace(
+        "SUMMARY:IETF Calendaring Working Group Meeting", "SUMMARY:Renamed"
+    )
+    future = vevent_in(NAMED_FUTURE_4_4_5)
+    from_organizer(whole.replace("    END:VCALENDAR", future + "    END:VCALENDAR"))
+    (lines,) = stored()
+    assert {"SEQUENCE:3", "SUMMARY:Renamed"} <= set(lines)
 
 
 ADD_4_4_6 = """
@@ -1056,12 +1076,16 @@ def test__cancel_with_a_lower_sequence_changes_nothing() -> None:
     assert only_event() == uid
 
 
-def test__cancel_with_an_equal_version_is_applied() -> None:
+def test__cancel_with_an_equal_version_changes_nothing() -> None:
     """docs/protocols.md, D30: RFC 5546 3.2.5 asks the organizer to raise the
-    SEQUENCE; a cancel that did not is taken"""
+    SEQUENCE; a cancel of the version the calendar has calls nothing off. A
+    later DTSTAMP is a later version (2.1.5)."""
     send(ics("same@sender.example", sequence=1))
-    only_event()
+    uid = only_event()
     send(ics("same@sender.example", method="CANCEL", sequence=1))
+    assert only_event() == uid
+    later = ics("same@sender.example", method="CANCEL", sequence=1)
+    send(later.replace("DTSTAMP:20261202T152400Z", "DTSTAMP:20261202T152401Z"))
     assert uids_in(events()) == []
 
 
@@ -1102,18 +1126,23 @@ def test__reply_for_one_date_changes_nothing() -> None:
     assert "PARTSTAT=ACCEPTED" not in events()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="docs/protocols.md, D7: answers are ordered by DTSTAMP alone; "
-    "guest_answers keeps no SEQUENCE",
-)
 def test__reply_with_a_lower_sequence_changes_nothing() -> None:
-    """SEQUENCE first, then DTSTAMP (RFC 5546 2.1.5)"""
+    """SEQUENCE first, then DTSTAMP (RFC 5546 2.1.5); docs/protocols.md, D7"""
     put_with_guests(sequence=1)
     answer_from(reply().replace("SEQUENCE:0", "SEQUENCE:1"))
     # An answer to the version before, written later
     answer_from(reply(partstat="DECLINED", stamp="20261203T130000Z"))
     assert "PARTSTAT=ACCEPTED" in guest_line()
+
+
+def test__reply_with_a_higher_sequence_is_taken_whatever_its_dtstamp() -> None:
+    """docs/protocols.md, D7: an answer to a later version follows one to an
+    earlier version, also when its DTSTAMP is earlier"""
+    put_with_guests(sequence=1)
+    answer_from(reply())
+    later = reply(partstat="DECLINED", stamp="20261203T110000Z")
+    answer_from(later.replace("SEQUENCE:0", "SEQUENCE:1"))
+    assert "PARTSTAT=DECLINED" in guest_line()
 
 
 def test__reply_with_an_equal_dtstamp_changes_nothing() -> None:
@@ -1147,21 +1176,33 @@ def test__reply_folded_inside_characters_is_taken() -> None:
     assert "PARTSTAT=ACCEPTED" in guest_line()
 
 
-@pytest.mark.xfail(
-    strict=True, reason="docs/protocols.md, D12; follow-up: stricter answer acceptance"
-)
 def test__reply_to_an_event_organized_elsewhere_changes_nothing() -> None:
-    """RFC 5546 3.2.3: a REPLY goes to the event's ORGANIZER"""
+    """RFC 5546 3.2.3: a REPLY goes to the event's ORGANIZER, which must be
+    the mailbox's own address, in any case; docs/protocols.md, D12"""
     put_with_guests("theirs", organizer="someone@else.example")
     answer_from(reply("theirs"))
     assert "PARTSTAT=ACCEPTED" not in events()
+    put_with_guests("ours", organizer=f"Alice@{DOMAIN.upper()}")
+    answer_from(reply("ours"))
+    assert events().count("PARTSTAT=ACCEPTED") == 1
 
 
-@pytest.mark.xfail(
-    strict=True, reason="docs/protocols.md, D22; follow-up: stricter answer acceptance"
-)
 def test__reply_delivered_by_a_domain_under_the_guests_changes_nothing() -> None:
-    """RFC 6047 3: the originator is the guest's own domain"""
+    """RFC 6047 3: the originator is the guest's own domain, in any case;
+    docs/protocols.md, D22"""
     put_with_guests()
     answer_from(reply(), domain="mail.guest.example")
     assert "PARTSTAT=ACCEPTED" not in events()
+    answer_from(reply(), domain="Guest.Example")
+    assert "PARTSTAT=ACCEPTED" in guest_line()
+
+
+def test__request_of_an_event_without_summary_has_an_empty_one() -> None:
+    """RFC 5546 3.2.2: a REQUEST has one SUMMARY, which may be empty;
+    docs/protocols.md, D31"""
+    put_with_guests(summary=None)
+    (lines,) = stored()
+    assert not [line for line in lines if line.startswith("SUMMARY")]
+    _, invite = sent_calendar(to_guests("party", GUESTS))
+    (event,) = checked(invite, "REQUEST")
+    assert event.one("SUMMARY") == ""

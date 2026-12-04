@@ -1137,6 +1137,7 @@ def put_with_guests(
     guests: Tuple[str, ...] = GUESTS,
     organizer: Optional[str] = f"alice@{DOMAIN}",
     extra: Optional[List[str]] = None,
+    summary: Optional[str] = "Party",
 ) -> None:
     lines = [
         "BEGIN:VEVENT",
@@ -1145,7 +1146,7 @@ def put_with_guests(
         f"SEQUENCE:{sequence}",
         "DTSTART:20261210T180000Z",
         "DTEND:20261210T190000Z",
-        "SUMMARY:Party",
+        *([f"SUMMARY:{summary}"] if summary is not None else []),
         *([f"ORGANIZER:mailto:{organizer}"] if organizer else []),
         *(f"ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{g}" for g in guests),
         *(extra or []),
@@ -1336,11 +1337,11 @@ def test__a_guest_s_answer_marks_them_in_the_event() -> None:
     # A member's save of a copy read before the answer came keeps it
     put_with_guests(sequence=1)
     assert "PARTSTAT=TENTATIVE" in guest_line()
-    # From a domain under the guest's, and in any case
+    # In any case
     answer_from(
         reply(attendee="Two@Guest.Example", partstat="DECLINED"),
         sender="Two@Guest.Example",
-        domain="mail.guest.example",
+        domain="GUEST.example",
     )
     assert "PARTSTAT=DECLINED" in guest_line("two@guest.example")
 

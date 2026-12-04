@@ -133,12 +133,14 @@ Applied apply_invitation(sqlite3 *file, int64_t message_uid,
                          bool by_member);
 
 // Records a guest's answer to the member's event it is about, and writes it
-// into the event's block, in the caller's write: the event must have an
-// ORGANIZER and name the guest as an ATTENDEE. An answer no later than the
-// last one recorded changes nothing. A block the answers would make too large
+// into the event's block, in the caller's write: the event's ORGANIZER must be
+// `organizer`, the mailbox's own address, and it must name the guest as an
+// ATTENDEE. An answer no later than the last one recorded, by SEQUENCE and
+// then DTSTAMP, changes nothing. A block the answers would make too large
 // stays as it is (Refused), and so does a member's save of it: the answers
 // stay recorded.
-Applied apply_reply(sqlite3 *file, const ingest::Reply &reply, int64_t now_ns);
+Applied apply_reply(sqlite3 *file, const ingest::Reply &reply,
+                    const std::string &organizer, int64_t now_ns);
 
 // Takes an invitation's event out of the calendar while no member has accepted
 // it, with the dates of it that differ, in the caller's write. False on
