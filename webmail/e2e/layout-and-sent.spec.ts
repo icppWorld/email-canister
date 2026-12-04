@@ -67,6 +67,7 @@ import {
   refreshList,
   rowBox,
   search,
+  searchShows,
   selectAll,
   send,
   sentMessage,
@@ -313,8 +314,7 @@ test("at a wider width the list's bar spans the reader too, a ticked box makes i
   }
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
-  await search(page, 'Ruddy turnstone')
-  await expect(messageRow(page, 'Ruddy turnstone')).toHaveCount(2)
+  await searchShows(page, 'Ruddy turnstone', 'Ruddy turnstone', 2)
   // The list's bar spans the list and the reader, as any page's does
   const list = await page
     .getByRole('region', { name: 'Messages' })
