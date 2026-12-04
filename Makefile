@@ -62,7 +62,7 @@ test: test-python test-native test-wasm-exports test-domain test-canister test-e
 
 # Needs no replica
 test-python:
-	pytest test/test_build_config.py test/test_charsets.py test/test_passed_tree.py test/test_pr_changes.py
+	pytest test/test_build_config.py test/test_charsets.py test/test_check_method_lists.py test/test_passed_tree.py test/test_pr_changes.py
 
 # Needs no replica: the test build on icpp's Mock IC, as a native executable
 # (native/), in seconds. The libraries are built natively once, and again
@@ -115,6 +115,8 @@ CPP_FILES := $(filter-out shims/charset_tables.% shims/mailmime_helpers.c, \
 	$(wildcard src/*/*.cpp src/*/*.h src/*/*.c native/*.cpp native/*.h \
 	  test/relay_stub/*.cpp shims/*.c shims/*.h))
 PYTHON_DIRS := test tools
+# test/ is not a package, so pylint gets its files
+PYLINT_PATHS := $(wildcard test/*.py) test/canister tools
 
 .PHONY: all-static check-static cpp-format cpp-format-check python-format python-format-check \
 	python-lint python-type webmail-format webmail-format-check webmail-lint webmail-type \
@@ -140,9 +142,8 @@ python-format:
 python-format-check:
 	python -m black --check $(PYTHON_DIRS)
 
-# test/ is not a package, so pylint gets its files
 python-lint:
-	python -m pylint --jobs=0 --rcfile=.pylintrc test/*.py test/canister tools
+	python -m pylint --jobs=0 --rcfile=.pylintrc $(PYLINT_PATHS)
 
 python-type:
 	python -m mypy --config-file .mypy.ini --strict $(PYTHON_DIRS)
@@ -159,6 +160,10 @@ webmail-lint:
 # The app, and the e2e tests with the build configs
 webmail-type:
 	cd webmail && npm run typecheck
+
+# A variable's value, for .githooks/pre-push: make -s print-CPP_FILES
+print-%:
+	@echo '$($*)'
 
 # ---------------------------------------------------------------------------
 # Reproducible builds, as a release makes them. Results go to out/.

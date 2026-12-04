@@ -50,6 +50,8 @@ NOBODY = "email-canister-test-nobody"
 # The mailbox each user reads; NOBODY's is alice's, from when it is theirs
 MAILBOX = {USER_A: "alice", USER_B: "bob", USER_C: "large", NOBODY: "alice"}
 
+# Each admin_ and mail_ method of the .did, with an argument it accepts. A new
+# method goes in here too; tools/check_method_lists.py checks that before a push
 ADMIN_CALLS = {
     "admin_set_domain": '("x.example")',
     "admin_set_bridge": '(principal "aaaaa-aa")',

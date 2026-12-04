@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Before a push, lints the files it changes as CI's static job does, with the
+# same make targets and configs: clang-format for C++, black and pylint for
+# Python, prettier for the webmail. Checks too that the tests list every method
+# of the .did (tools/check_method_lists.py). It builds and tests nothing: CI
+# runs eslint, mypy and the tests. Needs the tools at CI's versions, from
+# requirements.txt (scripts/pip-install.sh), icpp install-wasi-sdk and the
+# webmail's npm ci. It lints the working tree's copy of each file.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+remote=$1
+
+changed=$(mktemp)
+trap 'rm -f "$changed"' EXIT
+while read -r local_ref local_sha _ remote_sha; do
+  case $local_ref in refs/heads/*) ;; *) continue ;; esac # tags, deletions
+  if case $remote_sha in *[!0]*) true ;; *) false ;; esac &&
+    git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+    base=$remote_sha
+  elif ! base=$(git merge-base "$local_sha" "refs/remotes/$remote/main" 2>/dev/null); then
+    # A new or rewritten branch is compared with main
+    echo "pre-push: no $remote/main to compare $local_ref with: git fetch $remote" >&2
+    exit 1
+  fi
+  git diff --name-only --diff-filter=d "$base" "$local_sha" >>"$changed"
+done
+
+# under FILE PATH...: FILE is one of the paths, or in one of them
+under() {
+  local file=$1 dir
+  shift
+  for dir in "$@"; do
+    case $file in "$dir" | "$dir"/*) return 0 ;; esac
+  done
+  return 1
+}
+
+# pinned PACKAGE...: each Python package is at its version in requirements.txt
+pinned() {
+  python - "$@" <<'EOF'
+import re
+import sys
+from importlib.metadata import PackageNotFoundError, version
+
+pins = dict(re.findall(r"^([\w.-]+)==(\S+)", open("requirements.txt").read(), re.M))
+wrong = 0
+for name in sys.argv[1:]:
+    try:
+        have = version(name)
+    except PackageNotFoundError:
+        have = "not installed"
+    if have != pins[name]:
+        print(f"pre-push: {name} is {have}; CI uses {pins[name]}: scripts/pip-install.sh")
+        wrong = 1
+sys.exit(wrong)
+EOF
+}
+
+# The files each make target checks; CLANG_FORMAT set, so make need not ask icpp
+make_var() { make -s "print-$1" CLANG_FORMAT=unused; }
+read -r -a cpp_files <<<"$(make_var CPP_FILES)"
+read -r -a python_dirs <<<"$(make_var PYTHON_DIRS)"
+read -r -a pylint_paths <<<"$(make_var PYLINT_PATHS)"
+cpp=() black=() pylint=() webmail=() methods=false
+while read -r file; do
+  [ -f "$file" ] || continue
+  if under "$file" "${cpp_files[@]}"; then cpp+=("$file"); fi
+  case $file in
+    *.py)
+      if under "$file" "${python_dirs[@]}"; then black+=("$file"); fi
+      if under "$file" "${pylint_paths[@]}"; then pylint+=("$file"); fi
+      ;;
+  esac
+  case $file in webmail/*) webmail+=("${file#webmail/}") ;; esac
+  case $file in
+    src/email-canister.did | test/email-canister-test.did | test/canister/test_mailbox.py) methods=true ;;
+  esac
+done < <(sort -u "$changed")
+
+failed=0
+if [ ${#cpp[@]} -gt 0 ]; then
+  echo "pre-push: clang-format on ${#cpp[@]} file(s)"
+  { pinned icpp-pro && make -s cpp-format-check CPP_FILES="${cpp[*]}"; } || failed=1
+fi
+if [ ${#black[@]} -gt 0 ]; then
+  echo "pre-push: black on ${#black[@]} file(s)"
+  { pinned black && make -s python-format-check PYTHON_DIRS="${black[*]}"; } || failed=1
+fi
+if [ ${#pylint[@]} -gt 0 ]; then
+  echo "pre-push: pylint on ${#pylint[@]} file(s)"
+  { pinned pylint && make -s python-lint PYLINT_PATHS="${pylint[*]}"; } || failed=1
+fi
+if [ ${#webmail[@]} -gt 0 ]; then
+  echo "pre-push: prettier on ${#webmail[@]} file(s)"
+  (
+    cd webmail
+    want=$(node -p "require('./package.json').devDependencies.prettier")
+    have=$(node -p "require('./node_modules/prettier/package.json').version" 2>/dev/null) ||
+      have="not installed"
+    if [ "$have" != "$want" ]; then
+      echo "pre-push: prettier is $have; CI uses $want: cd webmail && npm ci"
+      exit 1
+    fi
+    node node_modules/prettier/bin/prettier.cjs --check --ignore-unknown "${webmail[@]}"
+  ) || failed=1
+fi
+if $methods; then
+  echo "pre-push: the tests' method lists"
+  python tools/check_method_lists.py || failed=1
+fi
+
+if [ $failed -ne 0 ]; then
+  echo "pre-push: fix the findings above (make all-static formats), commit, and push again" >&2
+fi
+exit $failed

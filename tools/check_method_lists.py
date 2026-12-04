@@ -1,0 +1,81 @@
+"""Checks that the tests list every method of src/email-canister.did: ADMIN_CALLS
+and MAILBOX_CALLS in test/canister/test_mailbox.py, and the service of
+test/email-canister-test.did. CI finds a missing one in the replica and
+wasm-export tests; this finds it in a second, before a push (.githooks/pre-push).
+
+$ python tools/check_method_lists.py
+"""
+
+import ast
+import re
+import sys
+from pathlib import Path
+from typing import Set
+
+ROOT = Path(__file__).resolve().parent.parent
+DID = ROOT / "src" / "email-canister.did"
+TEST_DID = ROOT / "test" / "email-canister-test.did"
+TEST_MAILBOX = ROOT / "test" / "canister" / "test_mailbox.py"
+# The one mailbox method that takes no mailbox, which MAILBOX_CALLS leaves out
+NO_MAILBOX_METHODS = {"mail_me"}
+
+
+def did_methods(did: Path) -> Set[str]:
+    """The method names of the .did's service, as test_wasm_exports.py reads them"""
+    service = did.read_text().split("service :", 1)[1]
+    return set(re.findall(r'^\s*"?([A-Za-z_][A-Za-z0-9_]*)"?\s*:\s*\(', service, re.M))
+
+
+def dict_keys(source: Path, name: str) -> Set[str]:
+    """The keys of the dict literal assigned to name at the top of source"""
+    for node in ast.parse(source.read_text()).body:
+        if (
+            isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Dict)
+            and any(isinstance(t, ast.Name) and t.id == name for t in node.targets)
+        ):
+            return {
+                key.value
+                for key in node.value.keys
+                if isinstance(key, ast.Constant) and isinstance(key.value, str)
+            }
+    raise SystemExit(f"{source}: no dict {name}")
+
+
+def mismatches(what: str, want: Set[str], have: Set[str], extras: bool = True) -> int:
+    """Prints each method of the .did that a list lacks and, with extras, each it
+    has that the .did lacks; returns their count"""
+    did = DID.relative_to(ROOT)
+    for method in sorted(want - have):
+        print(f"{what} lacks {method}, a method of {did}")
+    if not extras:
+        return len(want - have)
+    for method in sorted(have - want):
+        print(f"{what} has {method}, which {did} lacks")
+    return len(want ^ have)
+
+
+def main() -> int:
+    """1 when a list and the .did differ"""
+    methods = did_methods(DID)
+    found = (
+        mismatches(
+            "ADMIN_CALLS",
+            {m for m in methods if m.startswith("admin_")},
+            dict_keys(TEST_MAILBOX, "ADMIN_CALLS"),
+        )
+        + mismatches(
+            "MAILBOX_CALLS",
+            {m for m in methods if m.startswith("mail_")} - NO_MAILBOX_METHODS,
+            dict_keys(TEST_MAILBOX, "MAILBOX_CALLS"),
+        )
+        # The test build adds its dev_ methods to the .did's
+        + mismatches(
+            str(TEST_DID.relative_to(ROOT)), methods, did_methods(TEST_DID), False
+        )
+    )
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
