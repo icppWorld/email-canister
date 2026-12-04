@@ -6,6 +6,7 @@ $ pytest test/test_pre_push.py
 
 # pylint: disable=missing-function-docstring
 
+import os
 import subprocess
 from importlib.metadata import version
 from pathlib import Path
@@ -81,8 +82,14 @@ def test__a_tag_and_a_deletion_are_not_linted(repo: Path) -> None:
     assert "black" not in push(repo, "(delete)", "refs/heads/topic", ZERO)
 
 
-def test__a_tool_at_another_version_names_the_python_that_ran(repo: Path) -> None:
-    """Most often CI's tools are installed, in another environment"""
+@pytest.mark.parametrize("named", [True, False], ids=["named", "not named"])
+def test__a_tool_at_another_version_names_the_python_and_the_environment(
+    repo: Path, named: bool
+) -> None:
+    """Most often CI's tools are installed, in another environment: the
+    message names the one to activate, where the clone names it"""
+    if named:
+        git(repo, "config", "email-canister.condaEnv", "lint-tools")
     (repo / "requirements.txt").write_text(
         f"black==0.0.0\npylint=={version('pylint')}\n"
     )
@@ -96,7 +103,13 @@ def test__a_tool_at_another_version_names_the_python_that_ran(repo: Path) -> Non
         capture_output=True,
         text=True,
         check=False,
+        # Only the scratch repository's config, not the developer's own
+        env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
     )
     assert done.returncode != 0
     assert "CI uses 0.0.0" in done.stdout
     assert "this is the Python at" in done.stdout
+    if named:
+        assert "conda activate lint-tools" in done.stdout
+    else:
+        assert "git config email-canister.condaEnv <name>" in done.stdout
