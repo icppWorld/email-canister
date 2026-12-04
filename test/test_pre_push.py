@@ -6,6 +6,7 @@ $ pytest test/test_pre_push.py
 
 # pylint: disable=missing-function-docstring
 
+import os
 import subprocess
 from importlib.metadata import version
 from pathlib import Path
@@ -102,6 +103,8 @@ def test__a_tool_at_another_version_names_the_python_and_the_environment(
         capture_output=True,
         text=True,
         check=False,
+        # Only the scratch repository's config, not the developer's own
+        env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
     )
     assert done.returncode != 0
     assert "CI uses 0.0.0" in done.stdout
