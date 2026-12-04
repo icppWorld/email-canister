@@ -7,14 +7,13 @@ mailbox file to its schema, 10. The mail, its folders and flags, and the blocks 
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
-From v0.17.2, the last final release with a backend of its own, the mailbox
-files go from schema 8 to 10, which deletes a cancelled invitation's event and
-keeps it out, and adds the guests' answers. The mail, the calendar and its
-secret address stay, and so do an accepted invitation and the organizer an
-answer goes to, which its sender's update still finds, the windows a member
-set and the mail a member keeps for ever, which the first cleanup after the
-upgrade leaves in the Inbox while it moves the rest of the old Inbox mail to
-Trash.
+From v0.18.0, the last final release with a backend of its own, the mailbox
+files keep schema 10. The mail, the calendar and its secret address stay, and
+so do an accepted invitation and the organizer an answer goes to, which its
+sender's update still finds, a cancelled invitation's event, which stays
+deleted, the windows a member set and the mail a member keeps for ever, which
+the first cleanup after the upgrade leaves in the Inbox while it moves the
+rest of the old Inbox mail to Trash.
 
 v0.5.0 exports over 2000 items. A replica with the IC's limit of 1100 exports
 refuses it, and its test then fails.
@@ -74,8 +73,8 @@ SCHEMA_RELEASE = (
 # The last final release with a backend of its own, moved to each such
 # release once it is published
 LAST_RELEASE = (
-    "v0.17.2",
-    "6ba79ad025d24c1f1fc7800cb38f5d083411bb03deeb08a7e74fd44bba21d999",
+    "v0.18.0",
+    "6b137bbf3bfe6e42539ed0cb71f4db442d0476cc70b0661ba6ac2502eed0426b",
 )
 REPO = "icppWorld/email-canister"
 
@@ -221,19 +220,20 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     send_invitation(ics("before@sender.example", "Before"))
     (invited,) = [u for u in uids_in(invitations()) if u.startswith("invitation-")]
     assert "(true)" in mail("mail_cal_accept", "alice", f'("{invited}")', USER_A)
-    # Cancelled on the last release, which keeps it marked so, and a repeat
-    # with a moved date
+    # Cancelled on the last release, which deletes it, and a repeat with a
+    # moved date
     send_invitation(ics("gone@sender.example", "Gone"))
+    assert "SUMMARY:Gone" in invitations()
     send_invitation(ics("gone@sender.example", method="CANCEL", sequence=1))
-    assert "STATUS:CANCELLED" in invitations() and "SUMMARY:Gone" in invitations()
+    assert "SUMMARY:Gone" not in invitations()
     before_series = set(uids_in(all_events()))
     send_invitation(ics("series@sender.example", "Series", extra=DAILY))
     send_invitation(one_date("series@sender.example", 23))
     series = set(uids_in(all_events())) - before_series
     assert len(series) == 2
     send_invitation(ics("series@sender.example", method="CANCEL", sequence=2))
-    # Gone, the repeat and its moved date
-    assert all_events().count("STATUS:CANCELLED") == 3
+    # The repeat and its moved date
+    assert not series & set(uids_in(all_events()))
     fulmar = uids(found(USER_A, "fulmar"))[0]
     mail("mail_move", "alice", f"(vec {{ {fulmar} : nat64 }}, 1 : nat64)", USER_A)
     # A member's windows and keep, set on the last release
