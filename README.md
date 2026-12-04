@@ -53,7 +53,7 @@ Each release on GitHub is a zip with the backend wasm, built reproducibly in Doc
 
 ## Contributing
 
-- Work on a branch and open a pull request into `main`. A change that needs another one waits for it to merge, or goes in the same pull request: a pull request based on another branch gets no CodeRabbit review, and must be moved to `main` before its base branch is deleted.
+- Work on a branch and open a pull request into `main`. A round of work is one pull request: fewer pull requests take fewer CodeRabbit reviews, which keeps the project within its review limit. Split a round only for a real reason: an unrelated area, or a change too big to review at once. Pull requests that then share files are stacked, each based on the branch before it. A stacked pull request gets no CodeRabbit review, and is moved to `main` before its base branch is deleted.
 - Enable the repository's git hooks once per clone: `git config core.hooksPath .githooks`.
   Before a push, `.githooks/pre-push` lints the files it changes as CI does (clang-format, black, pylint, prettier) and checks that the tests list each method of the `.did`. It needs the tools at CI's versions: `scripts/pip-install.sh`, `icpp install-wasi-sdk` and `npm ci` in `webmail/`.
 - Protocol code (iCalendar and iTIP, MIME, SMTP): before the review rounds, read the RFC section for each method or message the code sends, and try edge inputs, such as an invitation without an `ORGANIZER` or a cancellation for only some of the guests (RFC 5546, section 3.2.5). Reviews of the code's shape tend to miss these. Fix a rule where it applies: a rule on what is sent, such as folding at 75 octets, belongs where the output is written, which also covers what was stored before.

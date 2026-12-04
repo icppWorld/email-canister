@@ -1,0 +1,158 @@
+// Only in `npm run dev:mock` (vite.mock.config.ts): a fake backend and
+// sign-in, so the webmail shows mailboxes and mail without a replica. A call
+// it does not answer returns null.
+
+import { AnonymousIdentity } from '@icp-sdk/core/agent'
+
+import type { Backend, MailboxInfo, Summary } from '../src/api'
+import type { Session } from '../src/auth'
+
+const now = BigInt(Date.now()) * 1_000_000n
+const day = 86_400n * 1_000_000_000n
+
+const messages: [string, string, string, string, boolean][] = [
+  [
+    'Ada Lovelace',
+    'ada@example.org',
+    'Notes on the analytical engine',
+    'I have been thinking about the engine again',
+    false,
+  ],
+  [
+    'Grace Hopper',
+    'grace@example.org',
+    'Compiler meeting moved to Thursday',
+    'The room was taken, so we meet on Thursday',
+    false,
+  ],
+  [
+    'Alan Turing',
+    'alan@example.org',
+    'Re: the paper draft',
+    'Thanks for the comments, I changed section 3',
+    true,
+  ],
+  [
+    'Edsger Dijkstra',
+    'ewd@example.org',
+    'On the cruelty of teaching',
+    'A short note on what we discussed',
+    true,
+  ],
+  [
+    'Barbara Liskov',
+    'barbara@example.org',
+    'Substitution, once more',
+    'A subtype should be usable wherever',
+    false,
+  ],
+  [
+    'Donald Knuth',
+    'dek@example.org',
+    'Cheque for a typo',
+    'You found an error on page 42, so',
+    true,
+  ],
+  [
+    'Margaret Hamilton',
+    'mh@example.org',
+    'Priority displays',
+    'The alarms during the landing were',
+    true,
+  ],
+]
+
+const items: Summary[] = messages.map(
+  ([name, address, subject, preview, seen], i) => ({
+    uid: BigInt(100 - i),
+    state: 1n,
+    flags: seen ? 1n : 0n,
+    modseq: 1n,
+    received_ns: now - (BigInt(i) * day) / 3n,
+    sent_at: 0n,
+    envelope_from: address,
+    subject,
+    sender: `${name} <${address}>`,
+    attachments: 0n,
+    preview,
+    raw_bytes: 1000n,
+    folder: 0n,
+    sender_address: address,
+    expires_ns: [],
+    kept: false,
+  })
+)
+
+const unseen = BigInt(items.filter((item) => item.flags === 0n).length)
+
+const box = (local: string, members: bigint): MailboxInfo => ({
+  local,
+  address: `${local}@example.com`,
+  members,
+  message_count: BigInt(items.length),
+  unseen,
+  used_bytes: 12_400_000n,
+  quota_bytes: 1_000_000_000n,
+  uidvalidity: 1n,
+})
+
+// The messages are in the Inbox (folder 0); other folders are empty
+const page = async (_local: string, request: { folder: bigint }) => ({
+  items: request.folder === 0n ? items : [],
+  cursor: [] as [],
+})
+
+const answers: Partial<Backend> = {
+  mail_me: async () => ({
+    principal: new AnonymousIdentity().getPrincipal(),
+    name: [],
+    is_controller: false,
+    mailboxes: [box('alex', 1n), box('team', 3n), box('dmarc-reports', 2n)],
+  }),
+  // A message opens as plain text: its preview as the body
+  mail_get: async (local, uid) => {
+    const summary = items.find((item) => item.uid === uid) ?? items[0]
+    const raw = [
+      `From: ${summary.sender}`,
+      `To: ${local}@example.com`,
+      `Subject: ${summary.subject}`,
+      `Date: ${new Date(Number(summary.received_ns / 1_000_000n)).toUTCString()}`,
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      `${summary.preview}.`,
+      '',
+    ].join('\r\n')
+    return { summary, raw: new TextEncoder().encode(raw), seen_by: [] }
+  },
+  mail_list: page,
+  mail_search: page,
+  mail_outbox_list: async () => ({ items: [], cursor: [] }),
+  mail_retention: async () => ({
+    inbox_days: 0n,
+    sent_days: 0n,
+    spam_days: 30n,
+    trash_days: 30n,
+  }),
+  mail_blocked: async () => [],
+  mail_cal_list: async () => ({ items: [], cursor: [] }),
+}
+
+export function createBackend(): Backend {
+  return new Proxy({} as Backend, {
+    // Only the backend's methods: not `then`, so it is never taken for a promise
+    get: (_, name) =>
+      typeof name === 'string' && /^(mail|admin)_/.test(name)
+        ? (Reflect.get(answers, name) ?? (async (): Promise<null> => null))
+        : undefined,
+  })
+}
+
+export async function createSession(): Promise<Session> {
+  const identity = new AnonymousIdentity()
+  return {
+    current: async () => identity,
+    signIn: async () => identity,
+    signOut: async () => {},
+    watch: () => () => {},
+  }
+}
