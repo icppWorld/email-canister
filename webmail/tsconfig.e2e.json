@@ -1,5 +1,10 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "types": ["node"] },
-  "include": ["e2e", "playwright.config.ts", "vite.config.ts"]
+  "compilerOptions": { "types": ["node"], "allowImportingTsExtensions": true },
+  "include": [
+    "e2e",
+    "playwright.config.ts",
+    "vite.config.ts",
+    "vite.mock.config.ts"
+  ]
 }

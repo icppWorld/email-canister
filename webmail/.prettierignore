@@ -5,3 +5,5 @@ node_modules
 test-results
 playwright-report
 e2e/env.json
+# macOS writes these beside other files on volumes such as exFAT
+._*
