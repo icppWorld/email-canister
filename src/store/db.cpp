@@ -210,7 +210,9 @@ PRAGMA user_version = 1;
 )sql";
 
 // The changes to a mailbox file after version 1: step i takes a file from
-// version i + 1 to i + 2. The test build adds some.
+// version i + 1 to i + 2. The test build adds some. A new step also updates
+// the schema versions in docs/design.md and the upgrade test,
+// test/canister/test_release_upgrade.py.
 std::vector<std::string> g_steps = {
     // Version 2: the Trash and Spam folders, and the senders blocked. Every
     // message is in the Inbox, so the counters stay as they are; the index
