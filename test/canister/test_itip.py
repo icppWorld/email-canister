@@ -161,6 +161,14 @@ def test__4_2_1_a_group_event_request_is_kept_answered_and_served() -> None:
         "DTSTART:20530701T200000Z",
         "DTEND:20530701T210000Z",
         "SUMMARY:Conference",
+        # Its organizer and guests, each as an address with its answer
+        "ORGANIZER:mailto:a@example.com",
+        "ATTENDEE;PARTSTAT=ACCEPTED:mailto:a@example.com",
+        f"ATTENDEE:mailto:{ALICE}",
+        "ATTENDEE:mailto:c@example.com",
+        "ATTENDEE:mailto:d@example.com",
+        "ATTENDEE:mailto:conf_big@example.com",
+        "ATTENDEE:mailto:e@example.com",
         "STATUS:CONFIRMED",
         "END:VEVENT",
     ]
