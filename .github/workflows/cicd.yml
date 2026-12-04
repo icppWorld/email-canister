@@ -7,6 +7,10 @@ on:
         description: "Also run the reproducible Docker build (about 10 minutes)"
         type: boolean
         default: false
+      tests:
+        description: "Only these replica tests, as pytest paths, such as test/canister/test_itip.py; no webmail tests"
+        type: string
+        default: ""
   pull_request:
   push:
     branches: [main]
@@ -270,30 +274,39 @@ jobs:
               test/canister --ignore=test/canister/test_outbox.py
               --ignore=test/canister/test_check.py --ignore=test/canister/test_export.py
     name: replica tests (${{ matrix.part }})
+    env:
+      # A dispatch that names its tests runs them in the last part alone: a
+      # quick round for a new test module
+      RUNS: ${{ !inputs.tests || matrix.part == 'the other modules' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: env.RUNS == 'true'
         with:
           repository: ${{ env.CHECKOUT_REPOSITORY }}
           ref: ${{ needs.changes.outputs.ref }}
           persist-credentials: ${{ env.CHECKOUT_CREDENTIALS }}
       - uses: ./.github/actions/replica
+        if: env.RUNS == 'true'
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: env.RUNS == 'true'
         with:
           python-version: "3.11"
           cache: pip
       - name: install the test tools
+        if: env.RUNS == 'true'
         run: scripts/pip-install.sh
       - name: replica tests
+        if: env.RUNS == 'true'
         env:
           GH_TOKEN: ${{ github.token }} # downloads a past release to upgrade from
-          CANISTER_TESTS: ${{ matrix.tests }}
+          CANISTER_TESTS: ${{ inputs.tests || matrix.tests }}
         run: make test-canister
 
   # Playwright shares the spec files out over the jobs, whole files, so each
   # file's tests still run in order on one replica
   webmail-tests:
     needs: [changes, build]
-    if: needs.changes.outputs.webmail == 'true'
+    if: needs.changes.outputs.webmail == 'true' && !inputs.tests
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     strategy:

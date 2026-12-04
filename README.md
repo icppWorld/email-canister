@@ -53,11 +53,13 @@ Each release on GitHub is a zip with the backend wasm, built reproducibly in Doc
 
 ## Contributing
 
-- Work on a branch and open a pull request into `main`.
+- Work on a branch and open a pull request into `main`. A change that needs another one waits for it to merge, or goes in the same pull request: a pull request based on another branch gets no CodeRabbit review, and must be moved to `main` before its base branch is deleted.
 - Enable the repository's git hooks once per clone: `git config core.hooksPath .githooks`.
   Before a push, `.githooks/pre-push` lints the files it changes as CI does (clang-format, black, pylint, prettier) and checks that the tests list each method of the `.did`. It needs the tools at CI's versions: `scripts/pip-install.sh`, `icpp install-wasi-sdk` and `npm ci` in `webmail/`.
-- Protocol code (iCalendar and iTIP, MIME, SMTP): before the review rounds, read the RFC section for each method or message the code sends, and try edge inputs, such as an invitation without an `ORGANIZER` or a cancellation for only some of the guests (RFC 5546, section 3.2.5). Reviews of the code's shape tend to miss these.
+- Protocol code (iCalendar and iTIP, MIME, SMTP): before the review rounds, read the RFC section for each method or message the code sends, and try edge inputs, such as an invitation without an `ORGANIZER` or a cancellation for only some of the guests (RFC 5546, section 3.2.5). Reviews of the code's shape tend to miss these. Fix a rule where it applies: a rule on what is sent, such as folding at 75 octets, belongs where the output is written, which also covers what was stored before.
 - CI runs the full test suite on every pull request that changes more than `docs/` or `.md` files. Locally, running the tests a change touches is enough.
+  - A new replica test module gets a quick round on CI before its pull request: run the `cicd` workflow by hand on the branch with `tests` set to the module, such as `test/canister/test_itip.py`. It runs those tests alone and no webmail tests, in a few minutes instead of a quarter of an hour.
+  - `make test-python` needs no replica. Among others, it checks that every RFC example `test_itip.py` sends, and each copy its tests make of one, is well formed (`test/test_itip_fixtures.py`).
 - Before a pull request is merged:
   - a code review of the branch, then a security review, each repeated until a round leaves nothing to address; a fix from either goes through both. A round that only undoes an earlier round's fix ends the loop: the pull request records the choice;
   - CodeRabbit's review on GitHub, whose findings are fixed or answered. It never blocks a merge: when it is rate-limited or slow, the pull request merges on the other reviews and says so;

@@ -326,14 +326,16 @@ NEW_ORGANIZER_4_2_11 = """
 """
 
 
+# The event as "A" sent it before: the RFC does not print it
+FIRST_4_2_11 = NEW_ORGANIZER_4_2_11.replace(
+    "ORGANIZER:mailto:b@example.com", "ORGANIZER:mailto:a@example.com"
+).replace("SEQUENCE:1", "SEQUENCE:0")
+
+
 def test__4_2_11_a_new_organizer_makes_a_new_invitation() -> None:
     """docs/protocols.md, D9: the organizer is part of what an update must
     match, so the old event stays"""
-    # The event as "A" sent it before: the RFC does not print it
-    first = NEW_ORGANIZER_4_2_11.replace(
-        "ORGANIZER:mailto:b@example.com", "ORGANIZER:mailto:a@example.com"
-    ).replace("SEQUENCE:1", "SEQUENCE:0")
-    from_organizer(first, alice_is="c@example.com")
+    from_organizer(FIRST_4_2_11, alice_is="c@example.com")
     old = only_event()
     from_organizer(NEW_ORGANIZER_4_2_11, "c@example.com", sender="b@example.com")
     assert len(set(uids_in(events())) - {old}) == 1
@@ -639,6 +641,10 @@ REPEAT_4_4_1 = """
 """
 
 
+# Without its RDATE line, which the calendar refuses: docs/protocols.md, D2
+REPEAT_4_4_1_WITHOUT_RDATE = re.sub(r"\n *RDATE;[^\n]*", "", REPEAT_4_4_1)
+
+
 def rule_parts(lines: List[str]) -> List[str]:
     (rule,) = [line for line in lines if line.startswith("RRULE:")]
     return sorted(rule[len("RRULE:") :].split(";"))
@@ -649,8 +655,7 @@ def test__4_4_1_a_repeat_across_zones_is_kept_without_its_rdate() -> None:
     # RDATE refuses it: docs/protocols.md, D2
     from_organizer(REPEAT_4_4_1, alice_is="b@example.fr")
     assert uids_in(events()) == []
-    without = re.sub(r"\n *RDATE;[^\n]*", "", REPEAT_4_4_1)
-    from_organizer(without, alice_is="b@example.fr")
+    from_organizer(REPEAT_4_4_1_WITHOUT_RDATE, alice_is="b@example.fr")
     (lines,) = stored()
     assert "DTSTART;TZID=America-SanJose:20530701T140000" in lines
     assert "EXDATE;TZID=America-SanJose:20530909T140000" in lines
@@ -795,12 +800,15 @@ def test__4_4_2_to_4_4_4_a_date_moved_a_date_cancelled_then_all() -> None:
     assert uids_in(events()) == []
 
 
+# As printed, the parameter lacks its name: RANGE (RFC 5545 3.2.13)
+NAMED_FUTURE_4_4_5 = FUTURE_4_4_5.replace(";THISANDFUTURE:", ";RANGE=THISANDFUTURE:")
+
+
 def test__4_4_5_the_dates_from_one_on_are_not_changed() -> None:
     """docs/protocols.md, D29: RANGE=THISANDFUTURE refuses the message"""
     from_organizer(SERIES_4_4_2)
     before = stored()
-    # As printed, the parameter lacks its name: RANGE (RFC 5545 3.2.13)
-    from_organizer(FUTURE_4_4_5.replace(";THISANDFUTURE:", ";RANGE=THISANDFUTURE:"))
+    from_organizer(NAMED_FUTURE_4_4_5)
     assert stored() == before
 
 
