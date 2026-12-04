@@ -6,4 +6,4 @@ The rules for working in this repository live in its READMEs, and this file keep
 - **Before opening a pull request:** "Contributing" in [README.md](README.md). It covers the fail-first run, the reviews and the checks a pull request needs, and what its description lists.
 - **Before releasing:** [README-Release-Guide.md](README-Release-Guide.md), through the `email-canister-release` skill in `.claude/skills/`.
 
-The repository is public and describes the product only: keep the names of deployments, people and mail services out of files, commits and pull request text. `scripts/check-neutral.sh` checks files and commit messages against a list of names kept outside the repository.
+The repository is public and describes the product only: "Contributing" says which names stay out of files, commits and pull request text.
