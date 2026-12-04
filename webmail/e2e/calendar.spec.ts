@@ -360,8 +360,11 @@ test('a calendar that cannot load leaves the webmail working', async ({
   await expect(page.getByRole('alert')).toHaveText(
     'The calendar could not load. Reload the webmail to try again.'
   )
+  // The calendar's own, beside the navigation's of the same name
   await expect(
-    page.getByRole('button', { name: 'Reload the webmail' })
+    page
+      .locator('.calendar')
+      .getByRole('button', { name: 'Reload the webmail' })
   ).toBeVisible()
   await page.getByRole('button', { name: 'Inbox', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Compose' })).toBeVisible()

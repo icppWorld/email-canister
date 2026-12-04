@@ -153,8 +153,12 @@ export function ExportDialog({
   onClose: () => void
 }) {
   const box = useRef<HTMLDialogElement>(null)
+  const download = useRef<HTMLButtonElement>(null)
   // Opened from the ☰ drawer, which closed as it did, the focus goes to ☰
   useModal(box, focusMenu)
+  // Download has the focus, so Enter starts it: after the dialog opened, which
+  // focuses its first button, ✕
+  useEffect(() => download.current?.focus(), [])
   return (
     <dialog
       ref={box}
@@ -187,7 +191,7 @@ export function ExportDialog({
             variant="primary"
             label="Download"
             icon="download"
-            autoFocus
+            ref={download}
             onClick={() => {
               onClose()
               onDownload()
