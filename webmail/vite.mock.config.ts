@@ -33,6 +33,7 @@ export default defineConfig((env) => {
   // The dev server's settings need a backend; the mock answers in its place
   process.env.WEBMAIL_BACKEND = 'aaaaa-aa'
   process.env.WEBMAIL_NETWORK = 'local'
+  process.env.WEBMAIL_ORIGIN = ''
   return mergeConfig(base(env), {
     plugins: [
       useMock('/src/api.ts', 'createBackend', 'export function createBackend('),

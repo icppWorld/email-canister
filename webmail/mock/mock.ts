@@ -94,7 +94,11 @@ const box = (local: string, unseen: bigint, members: bigint): MailboxInfo => ({
   uidvalidity: 1n,
 })
 
-const page = async () => ({ items, cursor: [] as [] })
+// The messages are in the Inbox (folder 0); other folders are empty
+const page = async (_local: string, request: { folder: bigint }) => ({
+  items: request.folder === 0n ? items : [],
+  cursor: [] as [],
+})
 
 const answers: Partial<Backend> = {
   mail_me: async () => ({
@@ -122,8 +126,11 @@ const answers: Partial<Backend> = {
 
 export function createBackend(): Backend {
   return new Proxy({} as Backend, {
+    // Only the backend's methods: not `then`, so it is never taken for a promise
     get: (_, name) =>
-      Reflect.get(answers, name) ?? (async (): Promise<null> => null),
+      typeof name === 'string' && /^(mail|admin)_/.test(name)
+        ? (Reflect.get(answers, name) ?? (async (): Promise<null> => null))
+        : undefined,
   })
 }
 
