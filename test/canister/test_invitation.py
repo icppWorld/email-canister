@@ -295,9 +295,64 @@ def test__only_the_listed_properties_are_kept() -> None:
     )
     output = events()
     assert "SUMMARY:Caf\u00e9  plan" in output and "LOCATION:Room 1" in output
-    for left_out in ("URL:", "ATTACH", "X-SENDER", "VALARM", "ORGANIZER", "ATTENDEE"):
+    for left_out in ("URL:", "ATTACH", "X-SENDER", "VALARM", "LANGUAGE", "RSVP"):
         assert left_out not in output
     assert 7_000 < output.count("x") < 9_000
+
+
+def guest_lines(output: str) -> List[str]:
+    lines = output.replace("\\r\\n ", "").split("\\r\\n")
+    return [l for l in lines if l.startswith(("ORGANIZER", "ATTENDEE"))]
+
+
+def test__an_invitation_keeps_its_guests_and_organizer() -> None:
+    send(
+        ics(
+            "guests@sender.example",
+            extra=[
+                "ATTENDEE;CN=Friend;PARTSTAT=accepted;ROLE=CHAIR:"
+                "mailto:Friend@Example.org",
+                "ATTENDEE;PARTSTAT=DECLINED:mailto:friend@example.org",
+                "ATTENDEE;PARTSTAT=X-ODD:mailto:pal@example.org",
+                "ATTENDEE;PARTSTAT=TENTATIVE:mailto:not an address",
+                "ATTENDEE;CUTYPE=ROOM:room@example.org",
+            ],
+        )
+    )
+    assert guest_lines(events()) == [
+        f"ORGANIZER:{ORGANIZER.lower()}",
+        f"ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:alice@{DOMAIN}",
+        "ATTENDEE;PARTSTAT=ACCEPTED:mailto:friend@example.org",
+        "ATTENDEE:mailto:pal@example.org",
+        "ATTENDEE:mailto:room@example.org",
+    ]
+    # An update brings its own list
+    send(
+        ics(
+            "guests@sender.example",
+            sequence=1,
+            extra=["ATTENDEE;PARTSTAT=ACCEPTED:mailto:pal@example.org"],
+        )
+    )
+    assert guest_lines(events())[2:] == [
+        "ATTENDEE;PARTSTAT=ACCEPTED:mailto:pal@example.org"
+    ]
+
+
+@pytest.mark.parametrize("case", ["no organizer", "too many", "too long"])
+def test__guests_that_cannot_be_kept_are_left_out(case: str) -> None:
+    extra = {
+        "no organizer": [],
+        "too many": [f"ATTENDEE:mailto:g{i}@example.org" for i in range(50)],
+        "too long": ["DESCRIPTION:" + "x" * 8_000, "LOCATION:" + "y" * 1_000]
+        + [f"ATTENDEE:mailto:{'g' * 100}{i}@example.org" for i in range(48)],
+    }[case]
+    organizer = "" if case == "no organizer" else ORGANIZER
+    send(
+        ics(f"{case.replace(' ', '')}@sender.example", extra=extra, organizer=organizer)
+    )
+    output = events()
+    assert "SUMMARY:Test invite" in output and guest_lines(output) == []
 
 
 def test__a_time_zone_is_kept_with_its_event() -> None:

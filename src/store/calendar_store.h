@@ -28,7 +28,7 @@ const int64_t k_max_unanswered = 500;           // invitations, per calendar
 const int64_t k_max_dates_of_repeat = 100;      // that differ
 const size_t k_max_feed_bytes = 1'900'000;      // under the IC's 2 MB reply
 const int64_t k_feed_past_seconds = 31'536'000; // a year of past events
-const size_t k_max_guests = 50;                 // in one invitation
+const size_t k_max_guests = ingest::k_max_guests; // in one invitation
 
 struct TimeZone {
   std::string tzid;

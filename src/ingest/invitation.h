@@ -12,6 +12,8 @@
 
 namespace ingest {
 
+const size_t k_max_guests = 50; // of one event
+
 // A time zone the invitation's times are in, under a name of its own
 struct InvitationZone {
   std::string tzid;

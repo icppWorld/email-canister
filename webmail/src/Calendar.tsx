@@ -893,6 +893,11 @@ function EventDialog({
   const takenOff = (guests: Guest[]) =>
     stored.filter((a) => !guests.some((g) => g.address === a))
   const removed = takenOff(f.guests)
+  // The guests shown: an invitation's are read-only, without this mailbox,
+  // whose own answer the note above them gives
+  const listed = f.invitation
+    ? f.guests.filter((g) => g.address !== address.toLowerCase())
+    : f.guests
   const set = (change: Partial<EventFields>) =>
     setF((now) => ({ ...now, ...change }))
   // An invitation whose organizer an answer can go to
@@ -1111,7 +1116,7 @@ function EventDialog({
               )}
             </span>
           </label>
-          {((ours && !f.readOnly) || f.guests.length > 0) && !f.invitation && (
+          {((ours && !f.readOnly) || listed.length > 0) && (
             <div className="guests">
               {ours && !f.readOnly && (
                 <label>
@@ -1139,9 +1144,9 @@ function EventDialog({
                   </span>
                 </label>
               )}
-              {f.guests.length > 0 && (
+              {listed.length > 0 && (
                 <ul className="guest-list" aria-label="Guests">
-                  {f.guests.map((g) => (
+                  {listed.map((g) => (
                     <li key={g.address}>
                       <span className="guest-address">{g.address}</span>
                       <span className={`guest-answer ${g.answer}`}>
