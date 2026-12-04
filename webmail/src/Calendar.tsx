@@ -897,11 +897,6 @@ function EventDialog({
     setF((now) => ({ ...now, ...change }))
   // An invitation whose organizer an answer can go to
   const answering = f.invitation?.organizer != null
-  // The guests shown: an invitation's are read-only, without this mailbox,
-  // whose own answer the note above them gives
-  const listed = f.invitation
-    ? f.guests.filter((g) => g.address !== address.toLowerCase())
-    : f.guests
 
   // Runs a change, then closes; a refusal shows and the form stays
   const run = async (work: () => Promise<unknown>, movedTo?: string) => {
@@ -1116,7 +1111,7 @@ function EventDialog({
               )}
             </span>
           </label>
-          {((ours && !f.readOnly) || listed.length > 0) && (
+          {((ours && !f.readOnly) || f.guests.length > 0) && !f.invitation && (
             <div className="guests">
               {ours && !f.readOnly && (
                 <label>
@@ -1144,9 +1139,9 @@ function EventDialog({
                   </span>
                 </label>
               )}
-              {listed.length > 0 && (
+              {f.guests.length > 0 && (
                 <ul className="guest-list" aria-label="Guests">
-                  {listed.map((g) => (
+                  {f.guests.map((g) => (
                     <li key={g.address}>
                       <span className="guest-address">{g.address}</span>
                       <span className={`guest-answer ${g.answer}`}>

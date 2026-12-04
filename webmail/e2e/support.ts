@@ -361,8 +361,10 @@ export const account = (scope: Page | Locator) =>
   scope.locator('details.account')
 export const accountSummary = (scope: Page | Locator) =>
   account(scope).locator('summary')
+// Found while the menu is closed too, so that its state can be read without
+// opening it
 export const accountButton = (scope: Page | Locator, name: string) =>
-  account(scope).getByRole('button', { name, exact: true })
+  account(scope).getByRole('button', { name, exact: true, includeHidden: true })
 
 // Opens the account's menu and chooses one of its buttons, which closes it
 export async function accountItem(

@@ -371,7 +371,7 @@ test('a menu gives the focus back to its button, and closes when the focus leave
   await expect(page.getByTestId('address')).toHaveText(`alice@${DOMAIN}`)
   await expect(messageRow(page, 'Focused whimbrel')).toBeVisible()
   const more = menu(page, 'List actions')
-  const listItem = more.getByRole('button', { name: 'Select messages' })
+  const listItem = more.getByRole('button', { name: 'Select all' })
 
   // The item chosen hands the focus back to the menu's button
   await openMailboxMenu(nav(page))
