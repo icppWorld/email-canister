@@ -100,19 +100,29 @@ jobs:
       - name: domain canister tests
         run: make test-domain
 
-  # Whether the build and the tests run, the tree this run tests, and whether a
-  # pull request changes the toolchain, for reproducible-build. They are
-  # skipped for a pull request that changes only docs, which `static` checks,
-  # and for a push to main whose tree the run of the pull request it merges
-  # passed. That run tested the merge commit, whose first parent is the base
-  # it was built on
+  # Which of the build and the tests run, the tree this run tests, and whether
+  # a pull request changes the toolchain, for reproducible-build. A pull
+  # request runs only the jobs its files need (scripts/pr-changes.sh): none
+  # for docs only, which `static` checks. They are all skipped for a pull
+  # request whose earlier head passed this tree outside docs, and for a push
+  # to main whose tree the run of the pull request it merges passed
+  # (scripts/passed-tree.sh). That run tested the merge commit, whose first
+  # parent is the base it was built on
   changes:
     runs-on: ubuntu-22.04
     permissions:
       contents: read
       actions: read
     outputs:
-      run-tests: ${{ steps.decide.outputs.run-tests }}
+      # Each true or false, as scripts/pr-changes.sh names them
+      build: ${{ steps.decide.outputs.build }}
+      native: ${{ steps.decide.outputs.native }}
+      replica: ${{ steps.decide.outputs.replica }}
+      webmail: ${{ steps.decide.outputs.webmail }}
+      bridge: ${{ steps.decide.outputs.bridge }}
+      # The tests skipped because a run passed this tree, which `passed` marks
+      # again for this run's head
+      reused: ${{ steps.decide.outputs.reused }}
       tree: ${{ steps.decide.outputs.tree }}
       # A pull request that changes the toolchain, for reproducible-build
       toolchain: ${{ steps.decide.outputs.toolchain }}
@@ -125,7 +135,10 @@ jobs:
           repository: ${{ env.CHECKOUT_REPOSITORY }}
           ref: ${{ env.CHECKOUT_REF }}
           persist-credentials: ${{ env.CHECKOUT_CREDENTIALS }}
-          fetch-depth: 2
+          # A pull request's history, for passed-tree.sh. Without the files
+          # it does not read
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}
+          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
       - id: decide
         env:
           GH_TOKEN: ${{ github.token }}
@@ -135,27 +148,28 @@ jobs:
           tree=$(git rev-parse 'HEAD^{tree}')
           echo "tree=$tree" >>"$GITHUB_OUTPUT"
           if [ -n "$ICPP_PRO_REF" ]; then echo "ref=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"; fi
-          run=
+          # No files ask for every job
+          asks=$(scripts/pr-changes.sh </dev/null)
+          reused=false
           if [ -n "$ICPP_PRO_REF" ]; then
             echo "Called from icpp-pro's siblings-verify"
           elif [ "$EVENT" = pull_request ]; then
-            # A renamed file under both names, so code moved into docs/ counts.
-            # Names with a newline or a quote stay quoted, so they count as code
-            asks=$(git -c core.quotePath=false diff --no-renames --name-only 'HEAD^1' HEAD | scripts/pr-changes.sh)
+            asks=$(scripts/pr-changes.sh 'HEAD^1' HEAD)
             echo "$asks"
-            grep '^toolchain=' <<<"$asks" >>"$GITHUB_OUTPUT"
-            run=$(sed -n 's/^run-tests=//p' <<<"$asks")
+            if grep -q '=true$' <<<"$asks" && scripts/passed-tree.sh --pull-request "$tree"; then reused=true; fi
           elif [ "$EVENT" = push ]; then
             # Skipped only when the pull request this push merges passed it
-            run=$(scripts/passed-tree.sh "$tree" | sed -n 's/^run-tests=//p')
+            if scripts/passed-tree.sh "$tree"; then reused=true; fi
           fi
-          [ "$run" = false ] || run=true
-          echo "run-tests=$run" >>"$GITHUB_OUTPUT"
+          echo "reused=$reused" >>"$GITHUB_OUTPUT"
+          # A reused run needs no job, and keeps toolchain for reproducible-build
+          if [ "$reused" = true ]; then asks=$(sed '/^toolchain=/!s/=true$/=false/' <<<"$asks"); fi
+          echo "$asks" >>"$GITHUB_OUTPUT"
 
   # The test wasms, once, for the jobs that test them
   build:
     needs: changes
-    if: needs.changes.outputs.run-tests == 'true'
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -184,7 +198,7 @@ jobs:
   # can restore, and this job saves the toolchain and the libraries
   native:
     needs: changes
-    if: needs.changes.outputs.run-tests == 'true' || github.event_name == 'push'
+    if: needs.changes.outputs.native == 'true' || github.event_name == 'push'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -238,6 +252,7 @@ jobs:
   # The tests on a local replica, by module, each part on a replica of its own
   replica-tests:
     needs: [changes, build]
+    if: needs.changes.outputs.replica == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     strategy:
@@ -278,6 +293,7 @@ jobs:
   # file's tests still run in order on one replica
   webmail-tests:
     needs: [changes, build]
+    if: needs.changes.outputs.webmail == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     strategy:
@@ -317,7 +333,7 @@ jobs:
   bridge:
     needs: changes
     # Not when called: the bridge is Motoko, built without icpp
-    if: ${{ needs.changes.outputs.run-tests == 'true' && !inputs.icpp-pro-ref }}
+    if: ${{ needs.changes.outputs.bridge == 'true' && !inputs.icpp-pro-ref }}
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -329,11 +345,16 @@ jobs:
       - name: relay bridge tests
         run: make test-bridge
 
-  # Marks the tree as passed, for the push to main that merges it, once every
-  # job above passed; a job skipped skips this one too. A fork's pull request
-  # skips `neutral`, and the push checks the run's repository as well
+  # Marks the tree as passed, for the push to main that merges it and for the
+  # pull request's later heads, once every job above passed, or `changes` found
+  # this tree passed. A run that skipped a job for its files passed only part
+  # of the tree. A fork's pull request skips `neutral`, and passed-tree.sh
+  # checks the run's repository as well
   passed:
-    if: ${{ github.event_name == 'pull_request' && !inputs.icpp-pro-ref }}
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' && !inputs.icpp-pro-ref
+      && needs.neutral.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+      && (needs.changes.outputs.reused == 'true' || !contains(needs.*.result, 'skipped')) }}
     needs: [changes, neutral, static, build, native, replica-tests, webmail-tests, bridge]
     runs-on: ubuntu-22.04
     steps:
