@@ -25,7 +25,7 @@ h1 {
   margin: 0 0 8px;
 }
 h2 {
-  font-size: 18px;
+  font-size: 16px;
   margin: 8px 0;
   overflow-wrap: anywhere;
 }
@@ -63,16 +63,25 @@ button.primary:hover:not(:disabled) {
 button.danger {
   color: var(--danger);
 }
-/* A button that is only its icon, with its label as the tooltip */
+/* A button that is only its icon, with its label as the tooltip: no box
+   around it, a tint on hover; a primary one keeps its fill. Compact
+   whatever the brand's control height, which sizes fields and text buttons */
 button.icon-button {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: var(--control-height);
-  height: var(--control-height);
+  width: 32px;
+  height: 32px;
   min-width: 0;
   min-height: 0;
   padding: 0;
+}
+button.icon-button:not(.primary) {
+  border-color: transparent;
+  background: transparent;
+}
+button.icon-button:not(.primary):hover:not(:disabled) {
+  background: var(--surface-muted);
 }
 input,
 select,
@@ -97,7 +106,7 @@ input[type='checkbox'] {
 }
 .icon {
   flex: none;
-  vertical-align: -6px;
+  vertical-align: -4px;
 }
 /* In a line of text, or among a list row's */
 .message .icon,
@@ -105,9 +114,9 @@ input[type='checkbox'] {
 .row-actions .icon,
 .retention-line .icon,
 .expiry .icon {
-  width: 20px;
-  height: 20px;
-  vertical-align: -4px;
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
 }
 .centered {
   min-height: 100%;
@@ -191,6 +200,8 @@ input[type='checkbox'] {
 nav.navigation {
   grid-area: nav;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   background: var(--surface-muted);
   border-right: 1px solid var(--border);
 }
@@ -238,7 +249,7 @@ nav.navigation {
   padding: 4px 0;
   display: flex;
   align-items: center;
-  font: 600 18px/1.2 var(--font-heading);
+  font: 600 16px/1.2 var(--font-heading);
 }
 .brand picture,
 .card picture {
@@ -260,6 +271,13 @@ nav.navigation {
   max-width: 280px;
   margin-bottom: 16px;
 }
+/* The navigation's and the menus' items: compact rows at the body's
+   weight, whatever the brand's for buttons */
+.navigation-body button,
+.menu-items button {
+  min-height: 32px;
+  font-weight: 400;
+}
 .navigation-body button {
   text-align: left;
   border-color: transparent;
@@ -269,19 +287,19 @@ nav.navigation {
 .navigation-body button[aria-current='true'] {
   background: var(--selected);
 }
-/* The folder shown: more than the hover's tint, bold with a bar in the
+/* The folder shown: more than the hover's tint, semibold with a bar in the
    brand's colour */
 .navigation-folders button[aria-current='true'] {
-  font-weight: 700;
+  font-weight: 600;
   box-shadow: inset 3px 0 0 var(--action-text);
 }
 .badge {
-  min-width: 20px;
-  padding: 0 6px;
-  border-radius: 10px;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
   background: var(--action);
   color: var(--on-action);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -325,8 +343,8 @@ nav.navigation {
   list-style: none;
   display: grid;
   place-items: center;
-  min-width: var(--control-height);
-  min-height: var(--control-height);
+  min-width: 32px;
+  min-height: 32px;
   border-radius: var(--radius-md);
   cursor: pointer;
 }
@@ -372,6 +390,9 @@ nav.navigation {
   min-width: 0;
   line-height: 1.3;
 }
+.mailbox-name > strong {
+  font-weight: 600;
+}
 .mailbox-name > * {
   display: block;
   overflow: hidden;
@@ -402,15 +423,85 @@ nav.navigation {
 .mailboxes .menu-items {
   border-color: var(--border-strong);
 }
-/* The release, below Reload the webmail in the navigation */
+/* A line of text among a menu's items, as the account's usage and release */
 .menu-note {
   margin: 0;
-  padding: 0 12px 4px 46px;
+  padding: 4px 12px;
   color: var(--ink-muted);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
-/* The reader's star sits among its buttons */
-.usage,
+.menu-items hr {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+/* The account at the foot of the navigation (App.tsx), whose menu opens
+   upward over the navigation */
+.navigation-foot {
+  flex: none;
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--border);
+}
+.account summary {
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 4px 8px;
+}
+.account-address {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--action);
+  color: var(--on-action);
+  font-size: 12px;
+  font-weight: 600;
+}
+.account .menu-items,
+.account .menu-items.from-left {
+  top: auto;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  margin: 0 0 4px;
+}
+.account-head {
+  color: var(--ink);
+  font-weight: 600;
+}
+/* In the rail, the initial alone, its menu wider than the rail */
+.rail .navigation-foot {
+  display: flex;
+  justify-content: center;
+  margin-top: auto;
+  padding: 8px 0 12px;
+}
+.rail .account summary {
+  padding: 4px;
+}
+.rail .account-address,
+.rail .account summary > .icon {
+  display: none;
+}
+.rail .account .menu-items,
+.rail .account .menu-items.from-left {
+  right: auto;
+  min-width: 240px;
+}
+/* A download's progress, below the bar */
 .download-status {
   color: var(--ink-muted);
   font-size: 12px;
@@ -960,18 +1051,10 @@ th {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 56px;
+  min-height: 48px;
   padding: 4px 8px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-}
-/* The bars' buttons are flat */
-.appbar button.icon-button:not(.primary) {
-  border-color: transparent;
-  background: transparent;
-}
-.appbar button.icon-button:not(.primary):hover:not(:disabled) {
-  background: var(--surface-muted);
 }
 .appbar-title {
   flex: 1;
@@ -989,7 +1072,7 @@ th {
 }
 .appbar-title strong,
 .toolbar-title {
-  font: 600 18px/1.25 var(--font-heading);
+  font: 600 16px/1.25 var(--font-heading);
 }
 .toolbar-title {
   flex: 1 1 0;
@@ -1021,6 +1104,10 @@ dialog.drawer {
   box-shadow: var(--shadow-dialog);
   animation: drawer-in 0.15s ease-out;
 }
+dialog.drawer[open] {
+  display: flex;
+  flex-direction: column;
+}
 dialog.drawer::backdrop {
   background: rgb(0 0 0 / 40%);
 }
@@ -1035,7 +1122,8 @@ dialog.drawer::backdrop {
   }
 }
 .navigation-body {
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -1075,10 +1163,6 @@ dialog.drawer::backdrop {
   border: 0;
   border-top: 1px solid var(--border);
 }
-.navigation-body .usage {
-  margin: 0;
-  padding: 4px 12px;
-}
 /* Compose floats at the bottom right (App.tsx takes it away while a
    message is being written) */
 button.fab {
@@ -1086,8 +1170,8 @@ button.fab {
   right: 16px;
   bottom: 16px;
   z-index: 2;
-  width: 56px;
-  height: 56px;
+  width: 48px;
+  height: 48px;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-dialog);
 }

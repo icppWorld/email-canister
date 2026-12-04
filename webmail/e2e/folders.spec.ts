@@ -43,6 +43,7 @@ import {
   selectAll,
   signedIn,
   signInAgain,
+  signOut,
   spamFromReader,
   stale,
   stopSelecting,
@@ -457,7 +458,7 @@ test('a move that ends after a new sign-in leaves no note', async ({
   const moving = await hold(page, 'mail_move')
   await rowAction(page, 'Late killdeer', 'Delete')
   await moving.seen
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await signOut(page)
   await signInAgain(page, USER_A)
   await expect(page.getByTestId('address')).toBeVisible()
   moving.release()
@@ -560,7 +561,7 @@ test('an Undo that fails after a new sign-in leaves no note', async ({
   })
   await undo(page)
   await seen
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await signOut(page)
   await signInAgain(page, USER_A)
   await expect(page.getByTestId('address')).toBeVisible()
   release()

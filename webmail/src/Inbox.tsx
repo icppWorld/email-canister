@@ -1150,21 +1150,17 @@ export function Inbox({
           empty={emptyFolder}
           bare={phone && searching}
           reading={selected !== null}
+          onRefresh={onRefresh}
           items={
-            <>
+            folder === 'spam' && (
               <MenuAction
-                action={{ label: 'Refresh', icon: 'refresh', run: onRefresh }}
+                action={{
+                  label: 'Blocked senders',
+                  icon: 'block',
+                  run: onBlocked,
+                }}
               />
-              {folder === 'spam' && (
-                <MenuAction
-                  action={{
-                    label: 'Blocked senders',
-                    icon: 'block',
-                    run: onBlocked,
-                  }}
-                />
-              )}
-            </>
+            )
           }
         >
           {phone && !searching ? (

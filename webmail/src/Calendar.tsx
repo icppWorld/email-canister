@@ -200,9 +200,11 @@ const acrossDays = (o: Occurrence) =>
 export function Calendar({
   backend,
   address,
+  refresh,
 }: {
   backend: Mailbox
   address: string
+  refresh: number // raised by the bar's Refresh: the range shown loads again
 }) {
   const [view, setView] = useState(storedView)
   const [anchor, setAnchor] = useState(() => anchorFor(storedView(), today()))
@@ -256,7 +258,7 @@ export function Calendar({
 
   useEffect(() => {
     load()
-  }, [load])
+  }, [load, refresh])
 
   const { items, byDay, cut } = useMemo(() => {
     const days = new Map<string, Occurrence[]>()
@@ -895,6 +897,11 @@ function EventDialog({
     setF((now) => ({ ...now, ...change }))
   // An invitation whose organizer an answer can go to
   const answering = f.invitation?.organizer != null
+  // The guests shown: an invitation's are read-only, without this mailbox,
+  // whose own answer the note above them gives
+  const listed = f.invitation
+    ? f.guests.filter((g) => g.address !== address.toLowerCase())
+    : f.guests
 
   // Runs a change, then closes; a refusal shows and the form stays
   const run = async (work: () => Promise<unknown>, movedTo?: string) => {
@@ -1109,7 +1116,7 @@ function EventDialog({
               )}
             </span>
           </label>
-          {((ours && !f.readOnly) || f.guests.length > 0) && !f.invitation && (
+          {((ours && !f.readOnly) || listed.length > 0) && (
             <div className="guests">
               {ours && !f.readOnly && (
                 <label>
@@ -1137,9 +1144,9 @@ function EventDialog({
                   </span>
                 </label>
               )}
-              {f.guests.length > 0 && (
+              {listed.length > 0 && (
                 <ul className="guest-list" aria-label="Guests">
-                  {f.guests.map((g) => (
+                  {listed.map((g) => (
                     <li key={g.address}>
                       <span className="guest-address">{g.address}</span>
                       <span className={`guest-answer ${g.answer}`}>

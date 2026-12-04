@@ -266,8 +266,8 @@ export function SelectionBar({
   )
 }
 
-// A list's bar along the top: the page's bar with the page's own buttons
-// and the list's ⋮, or the selection bar while messages are ticked, which at
+// A list's bar along the top: the page's bar with the page's own buttons,
+// Refresh and the list's ⋮, or the selection bar while messages are ticked, which at
 // phone width is selection mode. As one takes the other's place at phone
 // width, the focus goes to ✕, or back to the ⋮; at a wider one, where a
 // row's box ticks and keeps the focus, only focus the swap took moves. At
@@ -280,6 +280,7 @@ export function ListBar({
   empty,
   bare = false,
   reading,
+  onRefresh,
   items,
   children,
 }: {
@@ -290,6 +291,7 @@ export function ListBar({
   empty?: BulkAction
   bare?: boolean // as AppBar's
   reading: boolean // a message is open beside the list
+  onRefresh: () => void // the list and the mailboxes' counts again
   items?: ReactNode // the page's own, first in the ⋮
   children?: ReactNode // the page's own buttons, before the ⋮
 }) {
@@ -319,6 +321,7 @@ export function ListBar({
   return (
     <AppBar ref={bar} bare={bare}>
       {children}
+      <IconButton label="Refresh" icon="refresh" onClick={onRefresh} />
       <ListMenu listed={listed} select={select.entry} empty={empty}>
         {items}
       </ListMenu>

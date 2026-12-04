@@ -22,8 +22,10 @@ import {
   endSignIn,
   freshBackend,
   joinTeam,
+  menu,
   nav,
   openMail,
+  openMenu,
   principalOf,
   reader,
   refreshList,
@@ -817,9 +819,17 @@ test('a style with a long run of spaces does not hold the reader up', async ({
   await context.close()
 })
 
-test('Refresh shows new mail straight away', async ({ browser }) => {
+test("Refresh, an icon in the list's bar, shows new mail straight away", async ({
+  browser,
+}) => {
   const { context, page } = await signedIn(browser, USER_B)
   await expect(page.getByTestId('address')).toHaveText(`bob@${DOMAIN}`)
+  // In the bar beside the ⋮, not among its items
+  await openMenu(page, 'List actions')
+  await expect(
+    menu(page, 'List actions').getByRole('button', { name: 'Refresh' })
+  ).toHaveCount(0)
+  await page.keyboard.press('Escape')
   deliver({ to: 'bob', subject: 'Refresh ibis', body: '<p>x</p>' })
   await waitDrained()
   await refreshList(page)

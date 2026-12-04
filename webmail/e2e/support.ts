@@ -354,14 +354,35 @@ export const navButton = (page: Page, name: string) =>
 export const navItem = (page: Page, name: string) =>
   navButton(page, name).click()
 
-// The navigation's export of the mailbox shown, and the dialog it asks in
+// The account at the foot of the navigation, beside the page, in its rail or
+// in the ☰ drawer, whose menu opens upward: the address, the usage, Export
+// mailbox…, the release, and Sign out
+export const account = (scope: Page | Locator) =>
+  scope.locator('details.account')
+export const accountSummary = (scope: Page | Locator) =>
+  account(scope).locator('summary')
+export const accountButton = (scope: Page | Locator, name: string) =>
+  account(scope).getByRole('button', { name, exact: true })
+
+// Opens the account's menu and chooses one of its buttons, which closes it
+export async function accountItem(
+  scope: Page | Locator,
+  name: string
+): Promise<void> {
+  await accountSummary(scope).click()
+  await accountButton(scope, name).click()
+}
+
+export const signOut = (page: Page) => accountItem(page, 'Sign out')
+
+// The account's export of the mailbox shown, and the dialog it asks in
 export const EXPORT = 'Export mailbox…'
 export const exportDialog = (page: Page) =>
   page.getByRole('dialog', { name: 'Export mailbox' })
 
-// A download of the mailbox shown, started from the navigation and its dialog
+// A download of the mailbox shown, started from the account and its dialog
 export async function downloadCopy(page: Page): Promise<void> {
-  await navItem(page, EXPORT)
+  await accountItem(page, EXPORT)
   await exportDialog(page)
     .getByRole('button', { name: 'Download', exact: true })
     .click()
@@ -412,12 +433,12 @@ export async function phoneOpenMail(page: Page, text: string): Promise<void> {
   await openFound(page, text)
 }
 
-// A list's ⋮ items: Refresh, and Select all, from the selection bar's ⋮
-// once messages are ticked
+// The list's Refresh, in the bar along the top
 export const refreshList = (page: Page) =>
-  menuItem(page, 'List actions', 'Refresh')
+  appBar(page).getByRole('button', { name: 'Refresh', exact: true }).click()
 
-// At a wider width, with none ticked
+// A list's ⋮ item Select all, at a wider width with none ticked; once
+// messages are ticked, the selection bar's ⋮ has it
 export const selectAll = (page: Page) =>
   menuItem(page, 'List actions', 'Select all')
 

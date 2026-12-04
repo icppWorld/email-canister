@@ -15,6 +15,10 @@ import { readFileSync } from 'node:fs'
 import { asUser } from './as_user'
 import { env } from './local'
 import {
+  account,
+  accountButton,
+  accountItem,
+  accountSummary,
   ADMIN,
   answer,
   appBar,
@@ -60,6 +64,7 @@ import {
   reader,
   roleColour,
   rowAction,
+  refreshList,
   rowBox,
   search,
   selectAll,
@@ -67,12 +72,14 @@ import {
   sentMessage,
   signedIn,
   signedInPhone,
+  signOut,
   spamFromReader,
   stopSelecting,
   stub,
   uidOf,
   USER_A,
   USER_C,
+  watch,
   USER_D,
   waitDrained,
 } from './support'
@@ -81,7 +88,7 @@ test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(() => freshBackend())
 
-test('the navigation, beside the page, holds the folders and the account items, and ☰ folds it to a rail of folder icons and back', async ({
+test('the navigation, beside the page, holds the folders, with the account at its foot, and ☰ folds it to a rail of folder icons and back', async ({
   browser,
 }) => {
   const { context, page } = await signedIn(browser, USER_A)
@@ -94,15 +101,39 @@ test('the navigation, beside the page, holds the folders and the account items, 
     'Trash',
     'Calendar',
     'Blocked senders',
-    EXPORT,
-    'Reload the webmail',
-    'Sign out',
   ]) {
     await expect(
       navigation.getByRole('button', { name, exact: true })
     ).toBeVisible()
   }
   await expect(navigation.getByRole('button', { name: 'Admin' })).toHaveCount(0)
+  // The account's items are in its menu, which opens upward from its foot,
+  // and the webmail has no Reload of its own: a newer one shows a banner
+  for (const name of [EXPORT, 'Sign out']) {
+    await expect(accountButton(navigation, name)).toBeHidden()
+  }
+  await expect(accountSummary(navigation)).toHaveAttribute(
+    'title',
+    `Account alice@${DOMAIN}`
+  )
+  await accountSummary(navigation).click()
+  const items = account(navigation).locator('.menu-items')
+  await expect(items.locator('> *')).toHaveText([
+    `alice@${DOMAIN}`,
+    /^[\d.]+ [KMG]?B of [\d.]+ [KMG]B used$/,
+    EXPORT,
+    /^Webmail v\d/,
+    '',
+    'Sign out',
+  ])
+  await expect(page.getByRole('button', { name: /Reload/ })).toHaveCount(0)
+  const opened = await items.boundingBox()
+  const foot = await accountSummary(navigation).boundingBox()
+  if (!opened || !foot) throw new Error('no account menu')
+  expect(opened.y + opened.height).toBeLessThanOrEqual(foot.y)
+  await page.keyboard.press('Escape')
+  await expect(items).toBeHidden()
+  await expect(accountSummary(navigation)).toBeFocused()
   // The open mailbox's address, cut short in the panel, shows in full on hover
   await expect(mailboxMenu(navigation).locator('summary')).toHaveAttribute(
     'title',
@@ -144,15 +175,20 @@ test('the navigation, beside the page, holds the folders and the account items, 
       .locator('.navigation-body')
       .evaluate((body) => body.scrollWidth - body.clientWidth)
   ).toBe(0)
-  // Icons at the size they are drawn for, so their lines are sharp
+  // Small icons with a thin line, and the items at the body's weight
   const icons = navigation.locator('.icon')
   expect(await icons.count()).toBeGreaterThan(8)
   for (const icon of await icons.all()) {
-    if (!(await icon.isVisible())) continue // in the closed dropdown
+    if (!(await icon.isVisible())) continue // in a closed menu
     const box = await icon.boundingBox()
-    expect([box?.width, box?.height]).toEqual([24, 24])
-    await expect(icon).toHaveAttribute('stroke-width', '2')
+    expect([box?.width, box?.height]).toEqual([18, 18])
+    await expect(icon).toHaveAttribute('stroke-width', '1.5')
   }
+  expect(
+    await navButton(page, 'Sent').evaluate(
+      (b) => getComputedStyle(b).fontWeight
+    )
+  ).toBe('400')
   // Beside the page, not over it: a choice leaves it there
   await navItem(page, 'Blocked senders')
   await expect(
@@ -173,24 +209,25 @@ test('the navigation, beside the page, holds the folders and the account items, 
   await expect(rail(page)).toHaveCount(0)
   await context.close()
 
-  // A controller with no mailbox has Admin, Reload and Sign out there
+  // A controller with no mailbox has Admin there, and an account with Sign
+  // out and no export
   const admin = await signedIn(browser, ADMIN)
   await expect(
     admin.page.getByRole('heading', { name: 'Administration' })
   ).toBeVisible()
   const adminNav = nav(admin.page)
-  for (const name of ['Admin', 'Reload the webmail', 'Sign out']) {
-    await expect(
-      adminNav.getByRole('button', { name, exact: true })
-    ).toBeVisible()
-  }
-  await expect(adminNav.getByRole('button')).toHaveCount(3)
-  // Folded, its rail holds Admin alone
+  await expect(adminNav.getByRole('button')).toHaveText(['Admin'])
+  await accountSummary(adminNav).click()
+  await expect(account(adminNav).getByRole('button')).toHaveText(['Sign out'])
+  await expect(account(adminNav)).not.toContainText('used')
+  await admin.page.keyboard.press('Escape')
+  // Folded, its rail holds Admin and the account
   await admin.page.getByRole('button', { name: 'Menu', exact: true }).click()
   await expect(rail(admin.page).getByRole('button')).toHaveCount(1)
   await expect(
     rail(admin.page).getByRole('button', { name: 'Admin', exact: true })
   ).toHaveAttribute('aria-current', 'true')
+  await expect(accountSummary(rail(admin.page))).toBeVisible()
   await admin.context.close()
 })
 
@@ -313,19 +350,20 @@ test('a menu gives the focus back to its button, and closes when the focus leave
   const { context, page } = await signedIn(browser, USER_A)
   await expect(page.getByTestId('address')).toHaveText(`alice@${DOMAIN}`)
   const more = menu(page, 'List actions')
-  const button = page.getByLabel('List actions', { exact: true })
-  const refreshItem = more.getByRole('button', { name: 'Refresh' })
+  const listItem = more.getByRole('button', { name: 'Select messages' })
 
-  // The item chosen hands the focus back to the ⋮
-  await menuItem(page, 'List actions', 'Refresh')
-  await expect(refreshItem).toBeHidden()
-  await expect(button).toBeFocused()
+  // The item chosen hands the focus back to the menu's button
+  await openMailboxMenu(nav(page))
+  const alice = mailboxButton(page, 'alice', nav(page))
+  await alice.click()
+  await expect(alice).toBeHidden()
+  await expect(mailboxMenu(nav(page)).locator('summary')).toBeFocused()
 
   // Tab past the last item leaves the menu, which closes behind it
   await openMenu(page, 'List actions')
   await more.locator('button:not(:disabled)').last().focus()
   await page.keyboard.press('Tab')
-  await expect(refreshItem).toBeHidden()
+  await expect(listItem).toBeHidden()
   // A closed menu's items are out of the accessibility tree, so the check
   // looks at the menu itself
   expect(await more.evaluate((m) => m.contains(document.activeElement))).toBe(
@@ -334,14 +372,14 @@ test('a menu gives the focus back to its button, and closes when the focus leave
 
   // A window that changes width leaves no list behind
   await openMenu(page, 'List actions')
-  await expect(refreshItem).toBeVisible()
+  await expect(listItem).toBeVisible()
   await page.setViewportSize({ width: 900, height: 700 })
-  await expect(refreshItem).toBeHidden()
+  await expect(listItem).toBeHidden()
   // Only the height, as a phone's keyboard or toolbar changes it: it stays
   await openMenu(page, 'List actions')
   await page.setViewportSize({ width: 900, height: 500 })
   await page.waitForTimeout(200)
-  await expect(refreshItem).toBeVisible()
+  await expect(listItem).toBeVisible()
   await context.close()
 })
 
@@ -370,7 +408,7 @@ test("a click in the message's frame closes the reader's menu", async ({
   await context.close()
 })
 
-test('the selected folder is bold, with a bar in the action-text colour, and a hovered one is not', async ({
+test('the selected folder is semibold, with a bar in the action-text colour, and a hovered one is not', async ({
   browser,
 }) => {
   const { context, page } = await signedIn(browser, USER_A)
@@ -390,7 +428,7 @@ test('the selected folder is bold, with a bar in the action-text colour, and a h
   const bar = await roleColour(page, '--action-text')
   expect(bar).not.toBe(await roleColour(page, '--action'))
   const selected = await style(inbox)
-  expect(selected.weight).toBe('700')
+  expect(selected.weight).toBe('600')
   expect(selected.shadow).toContain(bar)
   expect(selected.shadow).toContain('inset')
   // A bar at the side
@@ -402,7 +440,7 @@ test('the selected folder is bold, with a bar in the action-text colour, and a h
   await expect(mailbox).toHaveAttribute('aria-current', 'true')
   const open = await style(mailbox)
   expect(open.shadow).toBe('none')
-  expect(open.weight).not.toBe('700')
+  expect(open.weight).toBe('400')
   await page.keyboard.press('Escape')
   await expect(mailbox).toBeHidden()
 
@@ -412,7 +450,7 @@ test('the selected folder is bold, with a bar in the action-text colour, and a h
     .poll(async () => (await style(trash)).background)
     .toBe(selected.background)
   const hovered = await style(trash)
-  expect(hovered.weight).not.toBe('700')
+  expect(hovered.weight).toBe('400')
   expect(hovered.shadow).toBe('none')
 
   // At phone width the drawer marks it the same way
@@ -421,7 +459,7 @@ test('the selected folder is bold, with a bar in the action-text colour, and a h
   const current = drawerButton(page, 'Inbox')
   await expect(current).toHaveAttribute('aria-current', 'true')
   const marked = await style(current)
-  expect(marked.weight).toBe('700')
+  expect(marked.weight).toBe('600')
   expect(marked.shadow).toContain(bar)
   expect(marked.shadow).toContain('inset')
   await context.close()
@@ -801,7 +839,7 @@ test('at phone width one bar along the top takes the place of the header and the
   expect(row.y).toBeLessThan(PHONE.height * 0.2)
   // What the bar and the drawer hold instead
   for (const hidden of [
-    page.getByRole('button', { name: 'Sign out' }),
+    page.locator('details.account'),
     page.getByRole('button', { name: 'Inbox', exact: true }),
     page.getByRole('list', { name: 'Mailboxes' }),
     page.getByRole('textbox', { name: 'Search mail' }),
@@ -878,26 +916,35 @@ test('at phone width the ☰ drawer goes to each folder and switches mailbox, an
   await context.close()
 })
 
-test('at phone width the drawer holds Blocked senders, the usage, Export mailbox, Reload the webmail with the release, and Sign out', async ({
+test('at phone width the drawer holds Blocked senders, and the account with the usage, Export mailbox, the release and Sign out', async ({
   browser,
 }) => {
   const { context, page } = await signedInPhone(browser, USER_A)
   await openDrawer(page)
-  for (const name of ['Blocked senders', EXPORT, 'Reload the webmail']) {
-    await expect(drawerButton(page, name)).toBeVisible()
-  }
+  await expect(drawerButton(page, 'Blocked senders')).toBeVisible()
   // Admin only for a controller
   await expect(drawerButton(page, 'Admin')).toHaveCount(0)
-  await expect(drawer(page)).toContainText(
+  // The account's menu opens upward in the drawer, which stays open
+  await accountSummary(drawer(page)).click()
+  await expect(accountButton(drawer(page), EXPORT)).toBeVisible()
+  await expect(account(drawer(page))).toContainText(
     /[\d.]+ [KMG]B of [\d.]+ [KMG]B used/
   )
-  await expect(drawer(page)).toContainText(/Webmail v\d/)
+  await expect(account(drawer(page))).toContainText(/Webmail v\d/)
+  await expect(drawer(page)).toBeVisible()
+  // Escape closes the menu alone, and then the drawer
+  await page.keyboard.press('Escape')
+  await expect(accountButton(drawer(page), EXPORT)).toBeHidden()
+  await expect(drawer(page)).toBeVisible()
   await drawerButton(page, 'Blocked senders').click()
   await expect(
     page.getByRole('region', { name: 'Blocked senders' })
   ).toBeVisible()
   await expect(barTitle(page)).toHaveText('Blocked senders')
-  await drawerItem(page, 'Sign out')
+  // Sign out, from the account in the drawer, which closes it
+  await openDrawer(page)
+  await accountItem(drawer(page), 'Sign out')
+  await expect(drawer(page)).toHaveCount(0)
   await expect(
     page.getByRole('button', { name: 'Sign in with Internet Identity' })
   ).toBeVisible()
@@ -1802,7 +1849,7 @@ test('every button is an icon, with its name as its tooltip', async ({
   await window.getByRole('button', { name: 'Close' }).click()
 
   // The sign-in page
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await signOut(page)
   await expect(
     page.getByRole('button', { name: 'Sign in with Internet Identity' })
   ).toBeVisible()
@@ -1987,7 +2034,7 @@ test('ticked Sent mail is deleted for good, and the usage drops', async ({
   // The usage drops, and the page shows it at once
   const after = await used()
   expect(after).toBeLessThan(before)
-  await expect(page.getByTestId('usage')).toHaveText(
+  await expect(account(page).getByTestId('usage')).toHaveText(
     new RegExp(`^${Math.ceil(Number(after) / 1024)} KB of`),
     { timeout: 10_000 }
   )
@@ -2372,30 +2419,25 @@ const markPage = (page: Page) =>
 const reloaded = (page: Page) =>
   page.waitForFunction(() => !('notReloaded' in window))
 
-test('the navigation shows the release, and its Reload the webmail loads the page again, as its tooltip says', async ({
+test("the account's menu shows the release, and the calendar's Reload asks first while a message is being written", async ({
   browser,
 }) => {
   const { context, page } = await signedIn(browser, USER_A)
   await expect(page.getByTestId('address')).toHaveText(`alice@${DOMAIN}`)
-  await expect(nav(page).getByTestId('version')).toHaveText(
+  await expect(account(page).getByTestId('version')).toHaveText(
     `Webmail v${VERSION}`
   )
-  // Named for what it reloads: the webmail, not the mail list
-  await expect(navButton(page, 'Reload the webmail')).toHaveAttribute(
-    'title',
-    'Load the latest webmail from the server'
-  )
-  await markPage(page)
-  await navItem(page, 'Reload the webmail')
-  await reloaded(page)
-  await expect(page.getByTestId('address')).toHaveText(`alice@${DOMAIN}`)
-
-  // With a message being written, the webmail asks first, and staying keeps it
+  // The calendar's own Reload, where it could not load, is the one left
+  await page.route(/\/Calendar-[^/]*\.js$/, (route) => route.abort())
   await compose(page, 'Unsent loon')
+  await folder(page, 'Calendar')
+  const calendarReload = page
+    .locator('.calendar')
+    .getByRole('button', { name: 'Reload the webmail' })
   await markPage(page)
   // No, then yes
   const asked = answer(page, false, true)
-  await navItem(page, 'Reload the webmail')
+  await calendarReload.click()
   expect(asked).toEqual([expect.stringContaining('message being written')])
   await page.waitForTimeout(1_000)
   expect(await page.evaluate(() => 'notReloaded' in window)).toBe(true)
@@ -2403,7 +2445,7 @@ test('the navigation shows the release, and its Reload the webmail loads the pag
     'Unsent loon'
   )
   // and a yes reloads, losing it
-  await navItem(page, 'Reload the webmail')
+  await calendarReload.click()
   await reloaded(page)
   await expect(page.getByRole('dialog', { name: 'New message' })).toHaveCount(0)
   await context.close()
@@ -2586,5 +2628,23 @@ test('sent mail is kept for ever, and stopping that asks first, since it may the
   await expect.poll(() => dialogs.length).toBe(1)
   expect(dialogs[0]).toMatch(/^Stop keeping this message\?/)
   expect((await box.mail_outbox_get('kittiwake', id)).summary.kept).toBe(true)
+  await context.close()
+})
+
+const GODWIT = '5e'.repeat(32)
+
+test("Sent has Refresh in its bar, which fetches the list and the mailboxes' counts again", async ({
+  browser,
+}) => {
+  await sentMail('godwit', GODWIT, ['Sent godwit'])
+  const { context, page } = await signedIn(browser, GODWIT)
+  await folder(page, 'Sent')
+  await expect(messageRow(page, 'Sent godwit')).toBeVisible()
+  const lists = watch(page, 'mail_outbox_list')
+  const counts = watch(page, 'mail_me')
+  const [listed, counted] = [lists.length, counts.length]
+  await refreshList(page)
+  await expect.poll(() => lists.length).toBeGreaterThan(listed)
+  await expect.poll(() => counts.length).toBeGreaterThan(counted)
   await context.close()
 })

@@ -12,6 +12,7 @@ import {
   answer,
   asAlice,
   deliver,
+  DOMAIN,
   freshBackend,
   openMail,
   sentMessage,
@@ -360,7 +361,7 @@ test('a calendar that cannot load leaves the webmail working', async ({
   await expect(page.getByRole('alert')).toHaveText(
     'The calendar could not load. Reload the webmail to try again.'
   )
-  // The calendar's own, beside the navigation's of the same name
+  // The calendar's own: the navigation has no Reload
   await expect(
     page
       .locator('.calendar')
@@ -1179,6 +1180,34 @@ test('a calendar opened again shows what changed meanwhile', async ({
   await context.close()
 })
 
+test("the bar's Refresh shows what changed meanwhile, without leaving the calendar", async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  await expect(month(page)).toBeVisible()
+  // Another member adds an event meanwhile
+  await putRaw(
+    'refreshed',
+    [
+      'DTSTAMP:20260101T000000Z',
+      `DTSTART:${ymd(0, 9)}T090000Z`,
+      `DTEND:${ymd(0, 9)}T100000Z`,
+      'SUMMARY:Refreshed',
+    ],
+    new Date(now.getFullYear(), now.getMonth(), 9),
+    new Date(now.getFullYear(), now.getMonth(), 10)
+  )
+  await page
+    .locator('.appbar')
+    .getByRole('button', { name: 'Refresh', exact: true })
+    .click()
+  await expect(
+    month(page).getByRole('button', { name: /Refreshed/ })
+  ).toHaveCount(1)
+  await context.close()
+})
+
 test('the address is offered only to copy', async ({ browser }) => {
   const { context, page } = await signedIn(browser, USER_A)
   await openCalendar(page)
@@ -1619,6 +1648,35 @@ test('an event another organizer wrote shows its guests and tells them nothing',
     month(page).getByRole('button', { name: /Their meeting/ })
   ).toHaveCount(0)
   expect(await sentTo('Cancelled: Their meeting')).toEqual([])
+  await context.close()
+})
+
+test('a received invitation shows its other guests read-only', async ({
+  browser,
+}) => {
+  await invite('e2e-guests', 'Guarded tern', {
+    extra: [
+      `ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:alice@${DOMAIN}`,
+      'ATTENDEE;PARTSTAT=ACCEPTED:mailto:Friend@Example.org',
+      'ATTENDEE;PARTSTAT=DECLINED:mailto:pal@example.org',
+    ],
+  })
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  await month(page)
+    .getByRole('button', { name: /Guarded tern/ })
+    .click()
+  // The others with their answers; this mailbox's own is the note's
+  await expect(
+    dialog(page).getByRole('list', { name: 'Guests' }).getByRole('listitem')
+  ).toHaveText([
+    /^friend@example\.org\s*accepted$/,
+    /^pal@example\.org\s*declined$/,
+  ])
+  await expect(dialog(page).getByLabel('Guest address')).toHaveCount(0)
+  await expect(
+    dialog(page).getByRole('button', { name: /^Remove / })
+  ).toHaveCount(0)
   await context.close()
 })
 
