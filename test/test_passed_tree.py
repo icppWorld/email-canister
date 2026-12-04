@@ -1,7 +1,8 @@
 """A push to main skips its tests only when the run of the pull request it
 merges passed its tree, and a pull request only when the run of an earlier
 head of it passed its tree outside docs: scripts/passed-tree.sh, against a git
-merge and a stand-in for gh that answers from JSON files with jq.
+merge and a stand-in for gh that answers from JSON files with jq. The release
+workflow's check takes such a run, too, while the push run has not ended.
 
 $ pytest test/test_passed_tree.py
 """
@@ -25,6 +26,11 @@ WORKFLOW = ".github/workflows/cicd.yml"
 # the artifacts of the name the url asks for
 FAKE_GH = """#!/usr/bin/env python3
 import json, os, re, subprocess, sys
+# `gh run list ... --jq ...`: the conclusion of the push run, from push-run.txt
+if sys.argv[1] == "run":
+    path = os.path.join(os.environ["FAKE_GH"], "push-run.txt")
+    print(open(path).read() if os.path.exists(path) else "")
+    sys.exit(0)
 args = [a for a in sys.argv[1:] if a not in ("api", "--paginate")]
 url, jq = args[0], args[args.index("--jq") + 1]
 run = re.search(r"actions/runs/([0-9]+)$", url)
@@ -415,3 +421,96 @@ def test__a_pull_request_reuses_only_an_earlier_head(
     head = git(repo, "rev-parse", "HEAD^2")
     answer(answers, [artifact(7, head, tree_of(repo))], {7: passing_run(head)})
     assert not reuses(repo, answers, "--pull-request")
+
+
+# The release workflow's check: the push run on the merge commit, or the
+# merged pull request's run of this very tree
+
+
+def release_check(repo: Path, answers: Path, push_run: str = "") -> bool:
+    """Whether release.yml's "CI passed on this commit" step passes"""
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+    step = workflow.split("- name: CI passed on this commit", 1)[1]
+    script = step.split("run: |\n", 1)[1].split("\n\n", 1)[0]
+    script = script.replace("scripts/passed-tree.sh", str(SCRIPT))
+    if push_run:
+        (answers / "push-run.txt").write_text(push_run)
+    env = {
+        **ENV,
+        "PATH": f"{answers.parent / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        "FAKE_GH": str(answers),
+        "GITHUB_REPOSITORY": "owner/repo",
+        "GITHUB_SHA": git(repo, "rev-parse", "HEAD"),
+    }
+    result = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", script],
+        cwd=repo,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode == 0
+
+
+def test__release_on_a_passed_push_run(tmp_path: Path, answers: Path) -> None:
+    repo, _ = merged(tmp_path)
+    answer(answers, [], {})
+    assert release_check(repo, answers, "success")
+
+
+def test__release_on_the_pull_requests_run_of_this_tree(
+    tmp_path: Path, answers: Path
+) -> None:
+    repo, pr_head = merged(tmp_path)
+    answer(
+        answers, [artifact(7, pr_head, tree_of(repo))], {7: passing_run(pr_head, None)}
+    )
+    assert release_check(repo, answers)
+
+
+def test__no_release_after_a_failed_push_run(tmp_path: Path, answers: Path) -> None:
+    # Even though the pull request's run passed this tree
+    repo, pr_head = merged(tmp_path)
+    answer(
+        answers, [artifact(7, pr_head, tree_of(repo))], {7: passing_run(pr_head, None)}
+    )
+    assert not release_check(repo, answers, "failure")
+
+
+def test__no_release_when_the_tree_is_not_the_pull_request_heads(
+    tmp_path: Path, answers: Path
+) -> None:
+    # main moved after the branch was made, so the merge commit's tree holds
+    # more than the head's, and a run of the head that names it does not count
+    repo, pr_head = merged(tmp_path)
+    git(repo, "reset", "-q", "--hard", "HEAD^1")
+    commit(repo, "later.txt")
+    git(repo, "merge", "-q", "--no-ff", "-m", "Merge pull request", pr_head)
+    answer(
+        answers, [artifact(7, pr_head, tree_of(repo))], {7: passing_run(pr_head, None)}
+    )
+    assert not release_check(repo, answers)
+
+
+@pytest.mark.parametrize("fork", [False, True])
+def test__no_release_without_a_run_of_this_tree(
+    tmp_path: Path, answers: Path, fork: bool
+) -> None:
+    repo, pr_head = merged(tmp_path)
+    marker = (
+        artifact(7, pr_head, tree_of(repo), fork)
+        if fork
+        else artifact(7, pr_head, "3" * 40)
+    )
+    answer(answers, [marker], {7: passing_run(pr_head, None)})
+    assert not release_check(repo, answers)
+
+
+def test__no_release_of_a_commit_that_merges_nothing(
+    tmp_path: Path, answers: Path
+) -> None:
+    repo, _ = merged(tmp_path)
+    commit(repo, "direct.txt")
+    answer(answers, [], {})
+    assert not release_check(repo, answers)
