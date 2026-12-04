@@ -244,7 +244,10 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     gannet = uids(found(USER_A, "gannet"))[0]
     mail("mail_retention_set", "alice", windows(7, 30, 30, 30), USER_A)
     mail("mail_keep", "alice", f"(vec {{ {razorbill} : nat64 }}, true)", USER_A)
-    event = "BEGIN:VEVENT\\r\\nUID:kept\\r\\nSUMMARY:Kept kittiwake\\r\\nEND:VEVENT"
+    event = (
+        "BEGIN:VEVENT\\r\\nUID:kept\\r\\nDTSTAMP:19700101T000000Z\\r\\n"
+        "DTSTART:19700101T000000Z\\r\\nSUMMARY:Kept kittiwake\\r\\nEND:VEVENT"
+    )
     put = (
         f'(record {{ uid = "kept"; vevent = "{event}"; starts = 0 : nat64; '
         "ends = 1 : nat64; vtimezones = vec {} })"
