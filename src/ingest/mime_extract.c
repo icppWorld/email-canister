@@ -211,7 +211,8 @@ static const char *charset_of(const struct mailmime_content *content,
   return absent;
 }
 
-// 0: neither. 1: text/plain. 2: text/html. 3: text/calendar.
+// 0: neither. 1: text/plain. 2: text/html. 3: text/calendar, which carries an
+// invitation by mail (RFC 6047 2.4) in any multipart, whatever its method=.
 static int text_kind(const struct mailmime_content *content) {
   if (content == NULL) return 1; // RFC 2045 default
   if (content->ct_type->tp_type != MAILMIME_TYPE_DISCRETE_TYPE ||
@@ -255,7 +256,8 @@ static void read_single(const struct mailmime *mime, Text *plain, Text *html,
 
   char *utf8 = NULL;
   size_t utf8_length = 0;
-  // iCalendar is in UTF-8 unless it says otherwise
+  // iCalendar is in UTF-8 unless it says otherwise (RFC 5545 3.1.4, RFC 6047
+  // 2.4)
   const char *charset =
       charset_of(mime->mm_content_type, kind == 3 ? "utf-8" : "us-ascii");
   if (charconv_buffer("utf-8", charset, bytes, length, &utf8, &utf8_length) ==

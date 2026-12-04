@@ -117,7 +117,8 @@ std::string client_id(const std::string &kind, const std::string &event,
 }
 
 // Sends a member's event to guests, as an invitation, or a cancellation,
-// in the mailbox's sent mail. Replies the message's id.
+// in the mailbox's sent mail. Replies the message's id. By mail (RFC 6047),
+// as the attachment invite.ics: the relay names no `method=` for it (2.4).
 void send_to_guests(const char *method, bool cancel) {
   IC_API ic_api(CanisterUpdate{method}, false);
   std::string uid;
@@ -418,6 +419,7 @@ void http_request_update() {
     return;
   }
   IC_HttpResponse response;
+  // The media type of RFC 5545 8.1
   response.headers = {
       {"Content-Type", "text/calendar; charset=utf-8"},
       {"Cache-Control", "no-cache"},

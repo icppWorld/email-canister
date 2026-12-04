@@ -25,7 +25,7 @@ function answerOf(partstat: unknown): Answer {
   return ANSWERED.includes(answer) ? (answer as Answer) : 'needs-action'
 }
 
-// mailto:Someone@example.org as someone@example.org
+// mailto:Someone@example.org as someone@example.org (RFC 5545 3.3.3)
 const addressOf = (value: unknown) =>
   String(value ?? '')
     .replace(/^mailto:/i, '')
@@ -187,7 +187,11 @@ const date = (d: Date) =>
     isDate: true,
   })
 
-// The block the backend stores, and the span it covers in UTC seconds
+// The block the backend stores, and the span it covers in UTC seconds: a
+// VEVENT with UID, DTSTAMP, DTSTART and DTEND (RFC 5545 3.6.1), the mailbox
+// as ORGANIZER when the form names one, and each guest as an ATTENDEE
+// (3.8.4.3, 3.8.4.1). ical.js writes it, escaped (3.3.11) and folded (3.1),
+// but a continuation line at 76 octets: docs/protocols.md, D6.
 export function buildEvent(f: EventFields): EventRequest {
   const { start, end } = spanOf(f)
   const now = new Date()
@@ -238,7 +242,8 @@ function editable(event: ICAL.Event): boolean {
     const guest = p.name === 'attendee'
     if (!WRITTEN.has(p.name) || (seen.has(p.name) && !guest)) return false
     seen.add(p.name)
-    // A date's VALUE=DATE is the only other parameter the form writes
+    // A date's VALUE=DATE is the only other parameter the form writes. ical.js
+    // gives a property as jCal (RFC 7265 3.4): name, parameters, type, value.
     const parameters = Object.keys(p.toJSON()[1] as object)
     const allowed = (name: string) =>
       guest ? GUEST_PARAMETERS.has(name) : name === 'value'
@@ -288,7 +293,8 @@ const MAX_STEPS = 5000
 const MAX_REPEAT_MS = 1000
 
 // The events as they show in [from, to): an event once, an invitation that
-// repeats on each of its dates. An event that cannot be read is left out
+// repeats on each of its dates (RFC 5545 3.3.10, 3.8.5.3), but those its
+// EXDATEs take out (3.8.5.1). An event that cannot be read is left out
 // alone. The repeats come last, accepted ones first, and once they have taken
 // too long, `cut` says that the rest are not all here.
 export function occurrences(
