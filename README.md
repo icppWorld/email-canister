@@ -55,6 +55,8 @@ Each release on GitHub is a zip with the backend wasm, built reproducibly in Doc
 
 - Work on a branch and open a pull request into `main`.
 - Enable the repository's git hooks once per clone: `git config core.hooksPath .githooks`.
+  Before a push, `.githooks/pre-push` lints the files it changes as CI does (clang-format, black, pylint, prettier) and checks that the tests list each method of the `.did`. It needs the tools at CI's versions: `scripts/pip-install.sh`, `icpp install-wasi-sdk` and `npm ci` in `webmail/`.
+- Protocol code (iCalendar and iTIP, MIME, SMTP): before the review rounds, read the RFC section for each method or message the code sends, and try edge inputs, such as an invitation without an `ORGANIZER` or a cancellation for only some of the guests (RFC 5546, section 3.2.5). Reviews of the code's shape tend to miss these.
 - CI runs the full test suite on every pull request that changes more than `docs/` or `.md` files. Locally, running the tests a change touches is enough.
 - Before a pull request is merged:
   - a code review of the branch, then a security review, each repeated until a round leaves nothing to address; a fix from either goes through both. A round that only undoes an earlier round's fix ends the loop: the pull request records the choice;
