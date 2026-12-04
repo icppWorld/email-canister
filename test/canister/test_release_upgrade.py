@@ -3,17 +3,19 @@ release's wasm, from GitHub and checked by its sha256, takes mail, and is then
 upgraded to this build.
 
 From v0.5.0, this build takes control.db to its schema, and its pump takes each
-mailbox file to its schema, 10. The mail, its folders and flags, and the blocks stay,
+mailbox file to its schema, 11. The mail, its folders and flags, and the blocks stay,
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
-From v0.19.0, the last final release with a backend of its own, the mailbox
-files keep schema 10. The mail, the calendar and its secret address stay, and
-so do an accepted invitation and the organizer an answer goes to, which its
-sender's update still finds, a cancelled invitation's event, which stays
-deleted, the windows a member set and the mail a member keeps for ever, which
-the first cleanup after the upgrade leaves in the Inbox while it moves the
-rest of the old Inbox mail to Trash.
+From v0.19.0, the last final release with a backend of its own, the pump takes
+each mailbox file from schema 10 to 11, which records the SEQUENCE each guest
+answered. The mail, the calendar and its secret address stay, and so do an
+accepted invitation and the organizer an answer goes to, which its sender's
+update still finds, a cancelled invitation's event, which stays deleted, a
+guest's answer, which an answer to a later version follows, the windows a
+member set and the mail a member keeps for ever, which the first cleanup after
+the upgrade leaves in the Inbox while it moves the rest of the old Inbox mail
+to Trash.
 
 v0.5.0 exports over 2000 items. A replica with the IC's limit of 1100 exports
 refuses it, and its test then fails.
@@ -50,7 +52,15 @@ from .support import (
     wait_until_drained,
 )
 from .test_calendar import listed, uids_in
-from .test_invitation import DAILY, ics, one_date
+from .test_invitation import (
+    DAILY,
+    answer_from,
+    guest_line,
+    ics,
+    one_date,
+    put_with_guests,
+    reply,
+)
 from .test_invitation import events as all_events
 from .test_invitation import send as send_invitation
 from .test_mailbox import (
@@ -255,6 +265,10 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     assert mail("mail_cal_put", "alice", put, USER_A) == "()"
     address = mail("mail_cal_feed_reset", "alice", "()", USER_A)
     assert re.search(r'"[0-9a-f]{32}"', address)
+    # A guest's answer to a member's event, recorded without its SEQUENCE
+    put_with_guests(sequence=1)
+    answer_from(reply())
+    assert "PARTSTAT=ACCEPTED" in guest_line()
 
     assert upgrade(identity) == ""
     wait_until(lambda: not busy(), "alice's mailbox")
@@ -305,6 +319,15 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
         ics("series@sender.example", "Series again", sequence=3, extra=DAILY)
     )
     assert "SUMMARY:Series again" in all_events() and "EXDATE" not in all_events()
+    # The answer recorded before stays, as one to SEQUENCE 0: an answer to the
+    # event's SEQUENCE 1 follows it, though its DTSTAMP is earlier, and one
+    # to SEQUENCE 0 written later no longer does (docs/protocols.md, D7)
+    assert "PARTSTAT=ACCEPTED" in guest_line()
+    later = reply(partstat="DECLINED", stamp="20261203T110000Z")
+    answer_from(later.replace("SEQUENCE:0", "SEQUENCE:1"))
+    assert "PARTSTAT=DECLINED" in guest_line()
+    answer_from(reply(partstat="TENTATIVE", stamp="20261203T130000Z"))
+    assert "PARTSTAT=DECLINED" in guest_line()
     # The secret address is the one from before the upgrade
     token = re.search(r'"([0-9a-f]{32})"', address)
     assert token and token.group(1) in mail("mail_cal_feed", "alice", "()", USER_A)

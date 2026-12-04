@@ -33,9 +33,10 @@ Claim claim_parse(int64_t max_attempts, int64_t now_ns, int64_t defer_ns,
 void record_parse_failure(int64_t mailbox, int64_t id, const std::string &error,
                           bool attempted);
 
-// Parses and indexes one message. Returns false on a database failure, which
-// makes the message retry. A message that cannot be parsed is quarantined.
-bool process(int64_t mailbox, int64_t id);
+// Parses and indexes one message, of a mailbox whose address is in
+// `mail_domain`. Returns false on a database failure, which makes the message
+// retry. A message that cannot be parsed is quarantined.
+bool process(int64_t mailbox, int64_t id, const std::string &mail_domain);
 
 // Adds the invitation in a message to the calendar on a member's request, as
 // for mail that arrived before invitations were added, or was in Spam.

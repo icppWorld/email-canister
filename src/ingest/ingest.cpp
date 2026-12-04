@@ -12,6 +12,7 @@
 #include "ingest_limits.h"
 #include "mail_store.h"
 #include "outbox.h"
+#include "owner.h"
 #include "queue_store.h"
 
 namespace {
@@ -300,8 +301,8 @@ void ingest_process() {
   args.append(CandidTypeNat64{&mailbox});
   args.append(CandidTypeNat64{&id});
   ic_api.from_wire(args);
-  if (!store::process(static_cast<int64_t>(mailbox),
-                      static_cast<int64_t>(id))) {
+  if (!store::process(static_cast<int64_t>(mailbox), static_cast<int64_t>(id),
+                      mail_domain(ic_api))) {
     IC_API::trap("the message could not be stored");
   }
   dev_record_cost(__func__);

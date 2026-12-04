@@ -699,8 +699,6 @@ std::optional<Invitation> read_event(const Component &calendar,
     stamp = at->value;
   }
   if (const Line *line = event.line("RECURRENCE-ID")) {
-    // Not the dates after it too
-    if (line->param("RANGE") != nullptr) return std::nullopt;
     const std::optional<When> date = when_of(*line, line->value);
     if (!date) return std::nullopt;
     out.date = time_line("", *date);
@@ -749,14 +747,12 @@ std::string address_of(const std::string &value) {
 
 namespace {
 
-// Whether `domain` is the address's own domain or one under it, in any case:
-// the originator check of RFC 6047 3, by the domain that delivered the mail
+// Whether `domain` is the address's own domain, in any case: the originator
+// check of RFC 6047 3, by the domain that delivered the mail. A domain under
+// it is not: it may be run by someone else (docs/protocols.md, D22).
 bool delivered_by_own(const std::string &address, const std::string &domain) {
-  const std::string own = lower_ascii(address.substr(address.rfind('@') + 1));
-  const std::string by = lower_ascii(domain);
-  return by == own || (by.size() > own.size() &&
-                       by.compare(by.size() - own.size() - 1, std::string::npos,
-                                  "." + own) == 0);
+  return lower_ascii(address.substr(address.rfind('@') + 1)) ==
+         lower_ascii(domain);
 }
 
 // The event of a REQUEST or a CANCEL: all its VEVENTs share one UID and
@@ -770,6 +766,10 @@ std::optional<Invitation> invitation_of(const Component &calendar,
   size_t events = 0;
   for (const Component &c : calendar.children) {
     if (c.name != "VEVENT") continue;
+    // The dates from one on, or up to it (RFC 5545 3.8.4.4), are not built:
+    // the rest of the message is read (docs/protocols.md, D29)
+    const Line *date = c.line("RECURRENCE-ID");
+    if (date != nullptr && date->param("RANGE") != nullptr) continue;
     std::optional<Invitation> one = read_event(calendar, c, kind == "CANCEL");
     if (!one || found.size() > k_max_dates) return std::nullopt;
     one->sender = lower_ascii(sender);
@@ -817,6 +817,13 @@ std::optional<Reply> reply_of(const Component &calendar,
   out.uid = uid->value;
   out.guest = lower_ascii(sender);
   out.stamp = at->seconds;
+  // The version answered, which orders a guest's answers before their DTSTAMP
+  // does (RFC 5546 2.1.5)
+  if (const Line *sequence = event->line("SEQUENCE")) {
+    if (!digits(sequence->value) || sequence->value.size() > 9)
+      return std::nullopt;
+    out.sequence = number(sequence->value);
+  }
   // Only the sender's own answer, once
   for (const Line &line : event->lines) {
     if (line.name != "ATTENDEE") continue;

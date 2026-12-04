@@ -41,8 +41,9 @@ struct Invitation {
 struct Reply {
   std::string uid;   // the event's, as the mailbox sent it
   std::string guest; // the sender, in lower case, who is the answering ATTENDEE
-  std::string answer; // ACCEPTED, DECLINED or TENTATIVE
-  int64_t stamp{0};   // DTSTAMP, in UTC seconds
+  std::string answer;  // ACCEPTED, DECLINED or TENTATIVE
+  int64_t sequence{0}; // the SEQUENCE of the event it answers
+  int64_t stamp{0};    // DTSTAMP, in UTC seconds
 };
 
 // What a calendar part from `sender`, delivered by `domain`, brings, read
@@ -52,7 +53,7 @@ struct CalendarPart {
   // reader. An event that repeats comes with the dates of it that differ.
   std::optional<Invitation> invitation;
   // The answer in a REPLY for the whole of one event, from the guest's own
-  // address, delivered by that address's domain or one under it; not one for
+  // address, delivered by that address's own domain; not one for
   // one date of a repeat, or one in which the sender answers for someone else
   std::optional<Reply> reply;
 };

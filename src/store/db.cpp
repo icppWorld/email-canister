@@ -333,6 +333,12 @@ CREATE TABLE guest_answers(
   PRIMARY KEY(uid, guest)
 ) WITHOUT ROWID;
 )sql",
+    // Version 11: the SEQUENCE each guest answered, which orders their
+    // answers before the DTSTAMP does (RFC 5546 2.1.5). An answer recorded
+    // before has 0: any answer to a later version of the event follows it.
+    R"sql(
+ALTER TABLE guest_answers ADD COLUMN sequence INTEGER NOT NULL DEFAULT 0; -- of the event the answer is to
+)sql",
 };
 
 // The changes to control.db after version 1: step i takes it from version
