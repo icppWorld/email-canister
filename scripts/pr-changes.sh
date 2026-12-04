@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# What a pull request's changed files, one per line on stdin, ask of CI:
-#   run-tests=false when only docs changed;
+# The jobs a pull request's changed files, one per line on stdin, need:
+#   build, native, replica, webmail and bridge, each true or false. Docs (docs/
+#   and .md files) need none of them, which `static` checks. A change under
+#   test/canister/ needs the build and the replica tests; under webmail/, the
+#   build and the webmail tests, except webmail/src/idl.ts, the backend's
+#   Candid interface; under bridge/ or test/bridge/, the bridge tests. Any
+#   other path, or none at all, needs every job;
 #   toolchain=true when the Docker toolchain or the release build changed,
 #   which only reproducible-build builds. docker/.env carries the icpp-pro pin,
 #   .dockerignore what the image's build copies.
@@ -9,11 +14,28 @@ export LC_ALL=C # a name that is not UTF-8 is still a line, not binary
 
 files=$(cat)
 code=$(grep -vE '^docs/|\.md$' <<<"$files" || true)
-run=true
-if [ -n "$files" ] && [ -z "$code" ]; then run=false; fi
+all=false replica=false webmail=false bridge=false
+if [ -z "$files" ]; then all=true; fi
+while IFS= read -r file; do
+  case "$file" in
+    "") ;;
+    test/canister/*) replica=true ;;
+    webmail/src/idl.ts) all=true ;;
+    webmail/*) webmail=true ;;
+    bridge/* | test/bridge/*) bridge=true ;;
+    *) all=true ;;
+  esac
+done <<<"$code"
+if [ "$all" = true ]; then replica=true webmail=true bridge=true; fi
+build=false
+if [ "$replica" = true ] || [ "$webmail" = true ]; then build=true; fi
 toolchain=false
 if grep -qE '^(docker/|\.dockerignore$|scripts/build_(wasm|webmail)_docker\.sh$|scripts/make-release-zip\.sh$)' <<<"$code"; then
   toolchain=true
 fi
-echo "run-tests=$run"
+echo "build=$build"
+echo "native=$all"
+echo "replica=$replica"
+echo "webmail=$webmail"
+echo "bridge=$bridge"
 echo "toolchain=$toolchain"

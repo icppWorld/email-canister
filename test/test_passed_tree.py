@@ -1,6 +1,7 @@
 """A push to main skips its tests only when the run of the pull request it
-merges passed its tree: scripts/passed-tree.sh, against a git merge and a
-stand-in for gh that answers from JSON files with jq.
+merges passed its tree, and a pull request only when the run of an earlier
+head of it passed its tree outside docs: scripts/passed-tree.sh, against a git
+merge and a stand-in for gh that answers from JSON files with jq.
 
 $ pytest test/test_passed_tree.py
 """
@@ -87,8 +88,15 @@ def merged(
     return repo, pr_head
 
 
-def artifact(run_id: int, head_sha: str, fork: bool = False) -> dict[str, object]:
+def tree_of(repo: Path, rev: str = "HEAD") -> str:
+    return git(repo, "rev-parse", f"{rev}^{{tree}}")
+
+
+def artifact(
+    run_id: int, head_sha: str, tree: str, fork: bool = False
+) -> dict[str, object]:
     return {
+        "name": f"passed-tree-{tree}",
         "expired": False,
         "workflow_run": {
             "id": run_id,
@@ -99,13 +107,16 @@ def artifact(run_id: int, head_sha: str, fork: bool = False) -> dict[str, object
     }
 
 
-def passing_run(head_sha: str, base: str = "main") -> dict[str, object]:
+def passing_run(head_sha: str, base: str | None = "main") -> dict[str, object]:
+    """A run lists the open pull requests of its head: none once merged"""
     return {
         "path": WORKFLOW,
         "event": "pull_request",
         "conclusion": "success",
         "head_sha": head_sha,
-        "pull_requests": [{"base": {"ref": base}, "head": {"sha": head_sha}}],
+        "pull_requests": (
+            [] if base is None else [{"base": {"ref": base}, "head": {"sha": head_sha}}]
+        ),
     }
 
 
@@ -132,16 +143,15 @@ def answer(
         (answers / f"run-{run_id}.json").write_text(json.dumps(run))
 
 
-def decide(repo: Path, answers: Path) -> str:
+def decide(repo: Path, answers: Path, *mode: str) -> str:
     env = {
         **ENV,
         "PATH": f"{answers.parent / 'bin'}{os.pathsep}{os.environ['PATH']}",
         "FAKE_GH": str(answers),
         "GITHUB_REPOSITORY": "owner/repo",
     }
-    tree = git(repo, "rev-parse", "HEAD^{tree}")
     result = subprocess.run(
-        [str(SCRIPT), tree],
+        [str(SCRIPT), *mode, tree_of(repo)],
         cwd=repo,
         env=env,
         check=True,
@@ -155,7 +165,7 @@ def test__the_merged_pull_requests_run_skips_the_tests(
     tmp_path: Path, answers: Path
 ) -> None:
     repo, pr_head = merged(tmp_path)
-    answer(answers, [artifact(7, pr_head)], {7: passing_run(pr_head)})
+    answer(answers, [artifact(7, pr_head, tree_of(repo))], {7: passing_run(pr_head)})
     assert decide(repo, answers) == "run-tests=false"
 
 
@@ -165,7 +175,7 @@ def test__a_marker_from_another_branchs_run_runs_the_tests(
     # Any branch's run can upload a marker named for a tree it never tested
     repo, _ = merged(tmp_path)
     other = "1" * 40
-    answer(answers, [artifact(8, other)], {8: passing_run(other)})
+    answer(answers, [artifact(8, other, tree_of(repo))], {8: passing_run(other)})
     assert decide(repo, answers) == "run-tests=true"
 
 
@@ -173,7 +183,7 @@ def test__a_run_that_names_another_head_runs_the_tests(
     tmp_path: Path, answers: Path
 ) -> None:
     repo, pr_head = merged(tmp_path)
-    answer(answers, [artifact(9, pr_head)], {9: passing_run("2" * 40)})
+    answer(answers, [artifact(9, pr_head, tree_of(repo))], {9: passing_run("2" * 40)})
     assert decide(repo, answers) == "run-tests=true"
 
 
@@ -189,13 +199,17 @@ def test__a_merge_that_changes_the_decision_runs_the_tests(
     tmp_path: Path, answers: Path, changed: str
 ) -> None:
     repo, pr_head = merged(tmp_path, changed)
-    answer(answers, [artifact(7, pr_head)], {7: passing_run(pr_head)})
+    answer(answers, [artifact(7, pr_head, tree_of(repo))], {7: passing_run(pr_head)})
     assert decide(repo, answers) == "run-tests=true"
 
 
 def test__a_forks_marker_runs_the_tests(tmp_path: Path, answers: Path) -> None:
     repo, pr_head = merged(tmp_path)
-    answer(answers, [artifact(7, pr_head, fork=True)], {7: passing_run(pr_head)})
+    answer(
+        answers,
+        [artifact(7, pr_head, tree_of(repo), fork=True)],
+        {7: passing_run(pr_head)},
+    )
     assert decide(repo, answers) == "run-tests=true"
 
 
@@ -204,13 +218,13 @@ def test__a_push_that_merges_nothing_runs_the_tests(
 ) -> None:
     repo, pr_head = merged(tmp_path)
     commit(repo, "src/direct.cpp")
-    answer(answers, [artifact(7, pr_head)], {7: passing_run(pr_head)})
+    answer(answers, [artifact(7, pr_head, tree_of(repo))], {7: passing_run(pr_head)})
     assert decide(repo, answers) == "run-tests=true"
 
 
 def test__an_api_call_that_fails_runs_the_tests(tmp_path: Path, answers: Path) -> None:
     repo, pr_head = merged(tmp_path)
-    answer(answers, [artifact(7, pr_head)], {})  # the run cannot be read
+    answer(answers, [artifact(7, pr_head, tree_of(repo))], {})  # the run cannot be read
     assert decide(repo, answers) == "run-tests=true"
 
 
@@ -219,7 +233,11 @@ def test__a_run_against_another_branch_runs_the_tests(
 ) -> None:
     # That branch's workflow ran, and could upload any marker
     repo, pr_head = merged(tmp_path)
-    answer(answers, [artifact(7, pr_head)], {7: passing_run(pr_head, base="other")})
+    answer(
+        answers,
+        [artifact(7, pr_head, tree_of(repo))],
+        {7: passing_run(pr_head, base="other")},
+    )
     assert decide(repo, answers) == "run-tests=true"
 
 
@@ -229,7 +247,7 @@ def test__a_large_merge_that_changes_github_runs_the_tests(
     # More changed paths than a pipe holds: a check that stops reading at the
     # first match must not count as no match
     repo, pr_head = merged(tmp_path, ".github/actions/x.yml", padding=2000)
-    answer(answers, [artifact(7, pr_head)], {7: passing_run(pr_head)})
+    answer(answers, [artifact(7, pr_head, tree_of(repo))], {7: passing_run(pr_head)})
     assert decide(repo, answers) == "run-tests=true"
 
 
@@ -243,7 +261,7 @@ def test__a_listing_that_fails_part_way_runs_the_tests(
     tmp_path: Path, answers: Path
 ) -> None:
     repo, pr_head = merged(tmp_path)
-    answer(answers, [artifact(7, pr_head)], {7: passing_run(pr_head)})
+    answer(answers, [artifact(7, pr_head, tree_of(repo))], {7: passing_run(pr_head)})
     (answers / "artifacts.json.fails").touch()
     assert decide(repo, answers) == "run-tests=true"
 
@@ -255,7 +273,129 @@ def test__a_run_that_cannot_be_read_runs_the_tests_whatever_comes_after(
     # Run 6 cannot be read; run 7 passed
     answer(
         answers,
-        [artifact(6, pr_head), artifact(7, pr_head)],
+        [artifact(6, pr_head, tree_of(repo)), artifact(7, pr_head, tree_of(repo))],
         {7: passing_run(pr_head)},
     )
     assert decide(repo, answers) == "run-tests=true"
+
+
+def test__a_merged_pull_requests_run_that_lists_no_pull_request_counts(
+    tmp_path: Path, answers: Path
+) -> None:
+    # A run lists only open pull requests, and the push comes once it merged
+    repo, pr_head = merged(tmp_path)
+    answer(
+        answers,
+        [artifact(7, pr_head, tree_of(repo))],
+        {7: passing_run(pr_head, base=None)},
+    )
+    assert decide(repo, answers) == "run-tests=false"
+
+
+def test__a_marker_for_another_tree_runs_the_tests(
+    tmp_path: Path, answers: Path
+) -> None:
+    repo, pr_head = merged(tmp_path)
+    answer(answers, [artifact(7, pr_head, "3" * 40)], {7: passing_run(pr_head)})
+    assert decide(repo, answers) == "run-tests=true"
+
+
+# A pull request's run, on GitHub's merge commit of its head into main
+
+
+def pull_request(
+    tmp_path: Path, last: dict[str, str | None], base_moves: bool = False
+) -> tuple[Path, str, str]:
+    """A repo whose HEAD merges a pull request into main, as GitHub tests it;
+    the pull request's earlier head, and the tree its run tested. Its last
+    push writes `last`, a path to its text or None to delete it"""
+    repo, earlier = merged(tmp_path)
+    for name in ("docs/notes.md", "docs/old.md"):
+        commit(repo, name)
+    git(repo, "switch", "-q", "pr")
+    commit(repo, "docs/guide.md")
+    earlier = git(repo, "rev-parse", "HEAD")
+    tested = git(repo, "merge-tree", "--write-tree", "main", "pr")
+    if base_moves:
+        git(repo, "switch", "-q", "main")
+        commit(repo, "src/other.cpp")
+        git(repo, "switch", "-q", "pr")
+    for name, text in last.items():
+        if text is None:
+            git(repo, "rm", "-q", name)
+        else:
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text(text)
+            git(repo, "add", name)
+    git(repo, "commit", "-qm", "last push")
+    git(repo, "switch", "-q", "--detach", "main")
+    git(repo, "merge", "-q", "--no-ff", "-m", "Merge pr into main", "pr")
+    return repo, earlier, tested
+
+
+DOCS_ONLY: dict[str, str | None] = {
+    "docs/guide.md": "the release's hashes",
+    "docs/new.md": "new",
+    "README.md": "readme",
+}
+
+
+@pytest.mark.parametrize(
+    "last", [DOCS_ONLY, {"docs/guide.md": None}, {"src/code.md": "notes"}]
+)
+def test__an_earlier_head_that_passed_the_tree_outside_docs_skips_the_tests(
+    tmp_path: Path, answers: Path, last: dict[str, str | None]
+) -> None:
+    repo, earlier, tested = pull_request(tmp_path, last)
+    answer(answers, [artifact(7, earlier, tested)], {7: passing_run(earlier)})
+    assert decide(repo, answers, "--pull-request") == "run-tests=false"
+
+
+@pytest.mark.parametrize(
+    "last",
+    [
+        {**DOCS_ONLY, "src/code.cpp": "changed"},
+        {"src/code.cpp": None},
+        {"src/notes.mdx": "code"},
+    ],
+)
+def test__a_last_push_that_changes_code_runs_the_tests(
+    tmp_path: Path, answers: Path, last: dict[str, str | None]
+) -> None:
+    repo, earlier, tested = pull_request(tmp_path, last)
+    answer(answers, [artifact(7, earlier, tested)], {7: passing_run(earlier)})
+    assert decide(repo, answers, "--pull-request") == "run-tests=true"
+
+
+def test__a_base_that_moved_since_runs_the_tests(tmp_path: Path, answers: Path) -> None:
+    # The earlier run tested the merge into the base of its time
+    repo, earlier, tested = pull_request(tmp_path, DOCS_ONLY, base_moves=True)
+    answer(answers, [artifact(7, earlier, tested)], {7: passing_run(earlier)})
+    assert decide(repo, answers, "--pull-request") == "run-tests=true"
+
+
+@pytest.mark.parametrize(
+    "run_of", [{"fork": True}, {"base": "other"}, {"conclusion": "failure"}]
+)
+def test__an_earlier_run_that_does_not_count_runs_the_tests(
+    tmp_path: Path, answers: Path, run_of: dict[str, object]
+) -> None:
+    repo, earlier, tested = pull_request(tmp_path, DOCS_ONLY)
+    run = passing_run(earlier, base=str(run_of.get("base", "main")))
+    run["conclusion"] = run_of.get("conclusion", "success")
+    answer(
+        answers,
+        [artifact(7, earlier, tested, fork=bool(run_of.get("fork")))],
+        {7: run},
+    )
+    assert decide(repo, answers, "--pull-request") == "run-tests=true"
+
+
+def test__a_pull_request_reuses_only_an_earlier_head(
+    tmp_path: Path, answers: Path
+) -> None:
+    # A run of this head that passed this tree is this run, run again
+    repo, _, _ = pull_request(tmp_path, DOCS_ONLY)
+    head = git(repo, "rev-parse", "HEAD^2")
+    answer(answers, [artifact(7, head, tree_of(repo))], {7: passing_run(head)})
+    assert decide(repo, answers, "--pull-request") == "run-tests=true"
