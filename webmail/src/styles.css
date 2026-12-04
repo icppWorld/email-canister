@@ -424,8 +424,17 @@ li.message-row {
   align-items: flex-start;
   border-bottom: 1px solid var(--border);
 }
+/* A read message's row on the muted surface, an unread one's on the list's
+   own, as common webmail does */
+li.message-row:has(> .message:not(.unread)) {
+  background: var(--surface-muted);
+}
 li.message-row:hover {
   background: var(--surface-muted);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 30%),
+    0 1px 3px 1px rgb(0 0 0 / 15%);
+  z-index: 1;
 }
 li.message-row:has(.pick:checked),
 li.message-row:has(.message[aria-current='true']) {
@@ -504,9 +513,6 @@ button.star.on .icon {
 .message .icon {
   margin: 0 4px;
 }
-.who {
-  font-weight: 500;
-}
 .date {
   color: var(--ink-muted);
   font-size: 12px;
@@ -519,9 +525,15 @@ button.star.on .icon {
   color: var(--ink-muted);
   font-size: 12px;
 }
+/* Unread: the sender, subject and date in bold; read, all three at the
+   normal weight */
 .unread .who,
-.unread .subject {
+.unread .subject,
+.unread .date {
   font-weight: 700;
+}
+.unread .date {
+  color: var(--ink);
 }
 .more {
   margin: 10px;
