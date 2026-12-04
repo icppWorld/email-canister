@@ -513,7 +513,9 @@ std::optional<std::vector<std::string>> stored_lines(sqlite3 *file,
   return unfolded(lines_of(read.column_text(0)));
 }
 
-// Each TZID the feed names has its own VTIMEZONE (RFC 5545 3.2.19).
+// Each zone stored for the feed's events is served once (RFC 5545 3.2.19);
+// a member's event may name a TZID it stored no zone for (docs/protocols.md,
+// D26).
 // Leaves of an invitation's zones those the feed must have right before its
 // event: not the ones `served` has, by name. One whose name another zone has
 // gets a name of its own, in `vevent` too. False when that name is taken as
@@ -834,8 +836,8 @@ std::optional<std::string> answer_of(const Mailbox &box, const std::string &uid,
 }
 
 // A REQUEST (RFC 5546 3.2.2), the stored event as it is, or a CANCEL (3.2.5)
-// with a SEQUENCE above the event's (2.1.4), from the event's ORGANIZER to
-// guests among its ATTENDEEs
+// with a SEQUENCE above the event's (2.1.4), from the event's ORGANIZER: a
+// REQUEST to guests among its ATTENDEEs, a CANCEL also to guests taken off
 std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
                                      const std::string &organizer,
                                      const std::vector<std::string> &guests,
@@ -1254,7 +1256,8 @@ Lookup feed_mailbox(const std::string &token, int64_t &id, std::string &local) {
 }
 
 // One VCALENDAR without METHOD (RFC 5545 3.4, 3.7), named and refreshed as
-// RFC 7986 5.1 and 5.7 say, with each VTIMEZONE its events name (3.2.19)
+// RFC 7986 5.1 and 5.7 say, with the VTIMEZONEs stored for its events
+// (3.2.19; docs/protocols.md, D26)
 std::optional<std::string> feed(sqlite3 *file, const std::string &name,
                                 int64_t now_seconds) {
   std::string out;

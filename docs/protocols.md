@@ -8,46 +8,46 @@ Test names are under `test/canister/` unless a path says otherwise. In the code,
 
 ## The RFCs
 
-| RFC  | Protocol                               | Status                           | Where                                                                               | Deviations      |
-|------|----------------------------------------|----------------------------------|-------------------------------------------------------------------------------------|-----------------|
-| 5545 | iCalendar                              | Implemented, a subset            | `src/store/calendar_store.cpp`, `src/ingest/invitation.cpp`, `webmail/src/ical.ts`  | D1–D6, D26, D27 |
-| 5546 | iTIP: scheduling methods               | REQUEST, REPLY, CANCEL           | `src/ingest/invitation.cpp`, `src/store/calendar_store.cpp`                         | D7–D18          |
-| 6047 | iMIP: iTIP by mail                     | Implemented, without S/MIME      | `src/ingest/mime_extract.c`, `src/store/mail_store.cpp`, `src/api/calendar_api.cpp` | D19–D23         |
-| 7986 | New iCalendar properties               | NAME and REFRESH-INTERVAL served | `src/store/calendar_store.cpp` (`feed`)                                             | D24             |
-| 7265 | jCal: iCalendar as JSON                | Inside the webmail only          | `webmail/src/ical.ts`, through ical.js                                              | none            |
-| 6868 | Parameter value encoding (`^n`, `^'`)  | Not implemented                  | none                                                                                | D25             |
-| 4791 | CalDAV                                 | Not applicable                   | the feed is a plain `.ics` file at a secret address                                 | none            |
-| 6638 | CalDAV scheduling                      | Not applicable                   | scheduling goes by mail (iMIP), not CalDAV                                          | none            |
-| 5322 | Internet message format                | Not yet mapped                   | the MIME round                                                                      |                 |
-| 2045 | MIME: message bodies                   | Not yet mapped                   | the MIME round                                                                      |                 |
-| 2046 | MIME: media types                      | Not yet mapped                   | the MIME round                                                                      |                 |
-| 2047 | MIME: encoded words in headers         | Not yet mapped                   | the MIME round                                                                      |                 |
-| 2048 | MIME: registration procedures          | Not yet mapped                   | the MIME round                                                                      |                 |
-| 2049 | MIME: conformance                      | Not yet mapped                   | the MIME round                                                                      |                 |
-| 2231 | MIME parameter values: charset, splits | Not yet mapped                   | the MIME round                                                                      |                 |
-| 2183 | Content-Disposition                    | Not yet mapped                   | the MIME round                                                                      |                 |
-| 2387 | multipart/related                      | Not yet mapped                   | the MIME round                                                                      |                 |
-| 2392 | cid: and mid: URLs                     | Not yet mapped                   | the MIME round                                                                      |                 |
-| 3676 | format=flowed                          | Not yet mapped                   | the MIME round                                                                      |                 |
-| 6530 | Internationalized email: overview      | Not yet mapped                   | the MIME round                                                                      |                 |
-| 6531 | SMTPUTF8                               | Not yet mapped                   | the MIME round                                                                      |                 |
-| 6532 | Internationalized email headers        | Not yet mapped                   | the MIME round                                                                      |                 |
-| 3464 | Delivery status notifications          | Not yet mapped                   | the MIME round                                                                      |                 |
-| 6522 | multipart/report                       | Not yet mapped                   | the MIME round                                                                      |                 |
-| 8098 | Message disposition notifications      | Not yet mapped                   | the MIME round                                                                      |                 |
-| 2369 | List-* header fields                   | Not yet mapped                   | the MIME round                                                                      |                 |
-| 8058 | One-click unsubscribe                  | Not yet mapped                   | the MIME round                                                                      |                 |
-| 3834 | Automatic responses                    | Not yet mapped                   | the MIME round                                                                      |                 |
-| 6068 | mailto: URIs                           | Not yet mapped                   | the MIME round                                                                      |                 |
-| 5321 | SMTP                                   | The gateway's job                | the SMTP gateway and the relay                                                      |                 |
-| 3463 | Enhanced status codes                  | The gateway's job                | the SMTP gateway and the relay                                                      |                 |
-| 7208 | SPF                                    | The gateway's job                | the gateway checks it; the canister relies on it (D21)                              |                 |
-| 6376 | DKIM                                   | The gateway's job                | the gateway                                                                         |                 |
-| 7489 | DMARC                                  | The gateway's job                | the gateway; not checked for invitations (D21)                                      |                 |
-| 8601 | Authentication-Results                 | The gateway's job                | the gateway                                                                         |                 |
-| 8617 | ARC                                    | The gateway's job                | the gateway                                                                         |                 |
-| 9110 | HTTP semantics                         | Not yet mapped                   | the feed's `http_request` in `src/api/calendar_api.cpp`                             |                 |
-| 9111 | HTTP caching                           | Not yet mapped                   | the feed's `Cache-Control: no-cache`                                                |                 |
+| RFC  | Protocol                               | Status                           | Where                                                                               | Deviations     |
+|------|----------------------------------------|----------------------------------|-------------------------------------------------------------------------------------|----------------|
+| 5545 | iCalendar                              | Implemented, a subset            | `src/store/calendar_store.cpp`, `src/ingest/invitation.cpp`, `webmail/src/ical.ts`  | D1–D6, D26–D28 |
+| 5546 | iTIP: scheduling methods               | REQUEST, REPLY, CANCEL           | `src/ingest/invitation.cpp`, `src/store/calendar_store.cpp`                         | D7–D18         |
+| 6047 | iMIP: iTIP by mail                     | Implemented, without S/MIME      | `src/ingest/mime_extract.c`, `src/store/mail_store.cpp`, `src/api/calendar_api.cpp` | D19–D23        |
+| 7986 | New iCalendar properties               | NAME and REFRESH-INTERVAL served | `src/store/calendar_store.cpp` (`feed`)                                             | D24            |
+| 7265 | jCal: iCalendar as JSON                | Inside the webmail only          | `webmail/src/ical.ts`, through ical.js                                              | none           |
+| 6868 | Parameter value encoding (`^n`, `^'`)  | Not implemented                  | none                                                                                | D25            |
+| 4791 | CalDAV                                 | Not applicable                   | the feed is a plain `.ics` file at a secret address                                 | none           |
+| 6638 | CalDAV scheduling                      | Not applicable                   | scheduling goes by mail (iMIP), not CalDAV                                          | none           |
+| 5322 | Internet message format                | Not yet mapped                   | the MIME round                                                                      |                |
+| 2045 | MIME: message bodies                   | Not yet mapped                   | the MIME round                                                                      |                |
+| 2046 | MIME: media types                      | Not yet mapped                   | the MIME round                                                                      |                |
+| 2047 | MIME: encoded words in headers         | Not yet mapped                   | the MIME round                                                                      |                |
+| 2048 | MIME: registration procedures          | Not yet mapped                   | the MIME round                                                                      |                |
+| 2049 | MIME: conformance                      | Not yet mapped                   | the MIME round                                                                      |                |
+| 2231 | MIME parameter values: charset, splits | Not yet mapped                   | the MIME round                                                                      |                |
+| 2183 | Content-Disposition                    | Not yet mapped                   | the MIME round                                                                      |                |
+| 2387 | multipart/related                      | Not yet mapped                   | the MIME round                                                                      |                |
+| 2392 | cid: and mid: URLs                     | Not yet mapped                   | the MIME round                                                                      |                |
+| 3676 | format=flowed                          | Not yet mapped                   | the MIME round                                                                      |                |
+| 6530 | Internationalized email: overview      | Not yet mapped                   | the MIME round                                                                      |                |
+| 6531 | SMTPUTF8                               | Not yet mapped                   | the MIME round                                                                      |                |
+| 6532 | Internationalized email headers        | Not yet mapped                   | the MIME round                                                                      |                |
+| 3464 | Delivery status notifications          | Not yet mapped                   | the MIME round                                                                      |                |
+| 6522 | multipart/report                       | Not yet mapped                   | the MIME round                                                                      |                |
+| 8098 | Message disposition notifications      | Not yet mapped                   | the MIME round                                                                      |                |
+| 2369 | List-* header fields                   | Not yet mapped                   | the MIME round                                                                      |                |
+| 8058 | One-click unsubscribe                  | Not yet mapped                   | the MIME round                                                                      |                |
+| 3834 | Automatic responses                    | Not yet mapped                   | the MIME round                                                                      |                |
+| 6068 | mailto: URIs                           | Not yet mapped                   | the MIME round                                                                      |                |
+| 5321 | SMTP                                   | The gateway's job                | the SMTP gateway and the relay                                                      |                |
+| 3463 | Enhanced status codes                  | The gateway's job                | the SMTP gateway and the relay                                                      |                |
+| 7208 | SPF                                    | The gateway's job                | the gateway checks it; the canister relies on it (D21)                              |                |
+| 6376 | DKIM                                   | The gateway's job                | the gateway                                                                         |                |
+| 7489 | DMARC                                  | The gateway's job                | the gateway; not checked for invitations (D21)                                      |                |
+| 8601 | Authentication-Results                 | The gateway's job                | the gateway                                                                         |                |
+| 8617 | ARC                                    | The gateway's job                | the gateway                                                                         |                |
+| 9110 | HTTP semantics                         | Not yet mapped                   | the feed's `http_request` in `src/api/calendar_api.cpp`                             |                |
+| 9111 | HTTP caching                           | Not yet mapped                   | the feed's `Cache-Control: no-cache`                                                |                |
 
 ## RFC 5545, iCalendar
 
@@ -66,7 +66,7 @@ Three writers and readers share it: the canister reads invitations (`invitation.
 | 3.3.6       | DURATION                                         | `parse_duration`                                          | `test_invitation.py::test__all_day_and_other_spans`                                                                |
 | 3.3.10      | RECUR: the rules that always reach a next date   | `read_repeat`, `is_weekdays`                              | `test_invitation.py::test__a_repeat_is_kept`, `test__anything_else_is_mail_like_any_other`                         |
 | 3.3.11      | TEXT escaping                                    | `text_value`, `plain_text`, `clean_text`                  | `test_invitation.py::test__accepting_sends_the_answer_to_the_organizer`                                            |
-| 3.3.14      | UTC-OFFSET, at most 14 hours                     | `is_offset`                                               | `test_invitation.py::test__anything_else_is_mail_like_any_other`                                                   |
+| 3.3.14      | UTC-OFFSET; here at most 14 hours (D28)          | `is_offset`                                               | `test_invitation.py::test__anything_else_is_mail_like_any_other`                                                   |
 | 3.4         | One VCALENDAR, components nest                   | `parse`, `invalid_block`                                  | `test_calendar.py::test__a_block_that_is_not_one_event_is_refused`                                                 |
 | 3.6.1       | VEVENT: UID, DTSTAMP, DTSTART, DTEND or DURATION | `read_times`, `read_event`, `invalid_event`; `buildEvent` | `test_invitation.py::test__all_day_and_other_spans`                                                                |
 | 3.6.5       | VTIMEZONE: STANDARD and DAYLIGHT, yearly rules   | `zone_of`, `read_yearly`, `day_in_1970`                   | `test_invitation.py::test__a_time_zone_is_kept_with_its_event`, `test__a_zone_is_written_anew`                     |
@@ -152,3 +152,4 @@ The canister is an attendee for invitations that come by mail, and an organizer 
 | D25 | 6868         | Parameter values are kept as written, `^` encoding and all                                                                         | Only addresses and PARTSTAT are read from parameters                                      |
 | D26 | 5545 3.2.19  | A member's event may name a TZID it sends no VTIMEZONE for; the feed and a REQUEST then lack that zone                             | `mail_cal_put` checks the block's shape, not its zones; the webmail writes UTC times only |
 | D27 | 5545 3.6.1   | A member's event may lack DTSTAMP or DTSTART, which the feed (no METHOD) and a REQUEST require                                     | `mail_cal_put` checks the block's shape; the webmail always writes both                   |
+| D28 | 5545 3.3.14  | A UTC-OFFSET of more than 14 hours refuses the invitation's VTIMEZONE, though the grammar allows up to 23                          | No zone is further from UTC: a larger offset is an error                                  |

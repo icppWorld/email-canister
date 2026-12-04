@@ -368,7 +368,8 @@ std::string day_in_1970(const Yearly &rule) {
 }
 
 // A VTIMEZONE written anew: its STANDARD and DAYLIGHT observances, each with
-// DTSTART, TZOFFSETFROM, TZOFFSETTO and a yearly RRULE (RFC 5545 3.6.5)
+// DTSTART, TZOFFSETFROM and TZOFFSETTO, and an RRULE, if it has one, that is
+// yearly (RFC 5545 3.6.5)
 std::optional<InvitationZone> zone_of(const Component &zone,
                                       const std::string &name) {
   InvitationZone out;
@@ -470,7 +471,8 @@ struct Repeat {
 
 // How an event that starts at `start` repeats, written anew, or nullopt. Only
 // rules that always come to a next date are taken, as a reader looks for it
-// without end (RFC 5545 3.3.10, 3.8.5.3). UNTIL has the start's form.
+// without end (RFC 5545 3.3.10, 3.8.5.3). UNTIL is in UTC, or in local time
+// for a floating start, or a DATE for an all-day one.
 std::optional<Repeat> read_repeat(const std::string &value, const When &start) {
   const std::array<const char *, 9> names = {
       "FREQ",    "INTERVAL",   "COUNT",    "UNTIL", "BYDAY",
@@ -593,7 +595,8 @@ std::string address_of(const Line *line) {
 }
 
 // How the event repeats, if it does: the lines after its times, and its span.
-// One RRULE (RFC 5545 3.8.5.3), and EXDATEs in the start's form (3.8.5.1).
+// One RRULE (RFC 5545 3.8.5.3), and EXDATEs of the start's value type, DATE or
+// DATE-TIME (3.8.5.1).
 bool read_repeats(const Component &calendar, const Component &event,
                   const When &start, Invitation &out) {
   // A date of a repeat does not repeat itself
