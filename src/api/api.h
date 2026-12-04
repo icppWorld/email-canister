@@ -20,6 +20,9 @@ void ingest_merge() WASM_SYMBOL_EXPORTED("canister_update ingest_merge");
 void ingest_clean() WASM_SYMBOL_EXPORTED("canister_update ingest_clean");
 void ingest_upgrade_file()
     WASM_SYMBOL_EXPORTED("canister_update ingest_upgrade_file");
+// The transform of the canister's DKIM key fetches, which the management
+// canister calls on every node
+void dkim_transform() WASM_SYMBOL_EXPORTED("canister_query dkim_transform");
 
 void admin_set_domain()
     WASM_SYMBOL_EXPORTED("canister_update admin_set_domain");

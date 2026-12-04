@@ -7,6 +7,8 @@
 #include "allowlist.h"
 #include "api.h"
 #include "dev_hooks.h"
+#include "dkim.h"
+#include "dkim_keys.h"
 #include "ic_api.h"
 #include "ic_async.h"
 #include "ingest_limits.h"
@@ -55,8 +57,57 @@ bool g_clean_turn = false;
 bool g_trap_moves = false;
 #endif
 
+// DNS-over-HTTPS resolvers (RFC 8484) that a DKIM key must come from alike:
+// two operators, so that neither alone decides which key a domain has
+const std::array<const char *, 2> k_resolvers = {
+    "https://cloudflare-dns.com/dns-query", "https://dns.quad9.net/dns-query"};
+// Of a DoH response: a key of 4096 bits is about 800 bytes of TXT
+const uint64_t k_max_doh_bytes = 8192;
+
 void arm_after(uint64_t delay_ns);
 void schedule(uint64_t delay_ns);
+
+// Fetches the key a parse waits for and records it, or none: when the
+// resolvers do not agree, or one fails, the parse goes on without it, and the
+// key is fetched again after a while
+IC_Task<void> fetch_key(dkim::KeyName name) {
+  const std::string query = dkim::txt_query(name);
+  std::optional<dkim::Answer> first;
+  bool agree = !query.empty();
+  for (size_t i = 0; agree && i < k_resolvers.size(); ++i) {
+    IC_HttpOutcallRequest request;
+    request.url = std::string(k_resolvers[i]) + "?dns=" + query;
+    request.headers = {{"Accept", "application/dns-message"}};
+    request.max_response_bytes = k_max_doh_bytes;
+    request.transform_method = "dkim_transform";
+    request.pricing_version = 2;
+    IC_CallResult<IC_HttpOutcallResponse> result =
+        co_await IC_Management::http_request(std::move(request));
+    dkim::Answer answer;
+    if (result) {
+      answer.status = result->status == 200 ? 200 : 404;
+      answer.text.assign(result->body.begin(), result->body.end());
+      if (result->status != 200 && result->status != 404) answer.status = 502;
+    }
+    if (!first) first = answer;
+    agree = answer.status != 502 && answer.status == first->status &&
+            answer.text == first->text;
+  }
+  std::string record;
+  if (agree && first->status == 200) {
+    // The DKIM record, where the name has other text too
+    size_t at = 0;
+    while (at <= first->text.size()) {
+      const size_t end =
+          std::min(first->text.find('\n', at), first->text.size());
+      const std::string line = first->text.substr(at, end - at);
+      if (record.empty() || line.rfind("v=DKIM1", 0) == 0) record = line;
+      if (line.rfind("v=DKIM1", 0) == 0) break;
+      at = end + 1;
+    }
+  }
+  dkim::remember(name, record, static_cast<int64_t>(IC_API::time()));
+}
 
 void on_timer() {
   g_armed = false;
@@ -222,6 +273,9 @@ IC_Async ingest_pump_async() {
         not_run = !attempted;
         store::record_parse_failure(mailbox, id, result.error().to_string(),
                                     attempted);
+      } else if (const std::optional<dkim::KeyName> key = dkim::take_wanted()) {
+        // The parse gave its attempt back: it comes again with the key
+        co_await fetch_key(*key);
       } else if (store::merge_due(mailbox, k_merge_every)) {
         IC_CallResult<IC_CallReply> merged =
             co_await IC_Call::unbounded_wait(self, "ingest_merge",
@@ -307,6 +361,19 @@ void ingest_process() {
   }
   dev_record_cost(__func__);
   ic_api.to_wire();
+}
+
+void dkim_transform() {
+  IC_API ic_api(CanisterQuery{std::string(__func__)}, false);
+  IC_HttpTransformArgs args;
+  ic_api.from_wire(args);
+  const __uint128_t status = args.response.status;
+  const dkim::Answer answer = dkim::txt_answer(
+      status > 999 ? 0 : static_cast<uint64_t>(status), args.response.body);
+  IC_HttpOutcallResponse out;
+  out.status = answer.status;
+  out.body.assign(answer.text.begin(), answer.text.end());
+  ic_api.to_wire(out);
 }
 
 void ingest_upgrade_file() {

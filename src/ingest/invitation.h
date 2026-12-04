@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -55,13 +56,17 @@ struct CalendarPart {
   // reader. An event that repeats comes with the dates of it that differ.
   std::optional<Invitation> invitation;
   // The answer in a REPLY for the whole of one event, from the guest's own
-  // address, delivered by that address's own domain; not one for
-  // one date of a repeat, or one in which the sender answers for someone else
+  // address, delivered by that address's own domain or signed by a domain
+  // aligned with it; not one for one date of a repeat, or one in which the
+  // sender answers for someone else
   std::optional<Reply> reply;
 };
 
+// `signed_by_own` tells, when it is asked, whether the message has a valid
+// DKIM signature aligned with the sender's domain (RFC 6376, RFC 7489 3.1.1)
 CalendarPart read_calendar(const std::string &ics, const std::string &sender,
-                           const std::string &domain);
+                           const std::string &domain,
+                           const std::function<bool()> &signed_by_own);
 
 // With a to z in upper case
 std::string upper_ascii(std::string s);

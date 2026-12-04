@@ -8,6 +8,8 @@
 #include "allowlist.h"
 #include "calendar_store.h"
 #include "db.h"
+#include "dkim.h"
+#include "dkim_keys.h"
 #include "ic_api.h"
 #include "invitation.h"
 #include "mime_extract.h"
@@ -266,14 +268,34 @@ Claim claim_parse(int64_t max_attempts, int64_t now_ns, int64_t defer_ns,
 // to, delivered by a named domain, whose SPF the gateway checks: an empty
 // envelope sender is anyone's. It stands in for the originator check of RFC
 // 6047 3, which has no S/MIME here.
-static ingest::CalendarPart calendar_in(const MimeSummary &summary,
-                                        const std::string &envelope_from) {
+// A REPLY that its envelope domain does not vouch for counts when the message,
+// `raw`, has a DKIM signature aligned with its From domain. `wanted` is the
+// key the signature needs, when it is not known yet: nothing is read then.
+static ingest::CalendarPart
+calendar_in(const MimeSummary &summary, const std::string &envelope_from,
+            std::string_view raw = {},
+            std::optional<dkim::KeyName> *wanted = nullptr) {
   if (summary.calendar == nullptr || summary.sender_address == nullptr ||
       !valid_address(summary.sender_address) || !valid_address(envelope_from))
     return {};
-  return ingest::read_calendar(
-      summary.calendar, summary.sender_address,
-      envelope_from.substr(envelope_from.rfind('@') + 1));
+  const std::string sender = summary.sender_address;
+  const auto signed_by_own = [&] {
+    if (wanted == nullptr) return false;
+    const auto now_ns = static_cast<int64_t>(IC_API::time());
+    dkim::KeyName missing;
+    const dkim::Result result = dkim::verify(
+        raw, ingest::lower_ascii(sender.substr(sender.rfind('@') + 1)),
+        now_ns / 1'000'000'000,
+        [&](const dkim::KeyName &name) { return dkim::cached(name, now_ns); },
+        missing);
+    if (result == dkim::Result::NeedKey) *wanted = missing;
+    return result == dkim::Result::Pass;
+  };
+  ingest::CalendarPart out = ingest::read_calendar(
+      summary.calendar, sender,
+      envelope_from.substr(envelope_from.rfind('@') + 1), signed_by_own);
+  return wanted != nullptr && wanted->has_value() ? ingest::CalendarPart{}
+                                                  : out;
 }
 
 // The attempt claimed for message `id`, if it is still the one claimed
@@ -346,6 +368,8 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
   }
   MimeSummary summary;
   bool parsed = false;
+  ingest::CalendarPart calendar;
+  std::optional<dkim::KeyName> wanted;
   { // the read ends here, with the pointers into its row
     db::Stmt body(box.file, "SELECT raw FROM bodies WHERE id = ?");
     if (!body || !body.integer(1, id).row()) return false;
@@ -361,9 +385,22 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
 #endif
 
     parsed = mime_extract(raw == nullptr ? "" : raw, raw_size, &summary) == 0;
+    // Only mail in the Inbox adds to the calendar
+    if (parsed && folder == Inbox)
+      calendar = calendar_in(summary, envelope_from,
+                             std::string_view(raw == nullptr ? "" : raw,
+                                              raw == nullptr ? 0 : raw_size),
+                             &wanted);
   }
   if (!parsed) {
     return quarantine(box, id, attempts, "the message cannot be parsed");
+  }
+  if (wanted) {
+    // The parse waits, without counting this attempt, for the pump to fetch
+    // the key
+    mime_summary_free(&summary);
+    dkim::want(*wanted);
+    return give_back_parse_attempt(mailbox, id);
   }
   const std::string subject = or_empty(summary.subject);
   const std::string sender = or_empty(summary.sender);
@@ -372,10 +409,6 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
   const std::string preview = make_preview(text.c_str());
   const int64_t sent_at = summary.sent_at_seconds;
   const int64_t attachments = summary.attachments;
-  // Only mail in the Inbox adds to the calendar
-  const ingest::CalendarPart calendar =
-      folder == Inbox ? calendar_in(summary, envelope_from)
-                      : ingest::CalendarPart{};
   mime_summary_free(&summary);
   // Mail from a blocked From address goes to Spam, as the move sends mail
   // from a blocked envelope sender there, unless a member put it in the
