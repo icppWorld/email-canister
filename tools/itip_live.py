@@ -36,9 +36,10 @@ ROOT = Path(__file__).resolve().parent.parent
 DID = ROOT / "src" / "email-canister.did"
 DEPLOYMENTS = Path.home() / ".config" / "email-canister" / "deployments"
 UID_PREFIX = "itip-live-"
-# Every test event starts this many seconds into an hour: an invitation the
-# guest stores under a uid of its own is found by its start and organizer
-MARK = 13 * 60 + 37
+# Every test event starts this many seconds into a minute, the minute its
+# run began: an invitation the guest stores under a uid of its own is found by
+# its start and organizer, and no other run's has the same start
+MARK = 37
 POLL_S = 10.0
 SETTLE_S = 30.0  # after a message is in the Inbox, for what it changes
 SKIPPED = (
@@ -383,15 +384,22 @@ class Icp:  # pylint: disable=too-few-public-methods
         cmd += ["--network", self.network, "--identity", self.identity]
         cmd += ["--candid", str(DID), "--json"] + (["--query"] if query else [])
         err = ""
-        for _ in range(3 if query else 1):
-            done = subprocess.run(
-                cmd, capture_output=True, text=True, check=False, timeout=120
-            )
-            if done.returncode == 0:
-                values = parse_candid(json.loads(done.stdout)["response_candid"])
-                return values[0] if values else None
-            err = (done.stderr.strip().splitlines() or [f"exit {done.returncode}"])[-1]
-            time.sleep(3)
+        tries = 3 if query else 1
+        for attempt in range(tries):
+            try:
+                done = subprocess.run(
+                    cmd, capture_output=True, text=True, check=False, timeout=60
+                )
+            except (OSError, subprocess.TimeoutExpired) as e:
+                err = str(e)
+            else:
+                if done.returncode == 0:
+                    values = parse_candid(json.loads(done.stdout)["response_candid"])
+                    return values[0] if values else None
+                lines = done.stderr.strip().splitlines()
+                err = (lines or [f"exit {done.returncode}"])[-1]
+            if attempt + 1 < tries:
+                time.sleep(3)
         raise CheckError(f"{dep.name} {method}: {err}")
 
 
@@ -422,7 +430,7 @@ def is_test_event(event: Event, addresses: List[str]) -> bool:
     organizer, as a guest stores it under a uid of its own"""
     if event.organizer is None:
         return event.uid.startswith(UID_PREFIX)
-    return event.starts % 3600 == MARK and event.organizer in addresses
+    return event.starts % 60 == MARK and event.organizer in addresses
 
 
 class Checks:
@@ -443,8 +451,8 @@ class Checks:
         self.deadline = time.monotonic() + total_s
         self.results: List[Tuple[str, str]] = []
         self.run_id = time.strftime("%Y%m%d%H%M%S", time.gmtime())
-        # Two hours from six days on, each at MARK into its hour
-        base = (int(time.time()) // 3600 + 6 * 24) * 3600 + MARK
+        # Six days on, at MARK into this minute, and an hour later
+        base = int(time.time()) // 60 * 60 + 6 * 86400 + MARK
         self.starts = {"D31": base, "D30": base + 3600}
 
     def log(self, msg: str) -> None:
@@ -469,14 +477,16 @@ class Checks:
             time.sleep(max(min(POLL_S, end - time.monotonic()), 0))
 
     def events(self, dep: Deployment) -> Iterator[Event]:
-        """Every event of the mailbox in the test window"""
+        """Every event of the mailbox from a year ago, also an earlier run's
+        that was stopped before its cleanup, to two months on"""
         now = int(time.time())
         cursor = "null"
         while True:
             page = self.icp.call(
                 dep,
                 "mail_cal_list",
-                f"({candid_text(dep.local)}, record {{ from = {now - 86400} : nat64; "
+                f"({candid_text(dep.local)}, record {{ "
+                f"from = {now - 400 * 86400} : nat64; "
                 f"to = {now + 60 * 86400} : nat64; cursor = {cursor}; "
                 "limit = 200 : nat64 })",
                 query=True,

@@ -20,7 +20,7 @@ A release is a zip that a deployment vendors: the backend wasm built reproducibl
    ```bash
    gh workflow run release.yml -f tag=vX.Y.Z
    ```
-   The workflow refuses to run unless the tag matches `version.txt`, the release notes exist, it runs on `main`, and CI passed that commit: either the `cicd` push run on it, or, while that run has not ended, the pull request's run of the same tree. The merge commit's tree must be the pull request head's, so the branch must hold the head of `main` when it is merged; otherwise wait for the push run and start the release again. A push run that failed stops it. It refuses to publish when the release notes do not name the wasm sha256 and the webmail `dist` hash it built.
+   The workflow refuses to run unless the tag matches `version.txt`, the release notes exist, it runs on `main`, and CI passed that commit: either the `cicd` push run on it, or, while that run has not ended, the pull request's run of the same tree. The merge commit's tree must be the pull request head's, so the branch must hold the head of `main` when it is merged; otherwise wait for the push run and start the release again. A push run that failed before the release started stops it; one that fails after the release is published is handled as under [If something goes wrong](#if-something-goes-wrong). It refuses to publish when the release notes do not name the wasm sha256 and the webmail `dist` hash it built.
 6. Check the published release:
    - the title carries the wasm sha256;
    - the zip, the bare wasm and its `.sha256` are attached;

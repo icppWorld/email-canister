@@ -61,7 +61,7 @@ jobs:
           tree=$(git rev-parse 'HEAD^{tree}')
           head=$(git rev-parse -q --verify 'HEAD^2') || { echo "cicd on $GITHUB_SHA: not run, and it merges no pull request"; exit 1; }
           test "$(git rev-parse "$head^{tree}")" = "$tree" || { echo "cicd on $GITHUB_SHA: not run, and its tree is not the pull request head's"; exit 1; }
-          scripts/passed-tree.sh "$tree" || { echo "cicd on $GITHUB_SHA: not run, and no run of $head passed its tree"; exit 1; }
+          scripts/passed-tree.sh "$tree" || { echo "cicd on $GITHUB_SHA: not run, and scripts/passed-tree.sh did not accept a run of $head (its reason above)"; exit 1; }
 
   release:
     needs: check

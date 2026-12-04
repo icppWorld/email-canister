@@ -142,7 +142,7 @@ def test__empty_summary(live: ModuleType, ics: str, empty: bool) -> None:
 
 def test__which_events_are_ours(live: ModuleType) -> None:
     ours = ["claude@a.example", "claude@b.example"]
-    marked = 1_765_000_000 // 3600 * 3600 + live.MARK
+    marked = 1_765_000_000 // 60 * 60 + live.MARK
 
     def event(uid: str, starts: int, organizer: Optional[str]) -> Any:
         invitation = (
@@ -307,7 +307,7 @@ def test__cleanup_before_and_after_a_failed_check(
     live: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
     icp = FakeIcp(live, fails=("mail_cal_invite",))
-    marked = 1_765_000_000 // 3600 * 3600 + live.MARK
+    marked = 1_765_000_000 // 60 * 60 + live.MARK
     icp.calendars["one-mail"] = [
         {"uid": "itip-live-old-d31", "vevent": "", "starts": 1},  # an earlier run's
         {"uid": "lunch", "vevent": "", "starts": marked},
@@ -356,3 +356,41 @@ def test__a_failed_cleanup_is_reported(
     c = checks(live, FakeIcp(live, fails=("mail_cal_list",)))
     assert c.run() is False
     assert "FAIL  cleanup: one-mail mail_cal_list: refused" in capsys.readouterr().out
+
+
+def test__a_call_that_hangs_or_cannot_start_is_a_check_error(
+    live: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slept: List[float] = []
+    monkeypatch.setattr(live.time, "sleep", slept.append)
+    dep = live.Deployment(
+        "one-mail", "aaaaa-bbbbb-ccccc-ddddd-cai", "claude@one.example"
+    )
+
+    def hangs(*args: Any, **kwargs: Any) -> Any:
+        raise live.subprocess.TimeoutExpired(args[0], 60)
+
+    monkeypatch.setattr(live.subprocess, "run", hangs)
+    with pytest.raises(live.CheckError, match="one-mail mail_list: Command"):
+        live.Icp("claude-mail-test").call(dep, "mail_list", "()", query=True)
+    # Three tries, with a pause between them, none after the last
+    assert slept == [3, 3]
+
+    def missing(*args: Any, **kwargs: Any) -> Any:
+        raise FileNotFoundError("icp")
+
+    monkeypatch.setattr(live.subprocess, "run", missing)
+    with pytest.raises(live.CheckError, match="one-mail mail_send: icp"):
+        live.Icp("claude-mail-test").call(dep, "mail_send", "()")
+
+
+def test__each_run_starts_its_events_in_a_minute_of_its_own(
+    live: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    starts = []
+    for now in (1_765_000_000, 1_765_000_060):
+        monkeypatch.setattr(live.time, "time", lambda now=now: float(now))
+        c = checks(live, FakeIcp(live))
+        starts.append(c.starts)
+        assert all(start % 60 == live.MARK for start in c.starts.values())
+    assert not set(starts[0].values()) & set(starts[1].values())
