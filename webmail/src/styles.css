@@ -80,7 +80,10 @@ button.icon-button:not(.primary) {
   border-color: transparent;
   background: transparent;
 }
-button.icon-button:not(.primary):hover:not(:disabled) {
+/* No more specific than button.icon-button, so that a place's own hover,
+   selected or pressed tint (the rail's, the view switch's, the banner's)
+   still wins */
+button.icon-button:hover:where(:not(.primary, :disabled)) {
   background: var(--surface-muted);
 }
 input,

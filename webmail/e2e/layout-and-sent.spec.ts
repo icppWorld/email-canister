@@ -118,7 +118,7 @@ test('the navigation, beside the page, holds the folders, with the account at it
   )
   await accountSummary(navigation).click()
   const items = account(navigation).locator('.menu-items')
-  await expect(items.locator('> *')).toHaveText([
+  await expect(items.locator(':scope > *')).toHaveText([
     `alice@${DOMAIN}`,
     /^[\d.]+ [KMG]?B of [\d.]+ [KMG]B used$/,
     EXPORT,
@@ -267,6 +267,17 @@ test('folded, the navigation is a rail of folder icons beside the page, never ov
   await expect(inbox).toHaveAttribute('title', 'Inbox')
   await inbox.click()
   await expect(barTitle(page)).toHaveText('Inbox')
+  // A hovered folder takes the selected one's tint, which the one shown
+  // keeps under the pointer: the icon buttons' own hover does not hide them
+  const selected = await roleColour(page, '--selected')
+  const tint = (button: Locator) =>
+    button.evaluate((b) => getComputedStyle(b).backgroundColor)
+  const spam = folders.getByRole('button', { name: 'Spam', exact: true })
+  for (const button of [spam, inbox]) {
+    await button.hover()
+    await expect.poll(() => tint(button)).toBe(selected)
+  }
+  await page.mouse.move(600, 400)
   // ☰ never opens a drawer over the page wider than a phone
   await expect(drawer(page)).toHaveCount(0)
 
@@ -347,8 +358,12 @@ test("at a wider width the list's bar spans the reader too, a ticked box makes i
 test('a menu gives the focus back to its button, and closes when the focus leaves it or the window changes size', async ({
   browser,
 }) => {
+  // Mail to list, so that the ⋮ has an item that is not disabled
+  deliver({ subject: 'Focused whimbrel', body: '<p>A whimbrel.</p>' })
+  await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
   await expect(page.getByTestId('address')).toHaveText(`alice@${DOMAIN}`)
+  await expect(messageRow(page, 'Focused whimbrel')).toBeVisible()
   const more = menu(page, 'List actions')
   const listItem = more.getByRole('button', { name: 'Select messages' })
 
