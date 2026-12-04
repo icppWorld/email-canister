@@ -114,12 +114,20 @@ def blob_of(output: str, field: str) -> bytes:
     bytes as they are"""
     found = re.search(rf'\b{field} = blob "((?:[^"\\]|\\.)*)"', output)
     assert found, f"no {field} in {output[:500]}"
+    return unescaped(found.group(1))
+
+
+def unescaped(quoted: str) -> bytes:
+    """A quoted blob or text in a reply, with icp's escapes undone: \\xx,
+    \\n and the like, and \\u{...}"""
     out = bytearray()
-    for escape, plain in re.findall(
-        r"\\([0-9a-fA-F]{2}|[nrt\"'\\])|([^\\]+)", found.group(1)
+    for escape, code, plain in re.findall(
+        r"\\([0-9a-fA-F]{2}|[nrt\"'\\])|\\u\{([0-9a-fA-F]+)\}|([^\\]+)", quoted
     ):
         if plain:
             out += plain.encode()
+        elif code:
+            out += chr(int(code, 16)).encode()
         elif escape in BLOB_ESCAPES:
             out += BLOB_ESCAPES[escape]
         else:

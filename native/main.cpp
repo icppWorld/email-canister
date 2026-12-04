@@ -19,7 +19,8 @@ int main() {
   test_export(mock_ic);
   test_folders(mock_ic);
   test_retention(mock_ic); // after test_folders, which registers ingest_clean
-  test_check(mock_ic);     // last: it leaves every mailbox held
+  test_calendar(mock_ic);
+  test_check(mock_ic); // last: it leaves every mailbox held
 
   return mock_ic.test_summary();
 }

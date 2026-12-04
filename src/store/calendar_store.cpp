@@ -178,6 +178,8 @@ bool drop_unused_zones(sqlite3 *file) {
   return drop && drop.done();
 }
 
+} // namespace
+
 // Folds a line we write ourselves at 75 octets, as RFC 5545 3.1 asks, without
 // splitting a UTF-8 character. Where no character starts in the room, as in
 // bytes that are not UTF-8, it cuts where the room ends.
@@ -199,6 +201,8 @@ void append_line(std::string &out, std::string_view line) {
   out.append("\r\n");
 }
 
+namespace {
+
 // A TEXT value, escaped (RFC 5545 3.3.11)
 std::string text_value(std::string_view s) {
   std::string out;
@@ -215,6 +219,22 @@ std::string block_of(const std::vector<std::string> &lines) {
   for (const std::string &line : lines)
     append_line(out, line);
   out.resize(out.size() - 2);
+  return out;
+}
+
+// A stored block as it is served: folded anew at 75 octets (RFC 5545 3.1),
+// whatever folding its writer chose, such as the 76-octet continuation lines
+// of the webmail's ical.js (docs/protocols.md, D6)
+std::string refolded(const std::string &block) {
+  return block_of(unfolded(lines_of(block)));
+}
+
+// A stored block with its lines unfolded, joined by CRLF: a property is found
+// whole, wherever its writer folded it
+std::string unfolded_block(const std::string &block) {
+  std::string out;
+  for (const std::string &line : unfolded(lines_of(block)))
+    out.append(out.empty() ? "" : "\r\n").append(line);
   return out;
 }
 
@@ -286,6 +306,33 @@ properties_of(const std::vector<std::string> &lines) {
       out.emplace_back(i, std::move(*parts));
   }
   return out;
+}
+
+// Why an event, one VEVENT block, would leave the feed or an invitation of it
+// invalid, or empty. It must have one DTSTAMP and one DTSTART, as a calendar
+// without METHOD asks (RFC 5545 3.6.1), and a VTIMEZONE among `zones` for
+// each TZID it names (RFC 5545 3.2.19).
+std::string incomplete_event(const Event &event,
+                             const std::vector<TimeZone> &zones) {
+  int stamps = 0;
+  int starts = 0;
+  for (const auto &property : properties_of(unfolded(lines_of(event.vevent)))) {
+    const Parts &parts = property.second;
+    stamps += parts.name == "DTSTAMP" ? 1 : 0;
+    starts += parts.name == "DTSTART" ? 1 : 0;
+    for (const std::string &param : parts.params) {
+      if (ingest::upper_ascii(param.substr(0, 5)) != "TZID=") continue;
+      std::string tzid = param.substr(5);
+      if (tzid.size() >= 2 && tzid.front() == '"' && tzid.back() == '"')
+        tzid = tzid.substr(1, tzid.size() - 2);
+      if (std::none_of(zones.begin(), zones.end(),
+                       [&](const TimeZone &z) { return z.tzid == tzid; }))
+        return "the event names a time zone it sends no VTIMEZONE for: " + tzid;
+    }
+  }
+  if (stamps != 1) return "the event must have one DTSTAMP";
+  if (starts != 1) return "the event must have one DTSTART";
+  return "";
 }
 
 // The start of a calendar sent by mail, ending in CRLF: PRODID, VERSION and
@@ -514,8 +561,8 @@ std::optional<std::vector<std::string>> stored_lines(sqlite3 *file,
 }
 
 // Each zone stored for the feed's events is served once (RFC 5545 3.2.19);
-// a member's event may name a TZID it stored no zone for (docs/protocols.md,
-// D26).
+// a member's event stored before docs/protocols.md, D26, was fixed may name a
+// TZID it stored no zone for.
 // Leaves of an invitation's zones those the feed must have right before its
 // event: not the ones `served` has, by name. One whose name another zone has
 // gets a name of its own, in `vevent` too. False when that name is taken as
@@ -667,6 +714,7 @@ std::optional<std::string> put_event(const Mailbox &box, const Event &event,
     return "the event is an invitation, which only its sender changes";
   std::string why = invalid_event(event);
   if (why.empty()) why = invalid_zones(zones);
+  if (why.empty()) why = incomplete_event(event, zones);
   if (!why.empty()) return why;
 
   MailboxWrite write(box);
@@ -904,7 +952,7 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
   select_zones.text(1, uid);
   out.ics = calendar_head(cancel ? "CANCEL" : "REQUEST");
   while (select_zones.row())
-    out.ics += select_zones.column_text(0) + "\r\n";
+    out.ics += refolded(select_zones.column_text(0)) + "\r\n";
   if (select_zones.failed()) return std::nullopt;
 
   out.title = plain_text(summary);
@@ -928,7 +976,7 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
     cancelled.push_back("END:VEVENT");
     out.ics += block_of(cancelled);
   } else {
-    out.ics += block;
+    out.ics += block_of(lines);
   }
   out.ics += "\r\nEND:VCALENDAR\r\n";
   return "";
@@ -1257,7 +1305,9 @@ Lookup feed_mailbox(const std::string &token, int64_t &id, std::string &local) {
 
 // One VCALENDAR without METHOD (RFC 5545 3.4, 3.7), named and refreshed as
 // RFC 7986 5.1 and 5.7 say, with the VTIMEZONEs stored for its events
-// (3.2.19; docs/protocols.md, D26)
+// (3.2.19), each block folded anew (3.1). An event stored before
+// docs/protocols.md, D26 and D27, were fixed may lack a zone, a DTSTAMP or a
+// DTSTART.
 std::optional<std::string> feed(sqlite3 *file, const std::string &name,
                                 int64_t now_seconds) {
   std::string out;
@@ -1275,7 +1325,7 @@ std::optional<std::string> feed(sqlite3 *file, const std::string &name,
     db::Stmt zones(file, "SELECT tzid, block FROM zones ORDER BY tzid");
     if (!zones) return std::nullopt;
     while (zones.row()) {
-      out.append(zones.column_text(1));
+      out.append(refolded(zones.column_text(1)));
       out.append("\r\n");
       served[zones.column_text(0)] = zones.column_text(1);
     }
@@ -1295,7 +1345,7 @@ std::optional<std::string> feed(sqlite3 *file, const std::string &name,
   while (events.row()) {
     block.reset();
     if (!block.integer(1, events.column_integer(0)).row()) return std::nullopt;
-    std::string text = block.column_text(0);
+    std::string text = unfolded_block(block.column_text(0));
     std::string before;
     std::vector<TimeZone> added;
     if (!events.column_is_null(1)) {
@@ -1306,9 +1356,10 @@ std::optional<std::string> feed(sqlite3 *file, const std::string &name,
         return std::nullopt;
       if (!zones_to_serve(served, *zones, text)) continue;
       for (const TimeZone &zone : *zones)
-        before += zone.block + "\r\n";
+        before += refolded(zone.block) + "\r\n";
       added = std::move(*zones);
     }
+    text = refolded(text);
     if (out.size() + before.size() + text.size() + 2 + end.size() >
         k_max_feed_bytes)
       break;

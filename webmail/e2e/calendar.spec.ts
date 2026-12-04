@@ -374,15 +374,64 @@ function ymd(months: number, day: number): string {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`
 }
 
-// Stores an event as another calendar app would have written it
+// The US zones the events below name, with the rules of today: the backend
+// takes no TZID without its VTIMEZONE (RFC 5545 3.2.19)
+const US_ZONES: Record<string, number> = {
+  'America/New_York': -5,
+  'America/Chicago': -6,
+  'America/Los_Angeles': -8,
+}
+
+function zoneBlock(tzid: string): string {
+  const hours = US_ZONES[tzid]
+  const offset = (h: number) => `-${pad(-h)}00`
+  const part = (
+    name: string,
+    start: string,
+    from: number,
+    to: number,
+    rule: string
+  ) => [
+    `BEGIN:${name}`,
+    `DTSTART:${start}`,
+    `TZOFFSETFROM:${offset(from)}`,
+    `TZOFFSETTO:${offset(to)}`,
+    `RRULE:FREQ=YEARLY;${rule}`,
+    `END:${name}`,
+  ]
+  return [
+    'BEGIN:VTIMEZONE',
+    `TZID:${tzid}`,
+    ...part(
+      'DAYLIGHT',
+      '19700308T020000',
+      hours,
+      hours + 1,
+      'BYMONTH=3;BYDAY=2SU'
+    ),
+    ...part(
+      'STANDARD',
+      '19701101T020000',
+      hours + 1,
+      hours,
+      'BYMONTH=11;BYDAY=1SU'
+    ),
+    'END:VTIMEZONE',
+  ].join('\r\n')
+}
+
+// Stores an event as another calendar app would have written it, with the
+// zones its lines name
 async function putRaw(uid: string, lines: string[], from: Date, to: Date) {
+  const named = lines.flatMap((l) => [...l.matchAll(/;TZID="?([^";:]+)/g)])
+  const tzids = [...new Set(named.map((m) => m[1]))]
   const alice = await asAlice()
   await alice.mail_cal_put('alice', {
     uid,
     vevent: ['BEGIN:VEVENT', `UID:${uid}`, ...lines, 'END:VEVENT'].join('\r\n'),
     starts: BigInt(Math.floor(from.getTime() / 1000) - 14 * 3600),
     ends: BigInt(Math.floor(to.getTime() / 1000) + 14 * 3600),
-    vtimezones: [],
+    vtimezones: tzids.map((tzid) => ({ tzid, block: zoneBlock(tzid) })),
   })
 }
 
@@ -1260,21 +1309,7 @@ async function invite(
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     `METHOD:${method}`,
-    'BEGIN:VTIMEZONE',
-    'TZID:America/New_York',
-    'BEGIN:DAYLIGHT',
-    'DTSTART:19700308T020000',
-    'TZOFFSETFROM:-0500',
-    'TZOFFSETTO:-0400',
-    'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU',
-    'END:DAYLIGHT',
-    'BEGIN:STANDARD',
-    'DTSTART:19701101T020000',
-    'TZOFFSETFROM:-0400',
-    'TZOFFSETTO:-0500',
-    'RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU',
-    'END:STANDARD',
-    'END:VTIMEZONE',
+    zoneBlock('America/New_York'),
     'BEGIN:VEVENT',
     `UID:${uid}`,
     'DTSTAMP:20261202T152400Z',

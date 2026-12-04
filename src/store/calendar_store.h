@@ -1,15 +1,17 @@
 // A mailbox's calendar: its events, the time zones they name, and the secret
 // address of its iCalendar feed. The webmail writes each event as one
 // standard VEVENT block (RFC 5545); this code checks the block's shape,
-// stores it, and joins the blocks into the feed. It never reads recurrence
-// rules or time zones. Invitations that came by mail are events too, written
-// here from what src/ingest/invitation.h keeps of them. Nothing here traps.
+// stores it, and joins the blocks into the feed, folded anew at 75 octets.
+// It never reads recurrence rules or time zones. Invitations that came by
+// mail are events too, written here from what src/ingest/invitation.h keeps
+// of them. Nothing here traps.
 
 #pragma once
 
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "allowlist.h"
@@ -64,9 +66,10 @@ std::optional<EventPage> list_events(const Mailbox &box, int64_t from,
                                      int64_t limit, size_t max_bytes);
 
 // Adds or replaces the event, with the zones it names: the block must be one
-// VEVENT whose UID line is the uid, and each zone one VTIMEZONE whose TZID
-// line is its tzid. Returns why it was refused, or nullopt when the database
-// failed; empty when it is stored. A zone no event names any more is dropped.
+// VEVENT whose UID line is the uid, with one DTSTAMP and one DTSTART, and each
+// zone one VTIMEZONE whose TZID line is its tzid, one for each TZID the event
+// names. Returns why it was refused, or nullopt when the database failed;
+// empty when it is stored. A zone no event names any more is dropped.
 std::optional<std::string> put_event(const Mailbox &box, const Event &event,
                                      const std::vector<TimeZone> &zones);
 
@@ -159,5 +162,9 @@ Lookup feed_mailbox(const std::string &token, int64_t &id, std::string &local);
 // invitation is in it once a member accepted it.
 std::optional<std::string> feed(sqlite3 *file, const std::string &name,
                                 int64_t now_seconds);
+
+// Appends `line` and a CRLF to `out`, folded at 75 octets without splitting a
+// UTF-8 character (RFC 5545 3.1)
+void append_line(std::string &out, std::string_view line);
 
 } // namespace store

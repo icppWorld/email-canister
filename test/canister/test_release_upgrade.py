@@ -162,7 +162,10 @@ def test__an_upgrade_from_the_schema_release_keeps_the_mail(
     assert "tern@birds.example" in mail("mail_blocked", "alice", "()", USER_A)
     assert 'result = "ok"' in call("admin_check", '("alice", null)')
     # Schema 5's calendar, and control.db's version 3: its feed
-    event = "BEGIN:VEVENT\\r\\nUID:kept\\r\\nSUMMARY:Kept tern\\r\\nEND:VEVENT"
+    event = (
+        "BEGIN:VEVENT\\r\\nUID:kept\\r\\nDTSTAMP:19700101T000000Z\\r\\n"
+        "DTSTART:19700101T000000Z\\r\\nSUMMARY:Kept tern\\r\\nEND:VEVENT"
+    )
     assert (
         mail(
             "mail_cal_put",
