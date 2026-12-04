@@ -123,9 +123,9 @@ const remembered = (principal: string) => stored(`mailbox:${principal}`)
 const remember = (principal: string, local: string) =>
   store(`mailbox:${principal}`, local)
 
-// Whether the navigation is pinned open beside the page, in this browser:
-// 'no' once unpinned, else it is
-const PINNED = 'navigation:pinned'
+// Whether the navigation beside the page is folded to its rail of folder
+// icons, in this browser: 'yes' once folded by ☰, else it is open
+const FOLDED = 'navigation:folded'
 
 // The light and dark versions swap with the system setting, without script
 function Logo({ large = false }: { large?: boolean }) {
@@ -296,19 +296,18 @@ export function App() {
   // Sends made here, for the Sent list alone: other folders keep their pages
   const [sends, setSends] = useState(0)
   const [draft, setDraft] = useState<Draft | null>(null)
-  // The navigation: wider than a phone, pinned open beside the page unless
-  // unpinned in this browser, and folded away and back by ☰; else the ☰
-  // drawer over the page, which gives way to a pinned panel as the page widens
-  const [pinned, setPinned] = useState(() => stored(PINNED) !== 'no')
-  const [folded, setFolded] = useState(false)
+  // The navigation: wider than a phone, beside the page, where ☰ folds it to
+  // a rail of folder icons and back, as this browser keeps; at phone width the
+  // ☰ drawer over the page, which gives way to the panel as the page widens
+  const [folded, setFolded] = useState(() => stored(FOLDED) === 'yes')
   const [drawer, setDrawer] = useState(false)
   // Where each page's bar is drawn (AppBar.tsx)
   const [head, setHead] = useState<HTMLElement | null>(null)
   const phone = usePhone()
-  const beside = !phone && pinned
-  const docked = beside && !folded
-  if (drawer && beside) setDrawer(false)
-  // The focus in a panel that goes, as when unpinned, goes to ☰
+  const docked = !phone && !folded
+  const rail = !phone && folded
+  if (drawer && !phone) setDrawer(false)
+  // The focus in a panel that goes, as when folded, goes to ☰
   const wasDocked = useRef(docked)
   useEffect(() => {
     if (
@@ -319,10 +318,9 @@ export function App() {
       focusMenu()
     wasDocked.current = docked
   }, [docked])
-  const pin = (on: boolean) => {
-    store(PINNED, on ? 'yes' : 'no')
-    setPinned(on)
-    setFolded(false)
+  const fold = () => {
+    store(FOLDED, folded ? 'no' : 'yes')
+    setFolded(!folded)
   }
   const [toast, setToast] = useState<ShownToast | null>(null)
   const toastIds = useRef(0)
@@ -586,22 +584,11 @@ export function App() {
       {deployment().brand.logo ? <Logo /> : deployment().brand.label}
     </strong>
   )
-  // The navigation, pinned beside the page or in the ☰ drawer: the
-  // mailboxes, their folders and pages, and the account's own
+  // The navigation, beside the page or in the ☰ drawer: the mailboxes, their
+  // folders and pages, and the account's own
   const navigation = (
     <>
-      <div className="navigation-head">
-        {brand}
-        {/* Wider than a phone, where there is room beside the page */}
-        {!phone && (
-          <IconButton
-            label="Pin the menu"
-            icon={pinned ? 'pinOff' : 'pin'}
-            aria-pressed={pinned}
-            onClick={() => pin(!pinned)}
-          />
-        )}
-      </div>
+      <div className="navigation-head">{brand}</div>
       {!box && (
         <p className="hint" data-testid="principal">
           {principal}
@@ -680,10 +667,50 @@ export function App() {
   const listed = box !== null && (isFolder(current) || current === 'sent')
 
   const app = (
-    <div className={docked ? 'app docked' : 'app'}>
+    <div className={docked ? 'app docked' : rail ? 'app railed' : 'app'}>
       {docked && (
         <nav className="navigation" aria-label="Navigation">
           <div className="navigation-body">{navigation}</div>
+        </nav>
+      )}
+      {/* Folded: the folders as icons, and the open mailbox's unread count */}
+      {rail && (
+        <nav className="navigation rail" aria-label="Folders">
+          <ul>
+            {box &&
+              shown &&
+              FOLDER_PAGES.map((page) => (
+                <li key={page}>
+                  <IconButton
+                    label={PAGES[page]}
+                    // The count the badge shows, in the button's name
+                    name={
+                      page === 'inbox' && shown.unseen > 0n
+                        ? `${shown.unseen} unread`
+                        : undefined
+                    }
+                    icon={PAGE_ICONS[page]}
+                    aria-current={current === page}
+                    onClick={() => setView(page)}
+                  />
+                  {page === 'inbox' && shown.unseen > 0n && (
+                    <span className="badge" aria-hidden="true">
+                      {shown.unseen.toString()}
+                    </span>
+                  )}
+                </li>
+              ))}
+            {me.is_controller && (
+              <li>
+                <IconButton
+                  label="Admin"
+                  icon="admin"
+                  aria-current={current === 'admin'}
+                  onClick={() => setView('admin')}
+                />
+              </li>
+            )}
+          </ul>
         </nav>
       )}
       {drawer && <Drawer onClose={() => setDrawer(false)}>{navigation}</Drawer>}
@@ -813,9 +840,9 @@ export function App() {
       value={{
         title: current === 'admin' ? 'Admin' : PAGES[current],
         address,
-        // Beside the page, ☰ folds the navigation away and back
-        menu: () => (beside ? setFolded((was) => !was) : setDrawer(true)),
-        expanded: beside ? docked : undefined,
+        // Beside the page, ☰ folds the navigation to its rail and back
+        menu: () => (phone ? setDrawer(true) : fold()),
+        expanded: phone ? undefined : docked,
         slot: head,
       }}
     >

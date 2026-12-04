@@ -52,6 +52,7 @@ import {
   openMail,
   openMenu,
   PHONE,
+  rail,
   phoneOpenMail,
   phoneSearch,
   principalOf,
@@ -79,7 +80,7 @@ test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(() => freshBackend())
 
-test('the navigation, pinned beside the page, holds the folders and the account items, and ☰ folds it away and back', async ({
+test('the navigation, beside the page, holds the folders and the account items, and ☰ folds it to a rail of folder icons and back', async ({
   browser,
 }) => {
   const { context, page } = await signedIn(browser, USER_A)
@@ -133,7 +134,10 @@ test('the navigation, pinned beside the page, holds the folders and the account 
     'Test Mail'
   )
   await unnamed.close()
-  // All of it fits the panel's width, the brand beside the pin included
+  // All of it fits the panel's width, with no pin beside the brand
+  await expect(page.getByRole('button', { name: 'Pin the menu' })).toHaveCount(
+    0
+  )
   expect(
     await navigation
       .locator('.navigation-body')
@@ -155,15 +159,17 @@ test('the navigation, pinned beside the page, holds the folders and the account 
   ).toBeVisible()
   await expect(navigation).toBeVisible()
   await expect(drawer(page)).toHaveCount(0)
-  // ☰ folds it away and back, with no drawer over the page
+  // ☰ folds it to the rail and back, with no drawer over the page
   const menuButton = page.getByRole('button', { name: 'Menu', exact: true })
   await expect(menuButton).toHaveAttribute('aria-expanded', 'true')
   await menuButton.click()
   await expect(navigation).toHaveCount(0)
   await expect(menuButton).toHaveAttribute('aria-expanded', 'false')
   await expect(drawer(page)).toHaveCount(0)
+  await expect(rail(page)).toBeVisible()
   await menuButton.click()
   await expect(navigation).toBeVisible()
+  await expect(rail(page)).toHaveCount(0)
   await context.close()
 
   // A controller with no mailbox has Admin, Reload and Sign out there
@@ -172,52 +178,75 @@ test('the navigation, pinned beside the page, holds the folders and the account 
     admin.page.getByRole('heading', { name: 'Administration' })
   ).toBeVisible()
   const adminNav = nav(admin.page)
-  for (const name of ['Pin the menu', 'Admin', 'Reload', 'Sign out']) {
+  for (const name of ['Admin', 'Reload', 'Sign out']) {
     await expect(
       adminNav.getByRole('button', { name, exact: true })
     ).toBeVisible()
   }
-  await expect(adminNav.getByRole('button')).toHaveCount(4)
+  await expect(adminNav.getByRole('button')).toHaveCount(3)
+  // Folded, its rail holds Admin alone
+  await admin.page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await expect(rail(admin.page).getByRole('button')).toHaveCount(1)
+  await expect(
+    rail(admin.page).getByRole('button', { name: 'Admin', exact: true })
+  ).toHaveAttribute('aria-current', 'true')
   await admin.context.close()
 })
 
-test('unpinned, the navigation is the ☰ drawer over the page, as this browser keeps; never pinned at phone width', async ({
+test('folded, the navigation is a rail of folder icons beside the page, never over it, as this browser keeps; at phone width the ☰ drawer', async ({
   browser,
 }) => {
+  deliver({ subject: 'Railed sanderling', body: '<p>A sanderling.</p>' })
+  await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
   await expect(page.getByTestId('address')).toHaveText(`alice@${DOMAIN}`)
-  const pin = navButton(page, 'Pin the menu')
-  await expect(pin).toHaveAttribute('aria-pressed', 'true')
-  await pin.click()
-  await expect(nav(page)).toHaveCount(0)
-  // The focus the panel held goes to ☰, which now opens the drawer
   const menuButton = page.getByRole('button', { name: 'Menu', exact: true })
-  await expect(menuButton).toBeFocused()
-  await expect(menuButton).not.toHaveAttribute('aria-expanded')
-  await drawerItem(page, 'Sent')
-  await expect(page.getByRole('region', { name: 'Sent mail' })).toBeVisible()
+  await navItem(page, 'Sent')
+  await menuButton.click()
+  await expect(nav(page)).toHaveCount(0)
+  // Beside the page, not over it: the list starts where the rail ends
+  const folders = rail(page)
+  const railBox = await folders.boundingBox()
+  const listBox = await page
+    .getByRole('region', { name: 'Sent mail' })
+    .boundingBox()
+  if (!railBox || !listBox) throw new Error('no rail or list')
+  expect(railBox.width).toBeLessThan(80)
+  expect(listBox.x).toBeGreaterThanOrEqual(railBox.x + railBox.width - 1)
+  // Each folder as an icon with its name as the tooltip, the one shown marked
+  for (const name of ['Sent', 'Spam', 'Trash', 'Calendar']) {
+    await expect(
+      folders.getByRole('button', { name, exact: true })
+    ).toHaveAttribute('title', name)
+  }
+  await expect(
+    folders.getByRole('button', { name: 'Sent', exact: true })
+  ).toHaveAttribute('aria-current', 'true')
+  // The Inbox's name says how many are unread, as its badge shows
+  const inbox = folders.getByRole('button', {
+    name: /^Inbox: [1-9]\d* unread$/,
+  })
+  await expect(inbox).toHaveAttribute('title', 'Inbox')
+  await inbox.click()
+  await expect(barTitle(page)).toHaveText('Inbox')
+  // ☰ never opens a drawer over the page wider than a phone
+  await expect(drawer(page)).toHaveCount(0)
 
   // Kept in this browser
   await page.reload()
   await expect(page.getByTestId('address')).toHaveText(`alice@${DOMAIN}`)
+  await expect(rail(page)).toBeVisible()
   await expect(nav(page)).toHaveCount(0)
-  // Pinned again from the drawer, which gives way to the panel
-  await openDrawer(page)
-  const drawerPin = drawer(page).getByRole('button', { name: 'Pin the menu' })
-  await expect(drawerPin).toHaveAttribute('aria-pressed', 'false')
-  await drawerPin.click()
-  await expect(drawer(page)).toHaveCount(0)
+  await menuButton.click()
   await expect(nav(page)).toBeVisible()
   await page.reload()
   await expect(nav(page)).toBeVisible()
 
-  // At phone width there is no room beside the page: the drawer, with no pin
+  // At phone width there is no room beside the page: the drawer, and no rail
   await page.setViewportSize(PHONE)
   await expect(nav(page)).toHaveCount(0)
+  await expect(rail(page)).toHaveCount(0)
   await openDrawer(page)
-  await expect(
-    drawer(page).getByRole('button', { name: 'Pin the menu' })
-  ).toHaveCount(0)
   await context.close()
 })
 
@@ -253,16 +282,6 @@ test("at a wider width the list's bar spans the reader too, a ticked box makes i
   await expect(nav(page)).toHaveCount(0)
   await menuButton.click()
   await expect(nav(page)).toBeVisible()
-  // Unpinned meanwhile, the focus the panel held goes to ☰, which opens the
-  // drawer with the mail still ticked
-  await navButton(page, 'Pin the menu').click()
-  await expect(nav(page)).toHaveCount(0)
-  await expect(menuButton).toBeFocused()
-  await menuButton.click()
-  await expect(drawer(page)).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(drawer(page)).toHaveCount(0)
-  await expect(menuButton).toBeFocused()
   await expect(bar).toContainText('1 selected')
   // Every action is in the bar, where there is room
   for (const name of ['Delete', 'Spam', 'Mark read', 'Mark unread', 'Star']) {

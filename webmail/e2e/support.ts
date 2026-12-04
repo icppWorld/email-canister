@@ -338,10 +338,14 @@ export async function menuItem(
   await menu(page, label).getByRole('button', { name, exact: true }).click()
 }
 
-// The navigation pinned beside the page, as it is wider than a phone unless
-// unpinned: the mailboxes, their folders and pages, and the account's own
+// The navigation beside the page, as it is wider than a phone unless folded:
+// the mailboxes, their folders and pages, and the account's own
 export const nav = (page: Page) =>
   page.getByRole('navigation', { name: 'Navigation' })
+
+// Folded by ☰, the rail of the folders' icons in its place
+export const rail = (page: Page) =>
+  page.getByRole('navigation', { name: 'Folders' })
 
 // One of its buttons
 export const navButton = (page: Page, name: string) =>

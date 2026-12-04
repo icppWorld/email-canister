@@ -35,6 +35,7 @@ import {
   phoneOpenMail,
   principalOf,
   refreshList,
+  roleColour,
   send,
   signedIn,
   signedInPhone,
@@ -283,6 +284,12 @@ test('a person with several mailboxes switches between them, by the list or the 
   // The dropdown lists them all, and closes on Escape
   await openMailboxMenu(page)
   await expect(page.getByTestId('unread-shore')).toBeVisible()
+  // Its list stands out from the navigation it lies over: the strong border
+  expect(
+    await dropdown
+      .locator('.menu-items')
+      .evaluate((list) => getComputedStyle(list).borderTopColor)
+  ).toBe(await roleColour(page, '--border-strong'))
   await expect(mailboxButton(page, 'heron')).toHaveAttribute(
     'aria-current',
     'true'
