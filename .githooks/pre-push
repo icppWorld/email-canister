@@ -43,9 +43,13 @@ under() {
   return 1
 }
 
+# The conda environment that holds CI's tools, as this clone names it
+conda_env=$(git config --get email-canister.condaEnv || true)
+
 # pinned PACKAGE...: each Python package is at its version in requirements.txt
 pinned() {
-  python - "$@" <<'EOF'
+  CONDA_ENV_WITH_TOOLS=$conda_env python - "$@" <<'EOF'
+import os
 import re
 import sys
 from importlib.metadata import PackageNotFoundError, version
@@ -66,7 +70,16 @@ for name in sys.argv[1:]:
         wrong = 1
 if wrong:
     # Most often the tools are installed, in another environment
-    print(f"pre-push: this is the Python at {sys.executable}; activate the environment you installed CI's tools into")
+    env = os.environ.get("CONDA_ENV_WITH_TOOLS", "")
+    activate = (
+        f"conda activate {env}"
+        if env
+        else "the one you installed them into (git config email-canister.condaEnv <name> names it here)"
+    )
+    print(
+        f"pre-push: this is the Python at {sys.executable}; activate the environment"
+        f" with CI's tools: {activate}; or install them into this one: scripts/pip-install.sh"
+    )
 sys.exit(wrong)
 EOF
 }
