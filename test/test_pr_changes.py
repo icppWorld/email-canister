@@ -16,17 +16,25 @@ SCRIPT = ROOT / "scripts" / "pr-changes.sh"
 JOBS = ("build", "native", "replica", "webmail", "bridge")
 
 
-def decide(*files: str) -> dict[str, str]:
-    out = subprocess.run(
-        [SCRIPT], input="\n".join(files), capture_output=True, text=True, check=True
-    ).stdout
+def asked(out: str) -> dict[str, str]:
     return dict(line.split("=", 1) for line in out.splitlines())
+
+
+def decide(*files: str) -> dict[str, str]:
+    return asked(
+        subprocess.run(
+            [SCRIPT], input="\n".join(files), capture_output=True, text=True, check=True
+        ).stdout
+    )
+
+
+def needed_by(asks: dict[str, str]) -> set[str]:
+    return {job for job in JOBS if asks[job] == "true"}
 
 
 def jobs(*files: str) -> set[str]:
     """The jobs the files need"""
-    asks = decide(*files)
-    return {job for job in JOBS if asks[job] == "true"}
+    return needed_by(decide(*files))
 
 
 @pytest.mark.parametrize(
@@ -41,8 +49,9 @@ def jobs(*files: str) -> set[str]:
     ],
 )
 def test__a_toolchain_change_gets_the_reproducible_build(files: list[str]) -> None:
-    assert decide(*files)["toolchain"] == "true"
-    assert jobs(*files) == set(JOBS)
+    asks = decide(*files)
+    assert asks["toolchain"] == "true"
+    assert needed_by(asks) == set(JOBS)
 
 
 @pytest.mark.parametrize(
@@ -118,3 +127,41 @@ def test__a_name_that_is_not_utf8_is_read_as_text() -> None:
         [SCRIPT], input=b"docker/\xff\n", capture_output=True, check=True
     ).stdout
     assert b"toolchain=true" in out
+
+
+def test__between_two_revisions_a_rename_counts_under_both_names(
+    tmp_path: Path,
+) -> None:
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(tmp_path), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    git("init", "-q")
+    for name in ("src/code.cpp", "docs/notes.md"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(name)
+    git("add", ".")
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "a")
+    git("mv", "src/code.cpp", "docs/code.cpp")
+    (tmp_path / "docs" / "notes.md").write_text("changed")
+    git("add", "docs/notes.md")
+    tree = git("write-tree")
+
+    def between(old: str, new: str) -> set[str]:
+        out = subprocess.run(
+            [SCRIPT, old, new],
+            cwd=tmp_path,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        return needed_by(asked(out))
+
+    assert between("HEAD", tree) == set(JOBS)
+    git("mv", "docs/code.cpp", "src/code.cpp")
+    assert not between("HEAD", git("write-tree"))

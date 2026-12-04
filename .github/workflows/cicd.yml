@@ -135,10 +135,10 @@ jobs:
           repository: ${{ env.CHECKOUT_REPOSITORY }}
           ref: ${{ env.CHECKOUT_REF }}
           persist-credentials: ${{ env.CHECKOUT_CREDENTIALS }}
-          # A pull request's earlier heads, for passed-tree.sh. Without the
-          # files, which it does not read
-          fetch-depth: 0
-          filter: blob:none
+          # A pull request's history, for passed-tree.sh. Without the files
+          # it does not read
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}
+          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
       - id: decide
         env:
           GH_TOKEN: ${{ github.token }}
@@ -150,25 +150,20 @@ jobs:
           if [ -n "$ICPP_PRO_REF" ]; then echo "ref=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"; fi
           # No files ask for every job
           asks=$(scripts/pr-changes.sh </dev/null)
-          run=
+          reused=false
           if [ -n "$ICPP_PRO_REF" ]; then
             echo "Called from icpp-pro's siblings-verify"
           elif [ "$EVENT" = pull_request ]; then
-            # A renamed file under both names, so code moved into docs/ counts.
-            # Names with a newline or a quote stay quoted, so they count as code
-            asks=$(git -c core.quotePath=false diff --no-renames --name-only 'HEAD^1' HEAD | scripts/pr-changes.sh)
+            asks=$(scripts/pr-changes.sh 'HEAD^1' HEAD)
             echo "$asks"
-            if grep -q '=true$' <<<"$asks"; then
-              run=$(scripts/passed-tree.sh --pull-request "$tree" | sed -n 's/^run-tests=//p')
-            fi
+            if grep -q '=true$' <<<"$asks" && scripts/passed-tree.sh --pull-request "$tree"; then reused=true; fi
           elif [ "$EVENT" = push ]; then
             # Skipped only when the pull request this push merges passed it
-            run=$(scripts/passed-tree.sh "$tree" | sed -n 's/^run-tests=//p')
+            if scripts/passed-tree.sh "$tree"; then reused=true; fi
           fi
-          if [ "$run" = false ]; then
-            echo "reused=true" >>"$GITHUB_OUTPUT"
-            asks=$(sed -E 's/^(build|native|replica|webmail|bridge)=.*/\1=false/' <<<"$asks")
-          fi
+          echo "reused=$reused" >>"$GITHUB_OUTPUT"
+          # A reused run needs no job, and keeps toolchain for reproducible-build
+          if [ "$reused" = true ]; then asks=$(sed '/^toolchain=/!s/=true$/=false/' <<<"$asks"); fi
           echo "$asks" >>"$GITHUB_OUTPUT"
 
   # The test wasms, once, for the jobs that test them
@@ -358,10 +353,8 @@ jobs:
   passed:
     if: >-
       ${{ !cancelled() && github.event_name == 'pull_request' && !inputs.icpp-pro-ref
-      && needs.changes.result == 'success' && needs.neutral.result == 'success' && needs.static.result == 'success'
-      && (needs.changes.outputs.reused == 'true'
-      || (needs.build.result == 'success' && needs.native.result == 'success' && needs.replica-tests.result == 'success'
-      && needs.webmail-tests.result == 'success' && needs.bridge.result == 'success')) }}
+      && needs.neutral.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+      && (needs.changes.outputs.reused == 'true' || !contains(needs.*.result, 'skipped')) }}
     needs: [changes, neutral, static, build, native, replica-tests, webmail-tests, bridge]
     runs-on: ubuntu-22.04
     steps:

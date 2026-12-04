@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The jobs a pull request's changed files, one per line on stdin, need:
+# The jobs a pull request's changed files need: those between revisions $1 and
+# $2, or one per line on stdin:
 #   build, native, replica, webmail and bridge, each true or false. Docs (docs/
 #   and .md files) need none of them, which `static` checks. A change under
 #   test/canister/ needs the build and the replica tests; under webmail/, the
@@ -12,7 +13,13 @@
 set -euo pipefail
 export LC_ALL=C # a name that is not UTF-8 is still a line, not binary
 
-files=$(cat)
+if [ $# -eq 2 ]; then
+  # A renamed file under both names, so code moved into docs/ counts. Names
+  # with a newline or a quote stay quoted, so they count as code
+  files=$(git -c core.quotePath=false diff-tree -r --no-renames --name-only "$1" "$2")
+else
+  files=$(cat)
+fi
 code=$(grep -vE '^docs/|\.md$' <<<"$files" || true)
 all=false replica=false webmail=false bridge=false
 if [ -z "$files" ]; then all=true; fi
