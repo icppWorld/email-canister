@@ -40,6 +40,7 @@ import {
   roleColour,
   rowAction,
   search,
+  searchShows,
   selectAll,
   signedIn,
   signInAgain,
@@ -151,8 +152,7 @@ test('ticked messages are read, unread, starred and deleted together, and Trash 
   }
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
-  await search(page, 'pratincole')
-  await expect(messageRow(page, 'Ticked pratincole')).toHaveCount(3)
+  await searchShows(page, 'pratincole', 'Ticked pratincole', 3)
   // The boxes are boxes: the list fits its column, with no sideways scroll
   const list = page.getByRole('region', { name: 'Messages' })
   expect(
@@ -260,8 +260,7 @@ test("the selection bar's buttons sit on one line in a list of the usual width",
   }
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
-  await search(page, 'phalarope')
-  await expect(messageRow(page, 'Lined phalarope')).toHaveCount(2)
+  await searchShows(page, 'phalarope', 'Lined phalarope', 2)
   const list = page.getByRole('region', { name: 'Messages' })
   expect((await list.boundingBox())!.width).toBeCloseTo(380, 0)
   const bulk = page.getByRole('toolbar', { name: 'Selected messages' })
@@ -845,8 +844,7 @@ test('ticked messages to Spam block each sender once, and Undo lifts only those 
     () => alice.mail_unblock('alice', 'rook@sender.example'),
     () => alice.mail_block('alice', 'rook@sender.example')
   )
-  await search(page, 'Flocking')
-  await expect(messageRow(page, 'Flocking')).toHaveCount(3)
+  await searchShows(page, 'Flocking', 'Flocking', 3)
   const bulk = page.getByRole('toolbar', { name: 'Selected messages' })
   await selectAll(page)
   await bulk.getByRole('button', { name: 'Spam', exact: true }).click()
@@ -880,8 +878,17 @@ test('a block whose reply is lost leaves the other senders blocked, and Undo lif
   }
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
-  await search(page, 'Wading')
+  // While the search's reply is held, the Inbox shows, and its Wading rows
+  // match too: the search has not landed until the list shows only those
+  const searching = await hold(page, 'mail_search')
+  const found = searchShows(page, 'Wading', 'Wading', 2).then(() => 'landed')
+  await searching.seen
   await expect(messageRow(page, 'Wading')).toHaveCount(2)
+  expect(
+    await Promise.race([found, page.waitForTimeout(1_000).then(() => 'held')])
+  ).toBe('held')
+  searching.release()
+  await found
   // ruff's block reaches the canister, and its reply is lost
   await page.route('**/api/*/canister/*/*', async (route) => {
     const request = route.request()
@@ -1307,8 +1314,7 @@ test('Undo of Not spam blocks again only the senders that click unblocked', asyn
     () => alice.mail_unblock('alice', 'scaup@sender.example')
   )
   await folder(page, 'Spam')
-  await search(page, 'Judged')
-  await expect(messageRow(page, 'Judged')).toHaveCount(2)
+  await searchShows(page, 'Judged', 'Judged', 2)
   const bulk = page.getByRole('toolbar', { name: 'Selected messages' })
   await selectAll(page)
   await bulk.getByRole('button', { name: 'Not spam', exact: true }).click()
@@ -1530,8 +1536,7 @@ test('Undo of a Delete brings back only what it moved, not mail another member m
   const alice = await asAlice()
   const first = await uidOf(alice, 'alice', 'Shared ibis 1')
   const { context, page } = await signedIn(browser, USER_A)
-  await search(page, 'ibis')
-  await expect(messageRow(page, 'Shared ibis')).toHaveCount(2)
+  await searchShows(page, 'ibis', 'Shared ibis', 2)
   // As another member would, while the list still shows it
   await alice.mail_move('alice', [first], FOLDER_TRASH)
   const bulk = page.getByRole('toolbar', { name: 'Selected messages' })

@@ -460,6 +460,21 @@ async function searchIn(field: Locator, text: string): Promise<void> {
 export const search = (page: Page, text: string) =>
   searchIn(page.getByLabel('Search mail'), text)
 
+// Searches for `text`, and waits until the list shows the `count` rows that
+// hold `shown` and no other. Until the search's reply lands the list still
+// shows the folder's mail, whose rows can hold `shown` too: Select all would
+// then tick the whole folder.
+export async function searchShows(
+  page: Page,
+  text: string,
+  shown: string,
+  count: number
+): Promise<void> {
+  await search(page, text)
+  await expect(messageRow(page, shown)).toHaveCount(count)
+  await expect(page.locator('button.message')).toHaveCount(count)
+}
+
 // By its text: until the search returns, the list still shows earlier mail
 const openFound = (page: Page, text: string) =>
   messageRow(page, text).first().click()
