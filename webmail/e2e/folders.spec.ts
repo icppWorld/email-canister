@@ -869,6 +869,9 @@ test('ticked messages to Spam block each sender once, and Undo lifts only those 
 test('a block whose reply is lost leaves the other senders blocked, and Undo lifts only theirs', async ({
   browser,
 }) => {
+  // Mail the search does not find, so the Inbox is not only its rows, also
+  // when this test runs alone
+  deliver({ subject: 'Heron ledger', body: '<p>A heron.</p>' })
   for (const bird of ['ruff', 'reeve']) {
     deliver({
       subject: `Wading ${bird}`,
