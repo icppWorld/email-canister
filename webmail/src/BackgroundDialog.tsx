@@ -11,18 +11,17 @@ import {
 } from 'react'
 
 import { errorText } from './api'
-import { prepareImage, UPLOAD_TYPES, type Choice } from './Background'
+import {
+  prepareImage,
+  UPLOAD_TYPES,
+  type Choice,
+  type NewChoice,
+} from './Background'
 import { IconButton } from './Buttons'
 import { focusMenu } from './Drawer'
 import { Icon } from './Icon'
 import { useModal } from './modal'
 import { deployment } from './settings'
-
-// What a choice saves: a picture of their own is the prepared image
-export type NewChoice =
-  | { kind: 'default' }
-  | { kind: 'none' }
-  | { kind: 'image'; image: Blob }
 
 export function BackgroundDialog({
   choice,
@@ -44,6 +43,8 @@ export function BackgroundDialog({
   useEffect(() => chosen.current?.focus(), [])
 
   const brand = deployment().brand.background
+  // Without the deployment's picture, the default is none
+  const pressed = choice.kind === 'default' && !brand ? 'none' : choice.kind
   const choose = async (next: NewChoice, doing: string) => {
     setError('')
     setBusy(doing)
@@ -77,8 +78,8 @@ export function BackgroundDialog({
   ) => (
     <button
       className="background-choice"
-      aria-pressed={choice.kind === kind}
-      ref={choice.kind === kind ? chosen : undefined}
+      aria-pressed={kind === pressed}
+      ref={kind === pressed ? chosen : undefined}
       disabled={busy !== ''}
       onClick={onClick}
     >
@@ -158,10 +159,7 @@ export function BackgroundDialog({
               icon="trash"
               disabled={busy !== ''}
               onClick={() =>
-                choose(
-                  { kind: brand ? 'default' : 'none' },
-                  'Removing the picture…'
-                )
+                choose({ kind: 'default' }, 'Removing the picture…')
               }
             />
           </div>

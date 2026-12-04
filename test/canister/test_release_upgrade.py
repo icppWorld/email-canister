@@ -272,6 +272,17 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     assert upgrade(identity) == ""
     wait_until(lambda: not busy(), "alice's mailbox")
     assert "Kept razorbill" in page(USER_A)
+    # control.db's version 5: a member's background
+    assert (
+        call(
+            "mail_background_set",
+            '(record { kind = 2 : nat64; mime = "image/jpeg"; '
+            'data = blob "\\ff\\d8\\ff upgraded" })',
+            USER_A,
+        )
+        == "()"
+    )
+    assert "upgraded" in call("mail_background", "()", USER_A)
     assert re.search(r"inbox_days = 7 :", mail("mail_retention", "alice", "()", USER_A))
     # Past the member's 7 days, not the default 30: the kept mail stays, the
     # rest moves to Trash

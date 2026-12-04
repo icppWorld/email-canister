@@ -68,6 +68,10 @@ type Me = record {
     is_controller : bool;
     mailboxes : vec MailboxInfo; // enabled, by address
 };
+// The picture behind a person's webmail, theirs alone. kind: 0 the
+// deployment's default, 1 none, 2 their own picture, in data: a JPEG, PNG or
+// WebP of at most 1 MiB, its type in mime. mime and data are empty otherwise.
+type Background = record { kind : nat64; mime : text; data : blob };
 // state: 0 queued, 1 indexed, 2 quarantined. flags: 1 seen, 2 flagged.
 // folder: 0 Inbox, 1 Trash, 2 Spam.
 type Summary = record {
@@ -260,6 +264,11 @@ service : () -> {
 
     // Open to everyone
     "mail_me" : () -> (Me) query;
+    // The caller's background, the default when they chose none
+    "mail_background" : () -> (Background) query;
+    // Sets it. Only a member of a mailbox can, and it is deleted when they
+    // are no longer a member of any.
+    "mail_background_set" : (Background) -> ();
 
     // A mailbox the caller is a member of, named by its local part first
     "mail_list" : (text, FolderRequest) -> (Page) query;

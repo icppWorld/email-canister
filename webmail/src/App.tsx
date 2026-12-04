@@ -19,7 +19,7 @@ import {
 } from './api'
 import { createSession, type Session } from './auth'
 import { AdminPanel } from './AdminPanel'
-import { backgroundOf, useWallpaper, type Choice } from './Background'
+import { backgroundOf, useBackgroundChoice, useWallpaper } from './Background'
 import { BackgroundDialog } from './BackgroundDialog'
 import { AppBar, PageBar, usePhone } from './AppBar'
 import { BlockedSenders } from './Blocked'
@@ -281,7 +281,7 @@ function AccountMenu({
   usage?: string
   exportBusy: boolean
   onExport?: () => void // with a mailbox shown
-  onBackground: () => void
+  onBackground?: () => void // for a member of a mailbox
   onSignOut: () => void
 }) {
   return (
@@ -311,10 +311,12 @@ function AccountMenu({
             Export mailbox…
           </button>
         )}
-        <button onClick={onBackground}>
-          <Icon name="image" />
-          Background…
-        </button>
+        {onBackground && (
+          <button onClick={onBackground}>
+            <Icon name="image" />
+            Background…
+          </button>
+        )}
         <p className="menu-note" data-testid="version">
           Webmail v{VERSION}
         </p>
@@ -434,17 +436,9 @@ export function App() {
   // The dialog asked before a download, which names what it holds
   const [exporting, setExporting] = useState(false)
   // The picture behind the panels, which the person chooses for themself
-  const [backgroundChoice, setBackgroundChoice] = useState<Choice>({
-    kind: 'default',
-  })
+  const [backgroundChoice, chooseBackground] = useBackgroundChoice(backend)
   const back = useWallpaper(backgroundOf(backgroundChoice))
   const [choosingBackground, setChoosingBackground] = useState(false)
-  // The URL of the person's own picture lasts while it is shown
-  useEffect(() => {
-    if (backgroundChoice.kind !== 'image') return
-    const url = backgroundChoice.url
-    return () => URL.revokeObjectURL(url)
-  }, [backgroundChoice])
 
   // A reload of the webmail, from the banner of a newer one or the calendar
   // that could not load, asks first while a message is being written or a
@@ -680,7 +674,10 @@ export function App() {
       usage={usage}
       exportBusy={download.busy}
       onExport={box ? () => setExporting(true) : undefined}
-      onBackground={() => setChoosingBackground(true)}
+      // Only a member keeps one
+      onBackground={
+        me.mailboxes.length > 0 ? () => setChoosingBackground(true) : undefined
+      }
       onSignOut={signOut}
     />
   )
@@ -816,13 +813,7 @@ export function App() {
       {choosingBackground && (
         <BackgroundDialog
           choice={backgroundChoice}
-          onChoose={async (next) =>
-            setBackgroundChoice(
-              next.kind === 'image'
-                ? { kind: 'image', url: URL.createObjectURL(next.image) }
-                : next
-            )
-          }
+          onChoose={chooseBackground}
           onClose={() => setChoosingBackground(false)}
         />
       )}

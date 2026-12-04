@@ -130,5 +130,6 @@ void test_outbox(MockIC &mock_ic);
 void test_export(MockIC &mock_ic);
 void test_folders(MockIC &mock_ic);
 void test_retention(MockIC &mock_ic);
+void test_background(MockIC &mock_ic);
 void test_calendar(MockIC &mock_ic);
 void test_check(MockIC &mock_ic);

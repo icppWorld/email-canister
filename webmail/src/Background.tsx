@@ -4,12 +4,14 @@
 // a rounded, see-through panel over it (styles.css, .app.wallpaper).
 
 import {
+  useCallback,
   useEffect,
   useState,
   useSyncExternalStore,
   type CSSProperties,
 } from 'react'
 
+import type { Backend, StoredBackground } from './api'
 import { deployment, type Background } from './settings'
 
 // What the person chose: the deployment's picture, none, or their own image,
@@ -159,4 +161,86 @@ export async function prepareImage(file: File): Promise<Blob> {
     if (blob && blob.size <= MAX_BYTES) return blob
   }
   throw new Error('This picture could not be made small enough to keep.')
+}
+
+// What a choice saves: a picture of their own is the prepared image
+export type NewChoice =
+  | { kind: 'default' }
+  | { kind: 'none' }
+  | { kind: 'image'; image: Blob }
+
+const KINDS = { default: 0n, none: 1n, image: 2n } as const
+
+// The stored choice as the webmail shows it. A picture is shown only as one
+// of the types the canister takes, from its own bytes.
+function shownChoice(stored: StoredBackground): Choice {
+  if (stored.kind === KINDS.none) return { kind: 'none' }
+  if (stored.kind === KINDS.image && UPLOAD_TYPES.includes(stored.mime)) {
+    const image = new Blob([new Uint8Array(stored.data)], { type: stored.mime })
+    return { kind: 'image', url: URL.createObjectURL(image) }
+  }
+  return { kind: 'default' }
+}
+
+// The signed-in person's choice, read once per sign-in, the default until it
+// is read or when it cannot be; and the way to change it, which stores it
+// first. The URL of their own picture lasts while it is shown.
+export function useBackgroundChoice(
+  backend: Backend | null
+): [Choice, (next: NewChoice) => Promise<void>] {
+  const [shown, setShown] = useState<{
+    backend: Backend | null
+    choice: Choice
+  }>({ backend, choice: { kind: 'default' } })
+  // Another sign-in starts from the default, rather than the last person's
+  if (shown.backend !== backend)
+    setShown({ backend, choice: { kind: 'default' } })
+  useEffect(() => {
+    if (!backend) return
+    let current = true
+    backend.mail_background().then(
+      (stored) => {
+        const choice = shownChoice(stored)
+        if (current) setShown({ backend, choice })
+        else if (choice.kind === 'image') URL.revokeObjectURL(choice.url)
+      },
+      () => {} // the default stays
+    )
+    return () => {
+      current = false
+    }
+  }, [backend])
+  const choice = shown.choice
+  useEffect(() => {
+    if (choice.kind !== 'image') return
+    const url = choice.url
+    return () => URL.revokeObjectURL(url)
+  }, [choice])
+  const choose = useCallback(
+    async (next: NewChoice) => {
+      if (!backend) return
+      const image =
+        next.kind === 'image'
+          ? new Uint8Array(await next.image.arrayBuffer())
+          : new Uint8Array()
+      await backend.mail_background_set({
+        kind: KINDS[next.kind],
+        mime: next.kind === 'image' ? next.image.type : '',
+        data: image,
+      })
+      setShown((now) =>
+        now.backend === backend
+          ? {
+              backend,
+              choice:
+                next.kind === 'image'
+                  ? { kind: 'image', url: URL.createObjectURL(next.image) }
+                  : next,
+            }
+          : now
+      )
+    },
+    [backend]
+  )
+  return [choice, choose]
 }

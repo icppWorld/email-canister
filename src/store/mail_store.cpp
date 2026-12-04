@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "allowlist.h"
+#include "background_store.h"
 #include "calendar_store.h"
 #include "db.h"
 #include "dkim.h"
@@ -1208,7 +1209,9 @@ int64_t purge_step(int64_t mailbox) {
     if (!control || !clear_queue(mailbox) || !reset ||
         !reset.integer(1, mailbox).done() || !members ||
         !members.integer(1, mailbox).done() || !feeds ||
-        !feeds.integer(1, mailbox).done() || !control.commit()) {
+        !feeds.integer(1, mailbox).done() ||
+        // The backgrounds of those it was the last mailbox of go with it
+        !store::drop_orphan_backgrounds() || !control.commit()) {
       return -1;
     }
   }
