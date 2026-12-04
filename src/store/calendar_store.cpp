@@ -222,6 +222,22 @@ std::string block_of(const std::vector<std::string> &lines) {
   return out;
 }
 
+// A stored block as it is served: folded anew at 75 octets (RFC 5545 3.1),
+// whatever folding its writer chose, such as the 76-octet continuation lines
+// of the webmail's ical.js (docs/protocols.md, D6)
+std::string refolded(const std::string &block) {
+  return block_of(unfolded(lines_of(block)));
+}
+
+// A stored block with its lines unfolded, joined by CRLF: a property is found
+// whole, wherever its writer folded it
+std::string unfolded_block(const std::string &block) {
+  std::string out;
+  for (const std::string &line : unfolded(lines_of(block)))
+    out.append(out.empty() ? "" : "\r\n").append(line);
+  return out;
+}
+
 // Whether an answer can go to the organizer, naming the sender's uid of the
 // event (RFC 5546 3.2.3). Decided when the row is written: a row keeps no
 // organizer otherwise.
@@ -713,14 +729,11 @@ std::optional<std::string> put_event(const Mailbox &box, const Event &event,
       return "the calendar is full: it holds " + std::to_string(k_max_events) +
              " events";
   }
-  // Folded at 75 octets (RFC 5545 3.1), whatever folding its client chose, and
-  // with the answers its guests sent, unless either would make it too large:
-  // the answers stay recorded
+  // With the answers its guests sent, unless they would make it too large:
+  // they stay recorded
   Event stored = event;
-  const std::string folded = block_of(unfolded(lines_of(event.vevent)));
-  if (folded.size() <= k_max_event_bytes) stored.vevent = folded;
   const std::optional<std::string> answered =
-      with_answers(box.file, event.uid, stored.vevent);
+      with_answers(box.file, event.uid, event.vevent);
   if (!answered) return std::nullopt;
   if (answered->size() <= k_max_event_bytes) stored.vevent = *answered;
   const std::optional<int64_t> id = upsert_event(box.file, stored);
@@ -939,7 +952,7 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
   select_zones.text(1, uid);
   out.ics = calendar_head(cancel ? "CANCEL" : "REQUEST");
   while (select_zones.row())
-    out.ics += select_zones.column_text(0) + "\r\n";
+    out.ics += refolded(select_zones.column_text(0)) + "\r\n";
   if (select_zones.failed()) return std::nullopt;
 
   out.title = plain_text(summary);
@@ -963,7 +976,7 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
     cancelled.push_back("END:VEVENT");
     out.ics += block_of(cancelled);
   } else {
-    out.ics += block;
+    out.ics += block_of(lines);
   }
   out.ics += "\r\nEND:VCALENDAR\r\n";
   return "";
@@ -1292,7 +1305,9 @@ Lookup feed_mailbox(const std::string &token, int64_t &id, std::string &local) {
 
 // One VCALENDAR without METHOD (RFC 5545 3.4, 3.7), named and refreshed as
 // RFC 7986 5.1 and 5.7 say, with the VTIMEZONEs stored for its events
-// (3.2.19; docs/protocols.md, D26, for events stored before its fix)
+// (3.2.19), each block folded anew (3.1). An event stored before
+// docs/protocols.md, D26 and D27, were fixed may lack a zone, a DTSTAMP or a
+// DTSTART.
 std::optional<std::string> feed(sqlite3 *file, const std::string &name,
                                 int64_t now_seconds) {
   std::string out;
@@ -1310,7 +1325,7 @@ std::optional<std::string> feed(sqlite3 *file, const std::string &name,
     db::Stmt zones(file, "SELECT tzid, block FROM zones ORDER BY tzid");
     if (!zones) return std::nullopt;
     while (zones.row()) {
-      out.append(zones.column_text(1));
+      out.append(refolded(zones.column_text(1)));
       out.append("\r\n");
       served[zones.column_text(0)] = zones.column_text(1);
     }
@@ -1330,7 +1345,7 @@ std::optional<std::string> feed(sqlite3 *file, const std::string &name,
   while (events.row()) {
     block.reset();
     if (!block.integer(1, events.column_integer(0)).row()) return std::nullopt;
-    std::string text = block.column_text(0);
+    std::string text = unfolded_block(block.column_text(0));
     std::string before;
     std::vector<TimeZone> added;
     if (!events.column_is_null(1)) {
@@ -1341,9 +1356,10 @@ std::optional<std::string> feed(sqlite3 *file, const std::string &name,
         return std::nullopt;
       if (!zones_to_serve(served, *zones, text)) continue;
       for (const TimeZone &zone : *zones)
-        before += zone.block + "\r\n";
+        before += refolded(zone.block) + "\r\n";
       added = std::move(*zones);
     }
+    text = refolded(text);
     if (out.size() + before.size() + text.size() + 2 + end.size() >
         k_max_feed_bytes)
       break;

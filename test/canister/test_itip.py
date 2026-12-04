@@ -21,16 +21,8 @@ from typing import Dict, List, Optional
 
 import pytest
 
-from .itip_rules import Component, check_calendar, content_lines
-from .support import (
-    BLOB_ESCAPES,
-    CANISTER_NAME,
-    DOMAIN,
-    add_mailbox,
-    call,
-    icp,
-    mail,
-)
+from .itip_rules import Component, check_calendar, unfolded
+from .support import CANISTER_NAME, DOMAIN, add_mailbox, call, icp, unescaped
 from .test_calendar import feed, put, uids_in, vevent
 from .test_invitation import (
     GUESTS,
@@ -50,6 +42,7 @@ from .test_invitation import (
     sent_calendar,
     to_guests,
 )
+from .test_invitation import clean  # pylint: disable=unused-import
 from .test_mailbox import USER_A, principal_of
 
 ALICE = f"alice@{DOMAIN}"
@@ -64,17 +57,6 @@ def canister(network: str, identity: str) -> None:
     assert "error" not in add_mailbox("alice", principal_of(USER_A)).lower()
     # Nothing receives what it is sent: the message only waits in the outbox
     call("admin_set_bridge", '(principal "aaaaa-aa")')
-
-
-@pytest.fixture(autouse=True)
-def clean() -> None:
-    call(
-        "dev_file_exec",
-        '("alice", "DELETE FROM events; DELETE FROM invitations; '
-        "DELETE FROM invitation_zones; DELETE FROM blocked; "
-        'DELETE FROM guest_answers")',
-    )
-    mail("mail_cal_feed_stop", "alice", "()", USER_A)
 
 
 # Two cycles of 28 years: the examples' dates fall on the same weekdays, and
@@ -106,28 +88,11 @@ def from_guest(text: str, guest: str) -> None:
     answer_from(example(text, {"a@example.com": ALICE}), guest, "example.com")
 
 
-def unquoted(text: str) -> bytes:
-    """A text in a reply, with the escapes icp writes undone"""
-    out = bytearray()
-    for escape, code, plain in re.findall(
-        r"\\([0-9a-fA-F]{2}|[nrt\"'\\])|\\u\{([0-9a-fA-F]+)\}|([^\\]+)", text
-    ):
-        if plain:
-            out += plain.encode()
-        elif code:
-            out += chr(int(code, 16)).encode()
-        elif escape in BLOB_ESCAPES:
-            out += BLOB_ESCAPES[escape]
-        else:
-            out.append(int(escape, 16))
-    return bytes(out)
-
-
 def stored() -> List[List[str]]:
-    """The unfolded lines of each event as the calendar stores it, once each
-    block is found folded as RFC 5545 3.1 asks"""
+    """The unfolded lines of each event as the calendar stores it: folded as
+    its writer chose"""
     blocks = re.findall(r'\bvevent = "((?:[^"\\]|\\.)*)"', events())
-    return [content_lines(unquoted(block) + b"\r\n") for block in blocks]
+    return [unfolded(unescaped(block)) for block in blocks]
 
 
 def vevents(calendar: Component) -> List[Component]:
@@ -596,7 +561,8 @@ ERROR_REPLY_4_4_10 = """
 def test__4_4_10_an_error_reply_is_no_answer() -> None:
     # The mailbox as "B": the unknown property is not kept (D4)
     from_organizer(ERROR_REQUEST_4_4_10)
-    assert "FOO" not in events() and "IETF Calendaring" in events()
+    listed = events()
+    assert "FOO" not in listed and "IETF Calendaring" in listed
     call("dev_file_exec", '("alice", "DELETE FROM events; DELETE FROM invitations")')
     # The mailbox as "A": a REPLY without PARTSTAT changes nothing
     put_with_guests("guid-1@example.com", guests=GROUP_GUESTS)
@@ -814,15 +780,17 @@ def test__4_4_2_to_4_4_4_a_date_moved_a_date_cancelled_then_all() -> None:
     from_organizer(SERIES_4_4_2)
     series = only_event()
     from_organizer(INSTANCE_4_4_2)
-    (moved,) = set(uids_in(events())) - {series}
-    assert "EXDATE:20530701T210000Z" in events()
-    assert "DTSTART:20530703T210000Z" in events()
+    listed = events()
+    (moved,) = set(uids_in(listed)) - {series}
+    assert "EXDATE:20530701T210000Z" in listed
+    assert "DTSTART:20530703T210000Z" in listed
     # Accepted with its repeat, the moved date is served as an event of its own
     assert "(true)" in accept(series)
     assert len(checked(feed(token))) == 2
     from_organizer(CANCEL_INSTANCE_4_4_3)
-    assert set(uids_in(events())) == {series, moved}
-    assert "EXDATE:20530801T210000Z" in events()
+    listed = events()
+    assert set(uids_in(listed)) == {series, moved}
+    assert "EXDATE:20530801T210000Z" in listed
     from_organizer(CANCEL_SERIES_4_4_4)
     assert uids_in(events()) == []
 
@@ -934,7 +902,8 @@ def test__what_the_mailbox_sends_and_serves_meets_the_rfcs() -> None:
     token = address()
     notes = "DESCRIPTION:" + "x" * 300
     put_with_guests(extra=[ical_js_folded(notes)])
-    # Stored folded anew, at 75 octets (RFC 5545 3.1): stored() checks it
+    # Stored as its writer folded it; served and sent folded anew at 75
+    # octets (RFC 5545 3.1), which checked() asserts
     (lines,) = stored()
     assert notes in lines
     (served,) = checked(feed(token))
@@ -1014,7 +983,8 @@ def test__request_with_a_lower_sequence_changes_nothing() -> None:
     """SEQUENCE first, whatever the DTSTAMP (RFC 5546 2.1.5)"""
     send(ics("seq@sender.example", "Two", sequence=2))
     send(ics("seq@sender.example", "One", sequence=1, stamp="20261203T000000Z"))
-    assert "SUMMARY:Two" in events() and "SUMMARY:One" not in events()
+    listed = events()
+    assert "SUMMARY:Two" in listed and "SUMMARY:One" not in listed
 
 
 def test__request_with_an_equal_dtstamp_changes_nothing() -> None:
@@ -1022,7 +992,8 @@ def test__request_with_an_equal_dtstamp_changes_nothing() -> None:
     a later DTSTAMP is a later one"""
     send(ics("stamp@sender.example", "First"))
     send(ics("stamp@sender.example", "Again"))
-    assert "SUMMARY:First" in events() and "SUMMARY:Again" not in events()
+    listed = events()
+    assert "SUMMARY:First" in listed and "SUMMARY:Again" not in listed
     send(ics("stamp@sender.example", "Later", stamp="20261202T152401Z"))
     assert "SUMMARY:Later" in events()
 

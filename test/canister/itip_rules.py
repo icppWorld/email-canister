@@ -59,6 +59,8 @@ TABLES: Dict[str, Presence] = {
         "REQUEST-STATUS": (0, 0),
     },
 }
+# A VEVENT of a calendar without METHOD, as the feed (RFC 5545 3.6.1)
+FEED: Presence = {"UID": (1, 1), "DTSTAMP": (1, 1), "DTSTART": (1, 1)}
 # The methods whose VEVENT has no VALARM, and the STATUS values a method
 # allows
 NO_ALARM = ("REPLY", "CANCEL")
@@ -98,33 +100,38 @@ def content_lines(text: bytes) -> List[str]:
     line ends in CRLF, is at most 75 octets, and no fold splits a UTF-8
     character"""
     assert text.endswith(b"\r\n"), "the text does not end in CRLF (3.1)"
-    physical = text[:-2].split(b"\r\n")
-    for line in physical:
+    for line in text[:-2].split(b"\r\n"):
         assert b"\n" not in line and b"\r" not in line, "a bare CR or LF (3.1)"
         assert len(line) <= 75, f"a line of {len(line)} octets (3.1): {line!r}"
-    lines: List[bytes] = []
-    for line in physical:
-        if line[:1] in (b" ", b"\t") and lines:
+        if line[:1] in (b" ", b"\t"):
             assert (
                 line[1:2] and (line[1] & 0xC0) != 0x80
             ), f"a fold inside a character (3.1): {line!r}"
+    return unfolded(text)
+
+
+def unfolded(text: bytes) -> List[str]:
+    """The lines of a text, unfolded byte by byte however it was folded (RFC
+    5545 3.1)"""
+    lines: List[bytes] = []
+    for line in (text[:-2] if text.endswith(b"\r\n") else text).split(b"\r\n"):
+        if line[:1] in (b" ", b"\t") and lines:
             lines[-1] += line[1:]
         else:
             lines.append(line)
     return [line.decode("utf-8") for line in lines]
 
 
+PARAM_VALUE = r'(?:"[^"]*"|[^";:]*)'
+
+
 def parse_property(line: str) -> Property:
     """NAME;PARAM=value;PARAM="quoted":VALUE (RFC 5545 3.1, 3.2)"""
-    found = re.match(
-        r"([A-Za-z0-9-]+)((?:;[^:;=]+=(?:\"[^\"]*\"|[^\";:]*))*):(.*)$", line
-    )
+    found = re.match(rf"([A-Za-z0-9-]+)((?:;[^:;=]+={PARAM_VALUE})*):(.*)$", line)
     assert found, f"not a content line (3.1): {line}"
     params = {
         name.upper(): value.strip('"')
-        for name, value in re.findall(
-            r";([^:;=]+)=(\"[^\"]*\"|[^\";:]*)", found.group(2)
-        )
+        for name, value in re.findall(rf";([^:;=]+)=({PARAM_VALUE})", found.group(2))
     }
     return Property(found.group(1).upper(), params, found.group(3))
 
@@ -174,11 +181,8 @@ def check_calendar(text: bytes, method: Optional[str] = None) -> Component:
     for event in events:
         for name in zone_names(event):
             assert name in defined, f"TZID {name} has no VTIMEZONE (3.2.19)"
-        event.one("UID")
-        event.one("DTSTAMP")
-        if method is None:  # 3.6.1: DTSTART, as the calendar has no METHOD
-            event.one("DTSTART")
-        else:
+        check_presence(event, method or "the feed", TABLES[method] if method else FEED)
+        if method:
             check_method(event, method)
     if method is not None:
         uids = {e.one("UID") for e in events}
@@ -186,12 +190,16 @@ def check_calendar(text: bytes, method: Optional[str] = None) -> Component:
     return calendar
 
 
-def check_method(event: Component, method: str) -> None:
-    """RFC 5546's table for the method, of one VEVENT"""
-    for name, (least, most) in TABLES[method].items():
+def check_presence(event: Component, what: str, table: Presence) -> None:
+    """How often each property of the table is in one VEVENT"""
+    for name, (least, most) in table.items():
         count = len(event.all(name))
-        assert count >= least, f"{method} has {count} {name}, not {least} or more"
-        assert most is None or count <= most, f"{method} has {count} {name}"
+        assert count >= least, f"{what} has {count} {name}, not {least} or more"
+        assert most is None or count <= most, f"{what} has {count} {name}"
+
+
+def check_method(event: Component, method: str) -> None:
+    """The rest of RFC 5546's rules for the method, of one VEVENT"""
     assert not (
         event.all("DTEND") and event.all("DURATION")
     ), f"{method} has both DTEND and DURATION"
