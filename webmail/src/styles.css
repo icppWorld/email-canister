@@ -431,12 +431,6 @@ nav.navigation {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.menu-items hr {
-  width: 100%;
-  margin: 4px 0;
-  border: 0;
-  border-top: 1px solid var(--border);
-}
 /* The account at the foot of the navigation (App.tsx), whose menu opens
    upward over the navigation */
 .navigation-foot {
@@ -1157,11 +1151,16 @@ dialog.drawer::backdrop {
   align-items: center;
   gap: 10px;
 }
-.navigation-body hr {
+.navigation-body hr,
+.menu-items hr {
   width: 100%;
   margin: 8px 0;
   border: 0;
   border-top: 1px solid var(--border);
+}
+/* Closer together in a menu */
+.menu-items hr {
+  margin: 4px 0;
 }
 /* Compose floats at the bottom right (App.tsx takes it away while a
    message is being written) */

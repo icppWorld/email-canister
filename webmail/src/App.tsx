@@ -633,6 +633,11 @@ export function App() {
     setRefresh((count) => count + 1)
     reloadMailboxes()
   }
+  // The same for the Sent list, which keeps its own count
+  const refreshSent = () => {
+    setSends((count) => count + 1)
+    reloadMailboxes()
+  }
 
   const usage =
     shown &&
@@ -832,10 +837,7 @@ export function App() {
             principal={principal}
             shared={shared}
             refresh={sends}
-            onRefresh={() => {
-              setSends((count) => count + 1)
-              reloadMailboxes()
-            }}
+            onRefresh={refreshSent}
             notify={notify}
             onUsage={reloadMailboxes}
             onRetention={() => setView('retention')}

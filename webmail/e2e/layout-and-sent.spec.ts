@@ -839,7 +839,7 @@ test('at phone width one bar along the top takes the place of the header and the
   expect(row.y).toBeLessThan(PHONE.height * 0.2)
   // What the bar and the drawer hold instead
   for (const hidden of [
-    page.locator('details.account'),
+    account(page),
     page.getByRole('button', { name: 'Inbox', exact: true }),
     page.getByRole('list', { name: 'Mailboxes' }),
     page.getByRole('textbox', { name: 'Search mail' }),

@@ -15,6 +15,7 @@ import {
   DOMAIN,
   freshBackend,
   openMail,
+  refreshList,
   sentMessage,
   signedIn,
   USER_A,
@@ -1198,10 +1199,7 @@ test("the bar's Refresh shows what changed meanwhile, without leaving the calend
     new Date(now.getFullYear(), now.getMonth(), 9),
     new Date(now.getFullYear(), now.getMonth(), 10)
   )
-  await page
-    .locator('.appbar')
-    .getByRole('button', { name: 'Refresh', exact: true })
-    .click()
+  await refreshList(page)
   await expect(
     month(page).getByRole('button', { name: /Refreshed/ })
   ).toHaveCount(1)
