@@ -207,6 +207,7 @@ def test__a_run_that_names_another_head_runs_the_tests(
         ".github/actions/x.yml",
         ".github/actions/d\u00e9ploiement.yml",
         "scripts/passed-tree.sh",
+        "scripts/pr-changes.sh",
     ],
 )
 def test__a_merge_that_changes_the_decision_runs_the_tests(

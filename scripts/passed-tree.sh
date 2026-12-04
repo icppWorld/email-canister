@@ -50,10 +50,11 @@ decide_push() {
     return 1
   }
   # A merge that changes how this is decided runs the tests, and so does a
-  # diff that cannot be read. Paths unquoted: git quotes unusual ones
+  # diff that cannot be read: pr-changes.sh decides, in the pull request's
+  # run, that a push changed only docs. Paths unquoted: git quotes unusual ones
   files=$(git diff --no-renames --name-only -z 'HEAD^1' HEAD | tr '\0' '\n') || return 1
-  if grep -qE '^(\.github/|scripts/passed-tree\.sh$)' <<<"$files"; then
-    echo "The merge changes .github/ or this script" >&2
+  if grep -qE '^(\.github/|scripts/(passed-tree|pr-changes)\.sh$)' <<<"$files"; then
+    echo "The merge changes .github/, this script or pr-changes.sh" >&2
     return 1
   fi
   passed_run "$pr_head" "$tree"
