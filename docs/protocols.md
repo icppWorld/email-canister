@@ -119,7 +119,7 @@ The canister is an attendee for invitations that come by mail, and an organizer 
 |---------|--------------------------------------------------------------------------|--------------|-------------------------------------------------------------------|
 | 5.1     | NAME of the feed's calendar                                              | `feed`       | `test_calendar.py::test__a_shared_calendar_is_one_icalendar_file` |
 | 5.7     | REFRESH-INTERVAL, with `VALUE=DURATION`                                  | `feed`       | `test_calendar.py::test__a_shared_calendar_is_one_icalendar_file` |
-| 5.x     | COLOR, IMAGE, CONFERENCE and the rest: read and dropped from invitations | `read_event` | `test_invitation.py::test__only_the_listed_properties_are_kept`   |
+| 5.x     | COLOR, IMAGE, CONFERENCE and the rest: read and dropped from invitations | `read_event` | none yet                                                          |
 
 ## Known deviations
 

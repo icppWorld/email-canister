@@ -301,8 +301,9 @@ bool is_invitation(const std::string &uid) {
 }
 
 // The block with each guest's recorded answer in their line, as its PARTSTAT
-// (RFC 5545 3.2.12), or nullopt when the database failed. The answers are kept apart from the block, so that a
-// member's save of a copy read before an answer came keeps it.
+// (RFC 5545 3.2.12), or nullopt when the database failed. The answers are kept
+// apart from the block, so that a member's save of a copy read before an
+// answer came keeps it.
 std::optional<std::string> with_answers(sqlite3 *file, const std::string &uid,
                                         const std::string &block) {
   std::map<std::string, std::string> answers;

@@ -190,7 +190,8 @@ const date = (d: Date) =>
 // The block the backend stores, and the span it covers in UTC seconds: a
 // VEVENT with UID, DTSTAMP, DTSTART and DTEND (RFC 5545 3.6.1), the mailbox
 // as ORGANIZER and each guest as an ATTENDEE (3.8.4.3, 3.8.4.1). ical.js
-// writes it, escaped (3.3.11) and folded (3.1).
+// writes it, escaped (3.3.11) and folded (3.1), but a continuation line at
+// 76 octets: docs/protocols.md, D6.
 export function buildEvent(f: EventFields): EventRequest {
   const { start, end } = spanOf(f)
   const now = new Date()
