@@ -12,7 +12,8 @@ namespace store {
 
 namespace {
 
-// Lines end in CRLF, and no other control character but a tab appears
+// Lines end in CRLF, and no other control character but a tab appears (RFC
+// 5545 3.1, 3.3.11)
 bool clean_lines(std::string_view block) {
   for (size_t i = 0; i < block.size(); ++i) {
     const auto c = static_cast<unsigned char>(block[i]);
@@ -26,7 +27,7 @@ bool clean_lines(std::string_view block) {
   return true;
 }
 
-// The block's lines, split on CRLF
+// The block's lines, split on CRLF (RFC 5545 3.1)
 std::vector<std::string_view> lines_of(std::string_view block) {
   std::vector<std::string_view> lines;
   size_t start = 0;
@@ -65,7 +66,8 @@ std::vector<std::string> unfolded(const std::vector<std::string_view> &raw) {
 }
 
 // The component a BEGIN or END line names, in upper case, or empty for any
-// other line. A line is read in any case, as a parser reads it.
+// other line. A line is read in any case, as a parser reads it (RFC 5545 3.4,
+// 3.6).
 std::string component_of(const std::string &line, std::string_view keyword) {
   const size_t colon = line.find(':');
   if (colon == std::string::npos ||
@@ -87,7 +89,8 @@ bool has_parameters(const std::string &line) {
 const std::string_view k_outer[] = {"VCALENDAR", "VEVENT", "VTIMEZONE"};
 
 // Why `block` is not one `component` that has the property line `id_line`,
-// or empty. It may hold subcomponents, such as a VALARM.
+// or empty. It may hold subcomponents, such as a VALARM (RFC 5545 3.6, 3.6.6):
+// one UID for a VEVENT (3.8.4.7), one TZID for a VTIMEZONE (3.6.5).
 std::string invalid_block(std::string_view block, std::string_view component,
                           const std::string &id_line) {
   if (block.size() > k_max_event_bytes) return "the block is too large";
@@ -175,7 +178,7 @@ bool drop_unused_zones(sqlite3 *file) {
   return drop && drop.done();
 }
 
-// Folds a line we write ourselves at 75 octets, as RFC 5545 asks, without
+// Folds a line we write ourselves at 75 octets, as RFC 5545 3.1 asks, without
 // splitting a UTF-8 character. Where no character starts in the room, as in
 // bytes that are not UTF-8, it cuts where the room ends.
 void append_line(std::string &out, std::string_view line) {
@@ -206,7 +209,7 @@ std::string text_value(std::string_view s) {
   return out;
 }
 
-// Lines as one block, folded, with no line end after its last
+// Lines as one block, folded (RFC 5545 3.1), with no line end after its last
 std::string block_of(const std::vector<std::string> &lines) {
   std::string out;
   for (const std::string &line : lines)
@@ -216,7 +219,8 @@ std::string block_of(const std::vector<std::string> &lines) {
 }
 
 // Whether an answer can go to the organizer, naming the sender's uid of the
-// event. Decided when the row is written: a row keeps no organizer otherwise.
+// event (RFC 5546 3.2.3). Decided when the row is written: a row keeps no
+// organizer otherwise.
 bool answerable(const std::string &organizer, const std::string &source) {
   return valid_address(organizer) && !source.empty() &&
          !has_control_character(source);
@@ -237,7 +241,7 @@ std::string plain_text(std::string_view s) {
 }
 
 // A content line's name, in upper case, its parameters as written, quotes
-// and all, and its value, or nullopt when it has no value
+// and all, and its value, or nullopt when it has no value (RFC 5545 3.1, 3.2)
 struct Parts {
   std::string name;
   std::vector<std::string> params;
@@ -284,7 +288,8 @@ properties_of(const std::vector<std::string> &lines) {
   return out;
 }
 
-// The start of a calendar sent by mail (RFC 5546), ending in CRLF
+// The start of a calendar sent by mail, ending in CRLF: PRODID, VERSION and
+// METHOD (RFC 5545 3.7.2–3.7.4, RFC 5546 1.4)
 std::string calendar_head(const std::string &method) {
   return block_of({"BEGIN:VCALENDAR", "PRODID:-//email-canister//calendar//EN",
                    "VERSION:2.0", "METHOD:" + method}) +
@@ -295,8 +300,8 @@ bool is_invitation(const std::string &uid) {
   return uid.compare(0, k_invitation_prefix.size(), k_invitation_prefix) == 0;
 }
 
-// The block with each guest's recorded answer in their line, or nullopt when
-// the database failed. The answers are kept apart from the block, so that a
+// The block with each guest's recorded answer in their line, as its PARTSTAT
+// (RFC 5545 3.2.12), or nullopt when the database failed. The answers are kept apart from the block, so that a
 // member's save of a copy read before an answer came keeps it.
 std::optional<std::string> with_answers(sqlite3 *file, const std::string &uid,
                                         const std::string &block) {
@@ -336,7 +341,9 @@ std::string digest(const std::string &text) {
 
 // The uid of an invitation's event: only the same sender, delivered by the same
 // domain and naming the same organizer and event, gets to it. Nothing verifies
-// the sender, but the gateway checks that domain's SPF.
+// the sender, but the gateway checks that domain's SPF. Its key is the UID,
+// and RECURRENCE-ID for one date (RFC 5546 2.1.5 rule 1); only the organizer
+// changes it (RFC 5546 6.1, RFC 6047 2.2.1).
 std::string invitation_uid(const ingest::Invitation &invitation,
                            const std::string &date) {
   return std::string(k_invitation_prefix) +
@@ -399,7 +406,8 @@ bool remove_dates(sqlite3 *file, const std::string &series,
 const char *const k_select_dates = "SELECT date FROM invitations WHERE "
                                    "series = ?1 AND series != ''";
 
-// Takes the dates with a row of their own out of a repeat as it is served.
+// Takes the dates with a row of their own out of a repeat as it is served, as
+// EXDATE lines in the start's form (RFC 5545 3.8.5.1, 3.8.4.4).
 // `select` is k_select_dates, prepared once for many events. A date in a zone
 // the event has not is left.
 bool add_exceptions(db::Stmt &select, const std::string &uid,
@@ -429,7 +437,8 @@ bool add_exceptions(db::Stmt &select, const std::string &uid,
 
 // What is stored of an invitation
 struct Known {
-  std::pair<int64_t, int64_t> version; // SEQUENCE, DTSTAMP
+  // SEQUENCE, then DTSTAMP, orders its versions (RFC 5546 2.1.5 rules 2, 4)
+  std::pair<int64_t, int64_t> version;
   int64_t state{Unanswered};
 };
 
@@ -446,7 +455,7 @@ bool known_invitation(sqlite3 *file, const std::string &uid,
 }
 
 // Where the part `;name=value` of a rule's line starts and how long it is, or
-// npos
+// npos (RFC 5545 3.3.10)
 std::pair<size_t, size_t> rule_part(const std::string &line,
                                     const std::string &name) {
   const size_t at = line.find(";" + name + "=");
@@ -503,6 +512,7 @@ std::optional<std::vector<std::string>> stored_lines(sqlite3 *file,
   return unfolded(lines_of(read.column_text(0)));
 }
 
+// Each TZID the feed names has its own VTIMEZONE (RFC 5545 3.2.19).
 // Leaves of an invitation's zones those the feed must have right before its
 // event: not the ones `served` has, by name. One whose name another zone has
 // gets a name of its own, in `vevent` too. False when that name is taken as
@@ -744,6 +754,9 @@ std::optional<bool> accept_invitation(const Mailbox &box,
   return true;
 }
 
+// A REPLY (RFC 5546 3.2.3): ORGANIZER, the answering ATTENDEE with its
+// PARTSTAT, the sender's UID, the SEQUENCE answered, a DTSTAMP of now, the
+// times, and a VTIMEZONE for each zone they name (RFC 5545 3.2.19)
 std::optional<std::string> answer_of(const Mailbox &box, const std::string &uid,
                                      bool accept, const std::string &attendee,
                                      int64_t now_seconds, Answer &out) {
@@ -819,6 +832,9 @@ std::optional<std::string> answer_of(const Mailbox &box, const std::string &uid,
   return "";
 }
 
+// A REQUEST (RFC 5546 3.2.2), the stored event as it is, or a CANCEL (3.2.5)
+// with a SEQUENCE above the event's (2.1.4), from the event's ORGANIZER to
+// guests among its ATTENDEEs
 std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
                                      const std::string &organizer,
                                      const std::vector<std::string> &guests,
@@ -915,6 +931,8 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
   return "";
 }
 
+// A guest's REPLY (RFC 5546 3.2.3), later than their last by DTSTAMP (2.1.5
+// rule 4), sets their PARTSTAT in the event that invites them
 Applied apply_reply(sqlite3 *file, const ingest::Reply &reply, int64_t now_ns) {
   if (is_invitation(reply.uid)) return Applied::Unchanged;
   {
@@ -971,10 +989,10 @@ static bool put_row(sqlite3 *file, const std::string &uid,
                     const std::string &series,
                     const ingest::Invitation &invitation, int64_t state);
 
-// Takes a cancelled event out of the calendar, with the dates of a repeat. Its
-// row stays, called off, with the cancellation's version: an older copy of the
-// event brings it back no more, and a later one does. A repeat that is not
-// here gets such a row while dates of it are.
+// A CANCEL (RFC 5546 3.2.5) takes a cancelled event out of the calendar, with
+// the dates of a repeat. Its row stays, called off, with the cancellation's
+// version: an older copy of the event brings it back no more, and a later one
+// does. A repeat that is not here gets such a row while dates of it are.
 static bool call_off(sqlite3 *file, const std::string &uid,
                      const ingest::Invitation &invitation) {
   db::Stmt dates(file, "SELECT count(*) FROM invitations WHERE series = ?1 "
@@ -1034,8 +1052,9 @@ static std::optional<bool> date_fits(sqlite3 *file, const std::string &series) {
   return count.column_integer(0) < k_max_dates_of_repeat;
 }
 
-// apply_invitation for the event, or for one date of it, which came with the
-// event (`alone` false) or without
+// apply_invitation for the event, or for one date of it (RECURRENCE-ID, RFC
+// 5545 3.8.4.4), which came with the event (`alone` false) or without. A
+// version older than the one stored changes nothing (RFC 5546 2.1.5).
 static Applied apply_one(sqlite3 *file, int64_t message_uid,
                          const ingest::Invitation &invitation, int64_t now_ns,
                          bool by_member, bool alone) {
@@ -1168,6 +1187,7 @@ static Applied apply_one(sqlite3 *file, int64_t message_uid,
   return remember() ? Applied::Changed : Applied::Failed;
 }
 
+// A REQUEST or a CANCEL received (RFC 5546 3.2.2, 3.2.5)
 Applied apply_invitation(sqlite3 *file, int64_t message_uid,
                          const ingest::Invitation &invitation, int64_t now_ns,
                          bool by_member) {
@@ -1232,6 +1252,8 @@ Lookup feed_mailbox(const std::string &token, int64_t &id, std::string &local) {
   return Lookup::Found;
 }
 
+// One VCALENDAR without METHOD (RFC 5545 3.4, 3.7), named and refreshed as
+// RFC 7986 5.1 and 5.7 say, with each VTIMEZONE its events name (3.2.19)
 std::optional<std::string> feed(sqlite3 *file, const std::string &name,
                                 int64_t now_seconds) {
   std::string out;

@@ -264,7 +264,8 @@ Claim claim_parse(int64_t max_attempts, int64_t now_ns, int64_t defer_ns,
 
 // The invitation or the answer in a message from an address a reply can go
 // to, delivered by a named domain, whose SPF the gateway checks: an empty
-// envelope sender is anyone's
+// envelope sender is anyone's. It stands in for the originator check of RFC
+// 6047 3, which has no S/MIME here.
 static ingest::CalendarPart calendar_in(const MimeSummary &summary,
                                         const std::string &envelope_from) {
   if (summary.calendar == nullptr || summary.sender_address == nullptr ||

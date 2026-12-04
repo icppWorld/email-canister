@@ -69,7 +69,8 @@ int64_t number(std::string_view s) {
   return n;
 }
 
-// NAME;PARAM=value;PARAM="quoted:value":VALUE
+// NAME;PARAM=value;PARAM="quoted:value":VALUE (RFC 5545 3.1, 3.2): names in
+// any case
 std::optional<Line> parse_line(const std::string &text) {
   Line out;
   size_t at = text.find_first_of(":;");
@@ -96,9 +97,11 @@ std::optional<Line> parse_line(const std::string &text) {
 }
 
 // The VCALENDAR, with the components in it, or nullopt when they do not nest
+// (RFC 5545 3.4, 3.6)
 std::optional<Component> parse(const std::string &ics) {
   // Unfolded: a line that starts with a space or a tab continues the one
-  // before. Lines end in LF, with or without CR.
+  // before (RFC 5545 3.1), byte by byte, so a fold inside a character is
+  // undone. Lines end in LF, with or without CR.
   std::vector<std::string> lines;
   size_t start = 0;
   while (start < ics.size()) {
@@ -139,8 +142,8 @@ std::optional<Component> parse(const std::string &ics) {
   return open.empty() ? calendar : std::nullopt;
 }
 
-// A TEXT value as the sender escaped it, on one line and of `max` bytes at
-// most, cut inside no character and no escape
+// A TEXT value as the sender escaped it (RFC 5545 3.3.11), on one line and of
+// `max` bytes at most, cut inside no character and no escape
 std::string clean_text(const std::string &value, size_t max) {
   std::string out = value.substr(0, max);
   if (value.size() > max) {
@@ -175,7 +178,8 @@ struct When {
   std::string tzid;   // of a local time, as the sender names it, or empty
 };
 
-// YYYYMMDD, or YYYYMMDDTHHMMSS with or without Z, from `min_year` to 2100
+// YYYYMMDD, or YYYYMMDDTHHMMSS with or without Z, from `min_year` to 2100: a
+// DATE, or a DATE-TIME in UTC or local (RFC 5545 3.3.4, 3.3.5)
 std::optional<When> parse_time(const std::string &value, int64_t min_year) {
   When out;
   out.value = value;
@@ -205,7 +209,7 @@ std::optional<When> parse_time(const std::string &value, int64_t min_year) {
   return out;
 }
 
-// An event's start or end
+// An event's start or end, in the zone its TZID names (RFC 5545 3.2.19)
 std::optional<When> when_of(const Line &line, const std::string &value) {
   std::optional<When> out = parse_time(value, 1970);
   if (!out) return std::nullopt;
@@ -219,7 +223,8 @@ struct Duration {
   int64_t seconds{0}; // on top of the days
 };
 
-// P1W, P1DT2H, PT30M: of an event no longer than k_max_length
+// P1W, P1DT2H, PT30M: of an event no longer than k_max_length (RFC 5545
+// 3.3.6)
 std::optional<Duration> parse_duration(const std::string &value) {
   size_t at = !value.empty() && value[0] == '+' ? 1 : 0;
   if (at >= value.size() || value[at] != 'P') return std::nullopt;
@@ -267,7 +272,7 @@ std::string zone_name(const std::string &tzid) {
   return out;
 }
 
-// +0100 or -043000, no more than k_margin
+// +0100 or -043000, no more than k_margin (RFC 5545 3.3.14)
 bool is_offset(const std::string &value) {
   if ((value.size() != 5 && value.size() != 7) ||
       (value[0] != '+' && value[0] != '-'))
@@ -301,7 +306,8 @@ bool read_nth_weekday(std::string_view s, Yearly &out) {
 }
 
 // FREQ=YEARLY;BYMONTH=3;BYDAY=2SU, or nullopt for any other rule: one that
-// never matches, or matches each second, would hang its reader
+// never matches, or matches each second, would hang its reader (RFC 5545
+// 3.3.10, 3.6.5). UNTIL is in UTC.
 std::optional<Yearly> read_yearly(const std::string &value) {
   Yearly out;
   bool yearly = false;
@@ -361,6 +367,8 @@ std::string day_in_1970(const Yearly &rule) {
   return "1970" + two(rule.month) + two(day);
 }
 
+// A VTIMEZONE written anew: its STANDARD and DAYLIGHT observances, each with
+// DTSTART, TZOFFSETFROM, TZOFFSETTO and a yearly RRULE (RFC 5545 3.6.5)
 std::optional<InvitationZone> zone_of(const Component &zone,
                                       const std::string &name) {
   InvitationZone out;
@@ -406,7 +414,8 @@ std::optional<InvitationZone> zone_of(const Component &zone,
 }
 
 // Adds the zone the time is in to `out`, once. False when the invitation does
-// not define it, or two zones would share a name.
+// not define it, which RFC 5545 3.2.19 requires, or two zones would share a
+// name.
 bool add_zone(const Component &calendar, const When &time, Invitation &out) {
   if (time.tzid.empty()) return true;
   const std::string name = zone_name(time.tzid);
@@ -431,7 +440,8 @@ std::string time_line(const std::string &name, const When &time) {
   return name + ";TZID=" + zone_name(time.tzid) + ":" + time.value;
 }
 
-// A list of weekdays, each one the nth of its month when `nth` is true
+// A list of weekdays, each one the nth of its month when `nth` is true (RFC
+// 5545 3.3.10, BYDAY)
 bool is_weekdays(const std::string &value, bool nth) {
   size_t start = 0;
   while (start <= value.size()) {
@@ -460,7 +470,7 @@ struct Repeat {
 
 // How an event that starts at `start` repeats, written anew, or nullopt. Only
 // rules that always come to a next date are taken, as a reader looks for it
-// without end.
+// without end (RFC 5545 3.3.10, 3.8.5.3). UNTIL has the start's form.
 std::optional<Repeat> read_repeat(const std::string &value, const When &start) {
   const std::array<const char *, 9> names = {
       "FREQ",    "INTERVAL",   "COUNT",    "UNTIL", "BYDAY",
@@ -574,14 +584,16 @@ std::optional<Repeat> read_repeat(const std::string &value, const When &start) {
   return out;
 }
 
-// The line's address, or empty when it has none or one too long
+// The line's address, or empty when it has none or one too long (RFC 5545
+// 3.3.3, RFC 6047 2.3)
 std::string address_of(const Line *line) {
   if (line == nullptr) return "";
   const std::string value = ingest::address_of(line->value);
   return value.size() > k_max_organizer ? "" : value;
 }
 
-// How the event repeats, if it does: the lines after its times, and its span
+// How the event repeats, if it does: the lines after its times, and its span.
+// One RRULE (RFC 5545 3.8.5.3), and EXDATEs in the start's form (3.8.5.1).
 bool read_repeats(const Component &calendar, const Component &event,
                   const When &start, Invitation &out) {
   // A date of a repeat does not repeat itself
@@ -616,7 +628,9 @@ bool read_repeats(const Component &calendar, const Component &event,
   return true;
 }
 
-// The event's times: its lines, its zones and the span it covers
+// The event's times: its lines, its zones and the span it covers. DTSTART,
+// and DTEND or DURATION; with neither, a day or no length (RFC 5545 3.6.1,
+// 3.8.2.2, 3.8.2.4, 3.8.2.5).
 bool read_times(const Component &calendar, const Component &event,
                 Invitation &out) {
   const Line *start_line = event.line("DTSTART");
@@ -655,7 +669,9 @@ bool read_times(const Component &calendar, const Component &event,
   return read_repeats(calendar, event, *start, out);
 }
 
-// One VEVENT of a REQUEST, or of a CANCEL, or nullopt
+// One VEVENT of a REQUEST, or of a CANCEL, or nullopt (RFC 5546 3.2.2, 3.2.5):
+// its UID, ORGANIZER, SEQUENCE, DTSTAMP and RECURRENCE-ID (RFC 5545 3.8.4.7,
+// 3.8.4.3, 3.8.7.4, 3.8.7.2, 3.8.4.4)
 std::optional<Invitation> read_event(const Component &calendar,
                                      const Component &event, bool cancel) {
   const Line *uid = event.line("UID");
@@ -719,6 +735,7 @@ std::string lower_ascii(std::string s) {
   return s;
 }
 
+// A CAL-ADDRESS as an address (RFC 5545 3.3.3)
 std::string address_of(const std::string &value) {
   std::string out = lower_ascii(value);
   const std::string scheme = "mailto:";
@@ -729,7 +746,8 @@ std::string address_of(const std::string &value) {
 
 namespace {
 
-// Whether `domain` is the address's own domain or one under it, in any case
+// Whether `domain` is the address's own domain or one under it, in any case:
+// the originator check of RFC 6047 3, by the domain that delivered the mail
 bool delivered_by_own(const std::string &address, const std::string &domain) {
   const std::string own = lower_ascii(address.substr(address.rfind('@') + 1));
   const std::string by = lower_ascii(domain);
@@ -738,6 +756,8 @@ bool delivered_by_own(const std::string &address, const std::string &domain) {
                                   "." + own) == 0);
 }
 
+// The event of a REQUEST or a CANCEL: all its VEVENTs share one UID and
+// ORGANIZER (RFC 5546 3.2.2, 3.2.5), each date of it by its RECURRENCE-ID
 std::optional<Invitation> invitation_of(const Component &calendar,
                                         const std::string &kind,
                                         const std::string &sender,
@@ -768,6 +788,8 @@ std::optional<Invitation> invitation_of(const Component &calendar,
   return out;
 }
 
+// A REPLY (RFC 5546 3.2.3) from the attendee who answers, for themselves only
+// (RFC 6047 2.2.1)
 std::optional<Reply> reply_of(const Component &calendar,
                               const std::string &sender,
                               const std::string &domain) {
@@ -810,6 +832,7 @@ std::optional<Reply> reply_of(const Component &calendar,
 
 } // namespace
 
+// What the METHOD says the calendar does (RFC 5546 1.4)
 CalendarPart read_calendar(const std::string &ics, const std::string &sender,
                            const std::string &domain) {
   CalendarPart out;
