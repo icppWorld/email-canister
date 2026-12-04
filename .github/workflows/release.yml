@@ -31,6 +31,9 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # The merge commit's parents, for the pull request's run below
+          fetch-depth: 2
       - name: the tag matches version.txt, with release notes
         env:
           TAG: ${{ github.event.inputs.tag }}
@@ -41,13 +44,24 @@ jobs:
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
             echo "$TAG already exists: raise version.txt for a new release"; exit 1
           fi
+      # The push run on this commit, or, while it has not ended, the run of the
+      # pull request this commit merges, when that run passed this very tree:
+      # the merge commit's tree is the pull request head's, and passed-tree.sh
+      # finds, through the API, a successful cicd pull_request run of that
+      # head from this repository (not a fork) that marked this tree passed.
+      # A push run that ended in anything but success stops the release.
       - name: CI passed on this commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           conclusion=$(gh run list --workflow cicd.yml --branch main --event push --commit "$GITHUB_SHA" --status completed \
             --limit 1 --json conclusion --jq '.[0].conclusion')
-          test "$conclusion" = "success" || { echo "cicd on $GITHUB_SHA: ${conclusion:-not run}"; exit 1; }
+          if [ "$conclusion" = success ]; then exit 0; fi
+          if [ -n "$conclusion" ]; then echo "cicd on $GITHUB_SHA: $conclusion"; exit 1; fi
+          tree=$(git rev-parse 'HEAD^{tree}')
+          head=$(git rev-parse -q --verify 'HEAD^2') || { echo "cicd on $GITHUB_SHA: not run, and it merges no pull request"; exit 1; }
+          test "$(git rev-parse "$head^{tree}")" = "$tree" || { echo "cicd on $GITHUB_SHA: not run, and its tree is not the pull request head's"; exit 1; }
+          scripts/passed-tree.sh "$tree" || { echo "cicd on $GITHUB_SHA: not run, and scripts/passed-tree.sh did not accept a run of $head (its reason above)"; exit 1; }
 
   release:
     needs: check
