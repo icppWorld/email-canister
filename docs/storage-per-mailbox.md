@@ -230,7 +230,7 @@ Notes:
   - It stores data in 16 KiB chunks.
   - It grows stable memory in 8 MiB buckets.
   - A fresh install already holds 72 MiB of stable memory.
-- **Storage cost.** At 127,000 cycles per GiB per second on a 13-node subnet, 10,000 empty mailboxes cost about 4.3T cycles a year.
+- **Storage cost.** At 317,500 cycles per GiB per second on a 13-node subnet (the price on 2026-12-05), 10,000 empty mailboxes cost about 10.7T cycles a year.
 - **A flat directory of 10,000 files (M13).** An earlier run of the prototype kept all files in one directory. There, opening `control.db` beside 10,000 mailbox files cost 204M, in line with 21K per entry. That run's results were not kept, so the table's measurements stop at 2,000 files.
 - **Cold costs vary between runs (M2, M5).** Opening the 65 MB file and searching it for a common word cost 12.7M, 26.0M and 22.6M in three runs. Costs on an open connection were steady.
 - **Why opening costs more in a query (M2).** A query measured 4.7M to open an empty file. An update opening a file for a delivery added 1.4M to 3.6M per file (M4). The prototype does not explain the difference. In M14, a move that opened the file cost 0.6M more at 2 KB, and 0.1M less at 100 KB, so that difference is within the noise of one sample.
@@ -263,7 +263,7 @@ Notes:
 
 ## Cons
 
-1. **Memory: 112 KiB per mailbox (M1).** That is 1.07 GiB for 10,000 mailboxes, empty, and about 4.3T cycles a year at that size.
+1. **Memory: 112 KiB per mailbox (M1).** That is 1.07 GiB for 10,000 mailboxes, empty, and about 10.7T cycles a year at that size.
 2. **Opening costs (M2, M5).** A query on a mailbox with no open connection pays 4.7M to 11.7M to open it. A first search of a 65 MB mailbox cost 22.6M to 23.0M, against 12.1M to 18.1M in `mail.db`. On an open connection, it cost 0.3M to 1.6M. Every result stays far below the query limit.
 3. **Each message is written twice (M14).** Moving a queued message into a recipient's file costs 7.1M to 15.6M. That comes on top of the MIME extraction ingest already does, and a message for 10 recipients pays it 10 times. 2 KB to 10 recipients costs about 75M in all, 3.8M to queue and 10 moves of 7.1M, against 8.0M today. At 100 KB it is 165M against 28.7M. The work moves out of the SMTP gateway's call into timer calls, but it grows about 6 to 9 times.
 
