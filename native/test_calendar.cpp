@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <random>
 #include <set>
 #include <string>
@@ -93,6 +94,8 @@ void check_folded(const std::string &test, const std::string &line, bool utf8) {
 
 const std::string k_sender = "org@sender.example";
 const std::string k_domain = "sender.example";
+// The messages here are not DKIM signed
+const std::function<bool()> k_unsigned = [] { return false; };
 
 const std::vector<std::string> k_zone = {
     "BEGIN:VTIMEZONE",
@@ -296,21 +299,21 @@ void test_calendar(MockIC &) {
         std::uniform_int_distribution<int>(0, 1)(random) ? "\r\n" : "\n";
     std::vector<std::string> lines = k_times;
     lines.push_back(folded_at(summary, cuts, eol, random));
-    expect_equal(
-        test,
-        line_of(ingest::read_calendar(request(lines, eol), k_sender, k_domain),
-                "SUMMARY:"),
-        summary);
+    expect_equal(test,
+                 line_of(ingest::read_calendar(request(lines, eol), k_sender,
+                                               k_domain, k_unsigned),
+                         "SUMMARY:"),
+                 summary);
 
     std::string ours;
     store::append_line(ours, summary);
     ours.resize(ours.size() - 2);
     lines.back() = ours;
-    expect_equal(
-        test + ", as append_line folds it",
-        line_of(ingest::read_calendar(request(lines), k_sender, k_domain),
-                "SUMMARY:"),
-        summary);
+    expect_equal(test + ", as append_line folds it",
+                 line_of(ingest::read_calendar(request(lines), k_sender,
+                                               k_domain, k_unsigned),
+                         "SUMMARY:"),
+                 summary);
   }
 
   // RFC 5545 3.1: a fold's one space or tab goes, and only that one
@@ -319,7 +322,7 @@ void test_calendar(MockIC &) {
       line_of(ingest::read_calendar(
                   request({k_times[0], k_times[1],
                            "DESCRIPTION:A fo\r\n lded\r\n  line\r\n\t\tend"}),
-                  k_sender, k_domain),
+                  k_sender, k_domain, k_unsigned),
               "DESCRIPTION:"),
       "DESCRIPTION:A folded line\tend");
 
@@ -330,7 +333,7 @@ void test_calendar(MockIC &) {
                   request({k_times[0], k_times[1],
                            "SUMMARY:Room 3\\, floor 2\\; at 10:00\\n"
                            "bring a pen \\\\ paper"}),
-                  k_sender, k_domain),
+                  k_sender, k_domain, k_unsigned),
               "SUMMARY:"),
       "SUMMARY:Room 3\\, floor 2\\; at 10:00\\nbring a pen \\\\ paper");
 
@@ -345,7 +348,7 @@ void test_calendar(MockIC &) {
                  "DTEND;TZID=America/New_York:" + std::string(rule.start) +
                      "T100000",
                  std::string("RRULE:") + rule.rule}),
-        k_sender, k_domain);
+        k_sender, k_domain, k_unsigned);
     check(test, part.invitation.has_value() == rule.kept,
           rule.kept ? "refused" : "kept");
     if (!rule.kept) continue;
