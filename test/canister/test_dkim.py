@@ -79,6 +79,8 @@ def new_key() -> Tuple[bytes, str]:
 
 
 KEYS: Dict[Tuple[str, str], Tuple[bytes, str]] = {}
+# The p= value of a public key, for key records
+KEY = new_key()[1].split("p=")[1]
 
 
 def key_of(domain: str, selector: str) -> bytes:
@@ -339,38 +341,43 @@ def doh_response(
     return response.to_wire()
 
 
+def txt(record: str) -> str:
+    """A TXT record's text in DNS presentation form, in strings of 200"""
+    escaped = [
+        "".join(
+            f"\\{ord(c):03d}" if c in '\\"\t\r\n' else c for c in record[i : i + 200]
+        )
+        for i in range(0, len(record), 200)
+    ]
+    return " ".join(f'"{part}"' for part in escaped)
+
+
 def test__the_transform_keeps_what_every_node_agrees_on() -> None:
     """RFC 8484 4.2: the answer of a DoH GET, read as RFC 1035 4.1 writes it"""
     # Key records, each one's strings joined (RFC 6376 3.6.2.2), sorted, one to
     # a line; other text left out
     assert transformed(
-        200, doh_response(['"v=DKIM1; " "p=QUJD"', '"another record"'])
-    ) == (200, "v=DKIM1; p=QUJD")
-    assert transformed(
-        200, doh_response(['"v=DKIM1; p=T0xE"', '"a; b"', '"k=rsa; p=QUJD"'])
-    ) == (200, "k=rsa; p=QUJD\nv=DKIM1; p=T0xE")
+        200, doh_response([f'"v=DKIM1; " {txt("p=" + KEY)}', '"another record"'])
+    ) == (200, f"v=DKIM1; p={KEY}")
+    records = [f"v=DKIM1; n=b; p={KEY}", "a; b", f"k=rsa; n=a; p={KEY}"]
+    assert transformed(200, doh_response([txt(r) for r in records])) == (
+        200,
+        f"k=rsa; n=a; p={KEY}\nv=DKIM1; n=b; p={KEY}",
+    )
     assert transformed(200, doh_response(['"v=spf1 -all"', '"another record"'])) == (
         404,
         "",
     )
-    # Tabs between its tags (RFC 6376 3.2)
-    assert transformed(200, doh_response(['"v=DKIM1;\\009k=rsa;\\009p=QUJD"'])) == (
+    # A few at most, of the keys key_of takes only
+    many = [txt(f"n={c}; p={KEY}") for c in "EDCBA"]
+    assert transformed(200, doh_response(many)) == (
         200,
-        "v=DKIM1;\tk=rsa;\tp=QUJD",
+        "\n".join(f"n={c}; p={KEY}" for c in "ABCD"),
     )
-    # A few at most, of RSA keys only (RFC 6376 3.6.1)
-    assert transformed(200, doh_response([f'"p={c}"' for c in "EDCBA"])) == (
+    others = [txt(f"k=ed25519; n={c}; p={KEY}") for c in "ABCD"] + ['"v=DKIM1; p="']
+    assert transformed(200, doh_response(others + [txt(f"v=DKIM1; p={KEY}")])) == (
         200,
-        "p=A\np=B\np=C\np=D",
-    )
-    others = [f'"k=ed25519; p={c}"' for c in "ABCD"] + ['"v=DKIM2; p=A"']
-    assert transformed(200, doh_response(others + ['"v=DKIM1; p=QUJD"'])) == (
-        200,
-        "v=DKIM1; p=QUJD",
-    )
-    assert transformed(200, doh_response(others + ['"k=rsa; v=DKIM1; p=A"'])) == (
-        404,
-        "",
+        f"v=DKIM1; p={KEY}",
     )
     assert transformed(200, doh_response([], dns.rcode.NXDOMAIN)) == (404, "")
     assert transformed(200, doh_response([])) == (404, "")
@@ -380,3 +387,42 @@ def test__the_transform_keeps_what_every_node_agrees_on() -> None:
     truncated = dns.message.from_wire(doh_response(['"x"']))
     truncated.flags |= dns.flags.TC
     assert transformed(200, truncated.to_wire()) == (502, "")
+
+
+@pytest.mark.parametrize(
+    "record,kept",
+    [
+        # RFC 6376 3.2, a tag-list
+        (" v = DKIM1 ;\tk = rsa ; p = {p} ", True),  # FWS around = and ;
+        ("v=DKIM1; n=a\r\n b; p={p}", True),  # a folded value
+        ("v=DKIM1; p={p};", True),  # a last ;
+        ("v=DKIM1;; p={p}", False),  # an empty tag-spec
+        ("v=DKIM1; rsa; p={p}", False),  # a tag-spec without =
+        ("v=DKIM1; p={p}; p={p}", False),  # a tag named twice
+        ("v=DKIM1; 1n=x; p={p}", False),  # a tag-name not starting with ALPHA
+        ("v=DKIM1; n_1=x; p={p}", True),  # ALNUMPUNC
+        ("v=DKIM1; P={p}", False),  # names are case-sensitive
+        ("v=DKIM1; x=any thing; p={p}", True),  # an unknown tag is ignored
+        # RFC 6376 3.6.1, a key record
+        ("p={p}", True),  # v= is optional
+        ("k=rsa; v=DKIM1; p={p}", False),  # v= is the first tag
+        ("v=DKIM2; p={p}", False),  # of DKIM1
+        ("h=sha1:sha256; p={p}", True),  # h= lists sha256
+        ("h=sha1; p={p}", False),
+        ("k=rsa; p={p}", True),  # rsa, the default
+        ("k=ed25519; p={p}", False),
+        ("s=email; p={p}", True),
+        ("s=*; p={p}", True),
+        ("s=other; p={p}", False),
+        ("t=s; p={p}", True),
+        ("t=y; p={p}", False),  # a domain testing DKIM
+        ("v=DKIM1; p=", False),  # revoked
+        ("v=DKIM1; k=rsa", False),  # no key
+        ("v=DKIM1; p=QUJD", False),  # not an RSA key
+        ("v=DKIM1; p={p_spaced}", True),  # white space in base64
+    ],
+)
+def test__a_key_record_is_read_as_rfc_6376_writes_it(record: str, kept: bool) -> None:
+    text = record.format(p=KEY, p_spaced=KEY[:100] + " " + KEY[100:])
+    answer = (200, text.replace("\r", " ").replace("\n", " ")) if kept else (404, "")
+    assert transformed(200, doh_response([txt(text)])) == answer

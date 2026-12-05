@@ -64,8 +64,40 @@ bool has(const std::vector<std::string> &items, const std::string &wanted) {
   return std::find(items.begin(), items.end(), wanted) != items.end();
 }
 
-// A tag-list (RFC 6376 3.2), or nullopt when it is none or names a tag twice
-std::optional<Tags> tags_of(std::string_view s) {
+// RFC 6376 3.2: ALPHA *ALNUMPUNC
+bool tag_name(std::string_view name) {
+  const auto alpha = [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+  };
+  if (name.empty() || !alpha(name[0])) return false;
+  return std::all_of(name.begin(), name.end(), [&](char c) {
+    return alpha(c) || (c >= '0' && c <= '9') || c == '_';
+  });
+}
+
+// RFC 6376 3.2: runs of VALCHAR (%x21-3A / %x3C-7E) that white space, folded
+// or not, separates
+bool tag_value(std::string_view value) {
+  for (size_t i = 0; i < value.size(); ++i) {
+    const char c = value[i];
+    if ((c >= 0x21 && c <= 0x3a) || (c >= 0x3c && c <= 0x7e) || is_wsp(c))
+      continue;
+    // A fold: CRLF, then white space
+    if (c == '\r' && i + 2 < value.size() && value[i + 1] == '\n' &&
+        is_wsp(value[i + 2])) {
+      ++i;
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+// A tag-list (RFC 6376 3.2): tag-spec *(";" tag-spec) [";"], each tag-spec
+// [FWS] tag-name [FWS] "=" [FWS] tag-value [FWS]. Nullopt when it is none, is
+// not one, or names a tag twice. Names are case-sensitive. `first` gets the
+// first tag's name.
+std::optional<Tags> tags_of(std::string_view s, std::string *first = nullptr) {
   Tags out;
   size_t at = 0;
   while (at <= s.size()) {
@@ -73,15 +105,17 @@ std::optional<Tags> tags_of(std::string_view s) {
     const std::string_view spec = trim(s.substr(at, end - at));
     at = end + 1;
     if (spec.empty()) {
-      if (end == s.size()) break; // a last ; is allowed
+      // A last ; is allowed, not an empty tag-spec
+      if (end == s.size() && !out.empty()) break;
       return std::nullopt;
     }
     const size_t equals = spec.find('=');
     if (equals == std::string_view::npos) return std::nullopt;
-    const std::string name(trim(spec.substr(0, equals)));
-    if (name.empty() ||
-        !out.emplace(name, std::string(trim(spec.substr(equals + 1)))).second)
-      return std::nullopt;
+    const std::string_view name = trim(spec.substr(0, equals));
+    const std::string_view value = trim(spec.substr(equals + 1));
+    if (!tag_name(name) || !tag_value(value)) return std::nullopt;
+    if (out.empty() && first != nullptr) *first = name;
+    if (!out.emplace(name, value).second) return std::nullopt;
   }
   return out;
 }
@@ -548,55 +582,62 @@ std::optional<Signature> signature_of(std::string_view text,
   return out;
 }
 
-// Whether a key record's tags can be an RSA key's: p=, v=DKIM1 as the first
-// tag if it has v= (RFC 6376 3.6.1), k=rsa if it has k=
-bool rsa_key_record(std::string_view record, const Tags &tags) {
-  if (tags.count("p") == 0) return false;
-  const auto v = tags.find("v");
-  if (v != tags.end()) {
-    const std::string_view head = trim(record);
-    if (v->second != "DKIM1" || head.empty() || head[0] != 'v' ||
-        trim(head.substr(1)).rfind('=', 0) != 0)
-      return false;
-  }
-  const auto k = tags.find("k");
-  return k == tags.end() || lower(k->second) == "rsa";
-}
+// An RSA public key of a key record
+struct Key {
+  std::vector<uint8_t> n;
+  std::vector<uint8_t> e;
+  bool strict{false}; // t=s: i= is in d= itself
+};
 
-// Whether the key record (RFC 6376 3.6.1) verifies the hash for this
-// signature
-bool key_verifies(const std::string &record, const Signature &signature,
-                  const std::array<uint8_t, 32> &hash) {
-  const std::optional<Tags> tags = tags_of(record);
-  if (!tags) return false;
+// The key of a key record (RFC 6376 3.6.1) that verifies an rsa-sha256
+// signature of mail, or nullopt: when it is no tag-list; has v= other than
+// DKIM1 or not as its first tag; an h= without sha256; a k= other than rsa
+// (the default); an s= without email or * (the default); a t= with y, a
+// domain testing DKIM, whose mail counts as unsigned; no p=, an empty one (a
+// revoked key), or one that is not an RSA key (RFC 8301 3.2 for its size)
+std::optional<Key> key_of(std::string_view record) {
+  std::string first;
+  const std::optional<Tags> tags = tags_of(record, &first);
+  if (!tags) return std::nullopt;
   const auto tag = [&](const char *name) -> const std::string * {
     const auto found = tags->find(name);
     return found == tags->end() ? nullptr : &found->second;
   };
-  if (!rsa_key_record(record, *tags)) return false;
+  if (const std::string *v = tag("v")) {
+    if (*v != "DKIM1" || first != "v") return std::nullopt;
+  }
   if (const std::string *h = tag("h")) {
-    if (!has(list_of(lower(*h)), "sha256")) return false;
+    if (!has(list_of(lower(*h)), "sha256")) return std::nullopt;
+  }
+  if (const std::string *k = tag("k")) {
+    if (lower(*k) != "rsa") return std::nullopt;
   }
   if (const std::string *s = tag("s")) {
     const std::vector<std::string> services = list_of(lower(*s));
-    if (!has(services, "*") && !has(services, "email")) return false;
+    if (!has(services, "*") && !has(services, "email")) return std::nullopt;
   }
+  Key key;
   if (const std::string *t = tag("t")) {
     const std::vector<std::string> flags = list_of(lower(*t));
-    // A domain testing DKIM: its mail counts as unsigned (RFC 6376 3.6.1)
-    if (has(flags, "y")) return false;
-    // Strict: i= is in d= itself
-    if (has(flags, "s") && !signature.agent_domain.empty() &&
-        signature.agent_domain != signature.key.domain)
-      return false;
+    if (has(flags, "y")) return std::nullopt;
+    key.strict = has(flags, "s");
   }
-  const std::string *p = tag("p"); // there: rsa_key_record says so
+  const std::string *p = tag("p");
+  if (p == nullptr) return std::nullopt;
   const std::optional<std::vector<uint8_t>> der = base64_decode(*p);
-  std::vector<uint8_t> n;
-  std::vector<uint8_t> e;
-  // An empty p= is a revoked key
-  return der && !der->empty() && rsa_key(*der, n, e) &&
-         rsa_verifies(n, e, hash, signature.value);
+  if (!der || der->empty() || !rsa_key(*der, key.n, key.e)) return std::nullopt;
+  return key;
+}
+
+// Whether the key record verifies the hash for this signature
+bool key_verifies(std::string_view record, const Signature &signature,
+                  const std::array<uint8_t, 32> &hash) {
+  const std::optional<Key> key = key_of(record);
+  if (!key) return false;
+  if (key->strict && !signature.agent_domain.empty() &&
+      signature.agent_domain != signature.key.domain)
+    return false;
+  return rsa_verifies(key->n, key->e, hash, signature.value);
 }
 
 // The hash a signature signs (RFC 6376 3.7): the fields its h= names, each the
@@ -770,23 +811,26 @@ Answer txt_answer(uint64_t http_status, const std::vector<uint8_t> &dns) {
         if (r + n > at + length) return out;
         for (size_t i = 0; i < n; ++i) {
           const uint8_t c = dns[r + i];
-          printable = printable && ((c >= 0x20 && c < 0x7f) || c == '\t');
-          record.push_back(static_cast<char>(c));
+          const bool fold = c == '\r' || c == '\n';
+          printable =
+              printable && ((c >= 0x20 && c < 0x7f) || c == '\t' || fold);
+          // A fold's CR and LF as white space: a line holds one record here
+          record.push_back(fold ? ' ' : static_cast<char>(c));
         }
         r += n;
       }
-      // A key record is printable text, with tabs (RFC 6376 3.6.2.2, 3.2)
+      // A key record is printable text and white space (RFC 6376 3.6.2.2,
+      // 3.2)
       if (printable && !record.empty()) records.push_back(std::move(record));
     }
     at += length;
   }
-  // The RSA key records, where the name has other text or keys too, sorted,
-  // one to a line, the first k_max_key_records; verify tries each
+  // The key records key_of takes, where the name has other text or keys too,
+  // sorted, one to a line, the first k_max_key_records; verify tries each
   std::sort(records.begin(), records.end());
   size_t kept = 0;
   for (const std::string &record : records) {
-    const std::optional<Tags> tags = tags_of(record);
-    if (!tags || !rsa_key_record(record, *tags)) continue;
+    if (!key_of(record)) continue;
     if (kept++ == k_max_key_records) break;
     out.text += (out.text.empty() ? "" : "\n") + record;
   }
