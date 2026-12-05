@@ -76,11 +76,12 @@ bool tag_name(std::string_view name) {
 }
 
 // RFC 6376 3.2: runs of VALCHAR (%x21-3A / %x3C-7E) that white space, folded
-// or not, separates
+// or not, separates; and UTF-8 (RFC 8616 4), as in an i= of SMTPUTF8 mail
 bool tag_value(std::string_view value) {
   for (size_t i = 0; i < value.size(); ++i) {
     const char c = value[i];
-    if ((c >= 0x21 && c <= 0x3a) || (c >= 0x3c && c <= 0x7e) || is_wsp(c))
+    if ((c >= 0x21 && c <= 0x3a) || (c >= 0x3c && c <= 0x7e) || is_wsp(c) ||
+        static_cast<unsigned char>(c) >= 0x80)
       continue;
     // A fold: CRLF, then white space
     if (c == '\r' && i + 2 < value.size() && value[i + 1] == '\n' &&
@@ -626,6 +627,11 @@ std::optional<Key> key_of(std::string_view record) {
   if (p == nullptr) return std::nullopt;
   const std::optional<std::vector<uint8_t>> der = base64_decode(*p);
   if (!der || der->empty() || !rsa_key(*der, key.n, key.e)) return std::nullopt;
+  // One rsa_verifies can use
+  if (key.n.size() < k_min_key_bytes || key.n.size() > k_max_key_bytes ||
+      (key.n.back() & 1) == 0 || key.e.empty() ||
+      key.e.size() > k_max_exponent_bytes)
+    return std::nullopt;
   return key;
 }
 
@@ -811,13 +817,20 @@ Answer txt_answer(uint64_t http_status, const std::vector<uint8_t> &dns) {
         if (r + n > at + length) return out;
         for (size_t i = 0; i < n; ++i) {
           const uint8_t c = dns[r + i];
-          const bool fold = c == '\r' || c == '\n';
-          printable =
-              printable && ((c >= 0x20 && c < 0x7f) || c == '\t' || fold);
-          // A fold's CR and LF as white space: a line holds one record here
-          record.push_back(fold ? ' ' : static_cast<char>(c));
+          printable = printable && ((c >= 0x20 && c < 0x7f) || c == '\t' ||
+                                    c == '\r' || c == '\n');
+          record.push_back(static_cast<char>(c));
         }
         r += n;
+      }
+      // A CR or LF only in a fold, CRLF and white space (RFC 6376 3.2),
+      // which becomes white space: a line holds one record here
+      for (size_t i = 0; printable && i < record.size(); ++i) {
+        if (record[i] == '\n') printable = false;
+        if (record[i] != '\r') continue;
+        printable = i + 2 < record.size() && record[i + 1] == '\n' &&
+                    is_wsp(record[i + 2]);
+        if (printable) record[i] = record[i + 1] = ' ';
       }
       // A key record is printable text and white space (RFC 6376 3.6.2.2,
       // 3.2)

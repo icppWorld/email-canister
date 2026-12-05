@@ -79,6 +79,21 @@ def new_key() -> Tuple[bytes, str]:
 
 
 KEYS: Dict[Tuple[str, str], Tuple[bytes, str]] = {}
+
+
+def public_key(n: int, e: int) -> str:
+    """The p= value of the RSA public key (n, e)"""
+    der = (
+        rsa.RSAPublicNumbers(e, n)
+        .public_key()
+        .public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    )
+    return base64.b64encode(der).decode()
+
+
 # The p= value of a public key, for key records
 KEY = new_key()[1].split("p=")[1]
 
@@ -195,6 +210,22 @@ def test__an_answer_without_an_aligned_valid_signature_changes_nothing() -> None
     assert not accepted()
     # The guest's own domain still vouches for it
     deliver_raw(message(), "guest.example")
+    assert accepted()
+
+
+def test__a_signature_with_utf_8_in_it_is_read() -> None:
+    """An i= of SMTPUTF8 mail (RFC 8616 4)"""
+    put_with_guests()
+    raw = message()
+    signature: bytes = dkim.sign(
+        raw,
+        b"s1",
+        b"guest.example",
+        key_of("guest.example", "s1"),
+        identity="jürgen@guest.example".encode(),
+        include_headers=[b"from"],
+    )
+    deliver_raw(signature + raw)
     assert accepted()
 
 
@@ -416,6 +447,10 @@ def test__the_transform_keeps_what_every_node_agrees_on() -> None:
         ("s=other; p={p}", False),
         ("t=s; p={p}", True),
         ("t=y; p={p}", False),  # a domain testing DKIM
+        ("v=DKIM1;\np={p}", False),  # a LF not in a fold
+        ("v=DKIM1;\r\np={p}", False),  # a CRLF without white space after it
+        ("v=DKIM1; p={p_small}", False),  # under 1024 bits (RFC 8301 3.2)
+        ("v=DKIM1; p={p_big_e}", False),  # an exponent of more than 8 bytes
         ("v=DKIM1; p=", False),  # revoked
         ("v=DKIM1; k=rsa", False),  # no key
         ("v=DKIM1; p=QUJD", False),  # not an RSA key
@@ -423,6 +458,11 @@ def test__the_transform_keeps_what_every_node_agrees_on() -> None:
     ],
 )
 def test__a_key_record_is_read_as_rfc_6376_writes_it(record: str, kept: bool) -> None:
-    text = record.format(p=KEY, p_spaced=KEY[:100] + " " + KEY[100:])
+    text = record.format(
+        p=KEY,
+        p_spaced=KEY[:100] + " " + KEY[100:],
+        p_small=public_key((1 << 511) + 1, 65537),
+        p_big_e=public_key((1 << 2047) + 1, (1 << 80) + 1),
+    )
     answer = (200, text.replace("\r", " ").replace("\n", " ")) if kept else (404, "")
     assert transformed(200, doh_response([txt(text)])) == answer
