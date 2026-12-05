@@ -32,8 +32,8 @@ struct KeyName {
 
 enum class Result { Pass, Fail, NeedKey };
 
-// The key record at a name: nullopt while it is not known, empty when the
-// name has none
+// The key records at a name, one to a line: nullopt while they are not known,
+// empty when the name has none
 using KeyLookup =
     std::function<std::optional<std::string>(const KeyName &name)>;
 
@@ -55,9 +55,9 @@ bool aligned(const std::string &d, const std::string &from_domain);
 std::string txt_query(const KeyName &name);
 
 // A DoH response as every node can agree on it: status 200 with the DKIM key
-// record of its answer, its strings joined (RFC 6376 3.6.2.2); 404 when the
-// name has none, or no TXT record there is an RSA key; 502 when the response
-// is no answer
+// records of its answer, each one's strings joined (RFC 6376 3.6.2.2), sorted
+// and one to a line, a few at most; 404 when the name has none; 502 when the
+// response is no answer
 struct Answer {
   uint16_t status{502};
   std::string text;

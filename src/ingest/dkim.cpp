@@ -11,6 +11,7 @@ namespace dkim {
 namespace {
 
 const size_t k_max_signatures = 4;  // aligned ones read, of one message
+const size_t k_max_key_records = 4; // tried, of one key name
 const size_t k_min_key_bytes = 128; // 1024 bits (RFC 8301 3.2)
 const size_t k_max_key_bytes = 512; // 4096 bits
 // Of the public exponent, which is 65537 in practice: a larger one would cost
@@ -558,7 +559,11 @@ bool key_verifies(const std::string &record, const Signature &signature,
     return found == tags->end() ? nullptr : &found->second;
   };
   if (const std::string *v = tag("v")) {
-    if (*v != "DKIM1") return false;
+    // The first tag when it is there (RFC 6376 3.6.1)
+    const std::string_view head = trim(record);
+    if (*v != "DKIM1" || head.empty() || head[0] != 'v' ||
+        trim(head.substr(1)).rfind('=', 0) != 0)
+      return false;
   }
   if (const std::string *k = tag("k")) {
     if (lower(*k) != "rsa") return false;
@@ -689,10 +694,17 @@ Result verify(std::string_view message, const std::string &from_domain,
       wanted = signature->key;
       return Result::NeedKey;
     }
-    return key_verifies(*record, *signature,
-                        header_hash(fields, *signature, field.text))
-               ? Result::Pass
-               : Result::Fail;
+    // Any of the name's key records, one to a line (txt_answer)
+    const std::array<uint8_t, 32> hash =
+        header_hash(fields, *signature, field.text);
+    size_t at = 0;
+    while (at < record->size()) {
+      const size_t end = std::min(record->find('\n', at), record->size());
+      if (key_verifies(record->substr(at, end - at), *signature, hash))
+        return Result::Pass;
+      at = end + 1;
+    }
+    return Result::Fail;
   }
   return Result::Fail;
 }
@@ -763,24 +775,17 @@ Answer txt_answer(uint64_t http_status, const std::vector<uint8_t> &dns) {
     }
     at += length;
   }
-  // The key record, where the name has other text too: a tag list with p=,
-  // of an RSA key, with v=DKIM1 if it has v= (RFC 6376 3.6.1); one with v=
-  // before one without, then the first sorted
+  // The key records, where the name has other text too: tag lists with p=,
+  // sorted, one to a line, the first k_max_key_records; verify tries each
   std::sort(records.begin(), records.end());
-  out.status = 404;
-  bool versioned = false;
+  size_t kept = 0;
   for (const std::string &record : records) {
     const std::optional<Tags> tags = tags_of(record);
     if (!tags || tags->count("p") == 0) continue;
-    const auto version = tags->find("v");
-    if (version != tags->end() && version->second != "DKIM1") continue;
-    const auto kind = tags->find("k");
-    if (kind != tags->end() && lower(kind->second) != "rsa") continue;
-    if (out.status == 200 && (versioned || version == tags->end())) continue;
-    out.status = 200;
-    out.text = record;
-    versioned = version != tags->end();
+    if (kept++ == k_max_key_records) break;
+    out.text += (out.text.empty() ? "" : "\n") + record;
   }
+  out.status = kept == 0 ? 404 : 200;
   return out;
 }
 

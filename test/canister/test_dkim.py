@@ -210,10 +210,15 @@ def test__a_key_not_known_is_fetched_and_kept() -> None:
     assert not accepted()
 
 
-@pytest.mark.parametrize("case", ["testing", "bare LF"])
+@pytest.mark.parametrize("case", ["testing", "late v=", "bare LF"])
 def test__a_signature_that_counts_for_nothing(case: str) -> None:
     put_with_guests()
-    if case == "testing":
+    if case == "late v=":
+        # v= anywhere but first (RFC 6376 3.6.1)
+        raw = signed(message(), selector="late")
+        key = KEYS[("guest.example", "late")][1].split("p=")[1]
+        set_key("guest.example", "late", f"k=rsa; p={key}; v=DKIM1")
+    elif case == "testing":
         # Its domain testing DKIM (RFC 6376 3.6.1)
         raw = signed(message(), selector="testing")
         set_key(
@@ -229,6 +234,16 @@ def test__a_signature_that_counts_for_nothing(case: str) -> None:
     assert not accepted()
     # The guest's own domain still vouches for it
     deliver_raw(message(), "guest.example")
+    assert accepted()
+
+
+def test__any_key_record_at_the_name_may_verify() -> None:
+    """A name with more than one key record, as while a key is replaced"""
+    put_with_guests()
+    raw = signed(message(), selector="two")
+    record = KEYS[("guest.example", "two")][1]
+    set_key("guest.example", "two", "v=DKIM1; k=rsa; p=\n" + record)
+    deliver_raw(raw)
     assert accepted()
 
 
@@ -315,24 +330,23 @@ def doh_response(
 
 def test__the_transform_keeps_what_every_node_agrees_on() -> None:
     """RFC 8484 4.2: the answer of a DoH GET, read as RFC 1035 4.1 writes it"""
-    # The key record's strings joined (RFC 6376 3.6.2.2), other text left out
+    # Key records, each one's strings joined (RFC 6376 3.6.2.2), sorted, one to
+    # a line; other text left out
     assert transformed(
         200, doh_response(['"v=DKIM1; " "p=QUJD"', '"another record"'])
     ) == (200, "v=DKIM1; p=QUJD")
-    # v= is optional; a record with p= is a key where the others sort first
     assert transformed(
-        200, doh_response(['"a; b"', '"k=rsa; p=QUJD"', '"v=spf1 -all"'])
-    ) == (200, "k=rsa; p=QUJD")
-    assert transformed(
-        200, doh_response(['"v=DKIM2; p=QUJD"', '"another record"'])
-    ) == (404, "")
-    # One with v=DKIM1 before one without; a key of another kind left out
-    assert transformed(
-        200, doh_response(['"k=rsa; p=T0xE"', '"v=DKIM1; k=rsa; p=QUJD"'])
-    ) == (200, "v=DKIM1; k=rsa; p=QUJD")
-    assert transformed(
-        200, doh_response(['"v=DKIM1; k=ed25519; p=RUQ="', '"v=DKIM1; p=QUJD"'])
-    ) == (200, "v=DKIM1; p=QUJD")
+        200, doh_response(['"v=DKIM1; p=T0xE"', '"a; b"', '"k=rsa; p=QUJD"'])
+    ) == (200, "k=rsa; p=QUJD\nv=DKIM1; p=T0xE")
+    assert transformed(200, doh_response(['"v=spf1 -all"', '"another record"'])) == (
+        404,
+        "",
+    )
+    # A few at most
+    assert transformed(200, doh_response([f'"p={c}"' for c in "EDCBA"])) == (
+        200,
+        "p=A\np=B\np=C\np=D",
+    )
     assert transformed(200, doh_response([], dns.rcode.NXDOMAIN)) == (404, "")
     assert transformed(200, doh_response([])) == (404, "")
     assert transformed(200, doh_response([], dns.rcode.SERVFAIL)) == (502, "")

@@ -13,11 +13,11 @@
 
 namespace dkim {
 
-// The key record at the name, empty when it has none, or nullopt when it is
-// not known, or no longer
+// The key records at the name, one to a line, empty when it has none, or
+// nullopt when they are not known, or no longer
 std::optional<std::string> cached(const KeyName &name, int64_t now_ns);
 
-// What a fetch found: the record, or empty for none, or for a fetch that
+// What a fetch found: the records, or empty for none, or for a fetch that
 // failed, which is tried again sooner
 void remember(const KeyName &name, const std::string &record, int64_t now_ns);
 
