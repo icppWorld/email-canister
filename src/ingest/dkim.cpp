@@ -590,8 +590,7 @@ bool key_verifies(const std::string &record, const Signature &signature,
         signature.agent_domain != signature.key.domain)
       return false;
   }
-  const std::string *p = tag("p");
-  if (p == nullptr) return false;
+  const std::string *p = tag("p"); // there: rsa_key_record says so
   const std::optional<std::vector<uint8_t>> der = base64_decode(*p);
   std::vector<uint8_t> n;
   std::vector<uint8_t> e;
@@ -771,12 +770,12 @@ Answer txt_answer(uint64_t http_status, const std::vector<uint8_t> &dns) {
         if (r + n > at + length) return out;
         for (size_t i = 0; i < n; ++i) {
           const uint8_t c = dns[r + i];
-          printable = printable && c >= 0x20 && c < 0x7f;
+          printable = printable && ((c >= 0x20 && c < 0x7f) || c == '\t');
           record.push_back(static_cast<char>(c));
         }
         r += n;
       }
-      // A key record is printable text (RFC 6376 3.6.2.2)
+      // A key record is printable text, with tabs (RFC 6376 3.6.2.2, 3.2)
       if (printable && !record.empty()) records.push_back(std::move(record));
     }
     at += length;

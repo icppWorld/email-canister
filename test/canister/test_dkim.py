@@ -353,6 +353,11 @@ def test__the_transform_keeps_what_every_node_agrees_on() -> None:
         404,
         "",
     )
+    # Tabs between its tags (RFC 6376 3.2)
+    assert transformed(200, doh_response(['"v=DKIM1;\\009k=rsa;\\009p=QUJD"'])) == (
+        200,
+        "v=DKIM1;\tk=rsa;\tp=QUJD",
+    )
     # A few at most, of RSA keys only (RFC 6376 3.6.1)
     assert transformed(200, doh_response([f'"p={c}"' for c in "EDCBA"])) == (
         200,
