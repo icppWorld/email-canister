@@ -47,7 +47,7 @@ email-canister grows in small releases, driven by running it for real mailboxes.
 - While no domain is set, a canister answers 451 instead of 550 to a recipient in any domain other than its own `<id>.icp0.io`, so mail that arrives right after an install or a reinstall is retried by its sender instead of bouncing. An unknown recipient at `<id>.icp0.io` keeps 550, so a deployment that never sets a domain still bounces at once. Setting a canister up then creates its mailboxes first and sets the domain last.
 - An onboarding link on the "not activated" screen, and a derivation origin shared with another site.
 - Measured capacity per canister, including a lookup of the last bucket in a large `m/`.
-- DKIM verification in the canister: the key fetched over DNS-over-HTTPS from several resolvers that must agree, the result stored per message, and a warning again for mail whose `From` domain no aligned signature covers.
+- DKIM verification of all mail: the canister verifies a guest's answer already, with keys fetched over DNS-over-HTTPS from two resolvers that must agree; still to come are the result stored per message, and a warning again for mail whose `From` domain no aligned signature covers.
 
 ## Operations
 

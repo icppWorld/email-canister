@@ -139,4 +139,6 @@ void dev_retention_sweep()
     WASM_SYMBOL_EXPORTED("canister_update dev_retention_sweep");
 void dev_retention_since()
     WASM_SYMBOL_EXPORTED("canister_update dev_retention_since");
+void dev_dkim_key() WASM_SYMBOL_EXPORTED("canister_update dev_dkim_key");
+void dev_dkim_cached() WASM_SYMBOL_EXPORTED("canister_query dev_dkim_cached");
 #endif

@@ -1,0 +1,254 @@
+"""A guest's answer (RFC 5546 REPLY) that its envelope domain does not vouch
+for counts when a valid DKIM signature (RFC 6376) of a domain aligned with its
+From address signs it, on a local replica. The mail is signed by dkimpy, an
+implementation of its own, with keys made here and given to the canister by a
+test hook; one key is fetched over DNS-over-HTTPS, as the canister fetches
+every key it does not know. docs/protocols.md maps them to the RFCs' sections.
+
+$ make build-test
+$ icp network start -d
+$ pytest --network=local --identity=$TEST_IDENTITY test/canister/test_dkim.py
+
+Reinstalls the email-canister-test canister, which erases its mail.
+"""
+
+# pylint: disable=missing-function-docstring, redefined-outer-name, unused-argument
+
+import base64
+import itertools
+import re
+from typing import Dict, List, Optional, Tuple
+
+import dkim  # type: ignore[import-untyped]
+import dns.flags
+import dns.message
+import dns.rcode
+import dns.rrset
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from .support import (
+    CANISTER_NAME,
+    DOMAIN,
+    OK,
+    add_mailbox,
+    blob_of,
+    call,
+    candid_blob,
+    candid_text,
+    icp,
+    raw_request,
+    wait_until_drained,
+)
+from .test_invitation import (
+    CALENDAR_HEADERS,
+    calendar_body,
+    guest_line,
+    put_with_guests,
+    reply,
+)
+from .test_invitation import clean  # pylint: disable=unused-import
+from .test_mailbox import USER_A, principal_of
+
+GUEST = "guest@guest.example"
+MESSAGES = itertools.count(1)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def canister(network: str, identity: str) -> None:
+    icp("deploy", CANISTER_NAME, "--mode", "reinstall", "--yes", identity=identity)
+    icp("canister", "top-up", "--amount", "20t", CANISTER_NAME, identity=identity)
+    call("admin_set_domain", f'("{DOMAIN}")')
+    assert "error" not in add_mailbox("alice", principal_of(USER_A)).lower()
+
+
+def new_key() -> Tuple[bytes, str]:
+    """A private key, and the DKIM key record of its public key"""
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    private = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.TraditionalOpenSSL,
+        serialization.NoEncryption(),
+    )
+    public = key.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    return private, f"v=DKIM1; k=rsa; p={base64.b64encode(public).decode()}"
+
+
+KEYS: Dict[Tuple[str, str], Tuple[bytes, str]] = {}
+
+
+def key_of(domain: str, selector: str) -> bytes:
+    """The private key for the name, made once, and its record given to the
+    canister"""
+    if (domain, selector) not in KEYS:
+        KEYS[(domain, selector)] = new_key()
+        set_key(domain, selector, KEYS[(domain, selector)][1])
+    return KEYS[(domain, selector)][0]
+
+
+def set_key(domain: str, selector: str, record: Optional[str]) -> None:
+    value = "null" if record is None else f'opt "{candid_text(record)}"'
+    call("dev_dkim_key", f'("{domain}", "{selector}", {value})')
+
+
+def message(
+    sender: str = GUEST, extra: Optional[List[str]] = None, ics: str = ""
+) -> bytes:
+    """A guest's answer as mail, before it is signed"""
+    head = [
+        f"From: A Guest <{sender}>",
+        f"To: alice@{DOMAIN}",
+        "Subject: Accepted: Party",
+        "Date: Thu, 03 Dec 2026 12:00:00 +0000",
+        f"Message-ID: <answer{next(MESSAGES)}@guest.example>",
+        *(f"{name}: {value}" for name, value in CALENDAR_HEADERS),
+        *(extra or []),
+    ]
+    return ("\r\n".join(head) + "\r\n\r\n").encode() + calendar_body(ics or reply())
+
+
+def signed(
+    raw: bytes,
+    domain: str = "guest.example",
+    selector: str = "s1",
+    how: Tuple[bytes, bytes] = (b"relaxed", b"relaxed"),
+) -> bytes:
+    signature: bytes = dkim.sign(
+        raw,
+        selector.encode(),
+        domain.encode(),
+        key_of(domain, selector),
+        canonicalize=how,
+        include_headers=[b"from", b"to", b"subject", b"date", b"message-id"],
+    )
+    return signature + raw
+
+
+def deliver_raw(raw: bytes, envelope: str = "relay.example") -> None:
+    """Delivered as the gateway delivers it, by the domain `envelope`"""
+    assert re.search(OK, call("smtp_request", raw_request(raw, "bounce", envelope)))
+    wait_until_drained()
+
+
+def accepted() -> bool:
+    return "PARTSTAT=ACCEPTED" in guest_line()
+
+
+@pytest.mark.parametrize(
+    "signer,sender,envelope",
+    [
+        # Through a relay, as between two deployments
+        ("guest.example", GUEST, "relay.example"),
+        # By a bounce domain under the guest's (docs/protocols.md, D22)
+        ("guest.example", GUEST, "bounce.guest.example"),
+        # Signed by a domain under the guest's, or above it
+        ("mail.guest.example", GUEST, "relay.example"),
+        ("guest.example", "guest@mail.guest.example", "relay.example"),
+    ],
+)
+def test__an_answer_signed_by_the_guests_domain_is_taken(
+    signer: str, sender: str, envelope: str
+) -> None:
+    put_with_guests(guests=(sender, "two@guest.example"))
+    deliver_raw(signed(message(sender, ics=reply(attendee=sender)), signer), envelope)
+    assert "PARTSTAT=ACCEPTED" in guest_line(sender)
+
+
+@pytest.mark.parametrize(
+    "how", [(b"simple", b"simple"), (b"relaxed", b"simple"), (b"simple", b"relaxed")]
+)
+def test__each_canonicalization_is_read(how: Tuple[bytes, bytes]) -> None:
+    put_with_guests()
+    deliver_raw(signed(message(), how=how))
+    assert accepted()
+
+
+def test__an_answer_without_an_aligned_valid_signature_changes_nothing() -> None:
+    put_with_guests()
+    revoked = signed(message(), selector="revoked")
+    set_key("guest.example", "revoked", "v=DKIM1; k=rsa; p=")
+    gone = signed(message(), selector="gone")
+    set_key("guest.example", "gone", None)
+    for raw in [
+        # Not signed
+        message(),
+        # Signed by the relay, which is not the guest's domain
+        signed(message(), "relay.example"),
+        # By a domain that only ends like the guest's
+        signed(message(), "notguest.example"),
+        # Changed after it was signed
+        signed(message()).replace(b"You are invited", b"You are invited!"),
+        signed(message()).replace(b"Accepted: Party", b"Accepted: Parti"),
+        # A second From, above the one signed
+        b"From: guest@guest.example\r\n" + signed(message()),
+        # Its key revoked, or none at its name
+        revoked,
+        gone,
+    ]:
+        deliver_raw(raw)
+    assert not accepted()
+    # The guest's own domain still vouches for it
+    deliver_raw(message(), "guest.example")
+    assert accepted()
+
+
+def test__a_key_not_known_is_fetched_and_kept() -> None:
+    put_with_guests()
+    private, _ = new_key()
+    raw = message()
+    signature: bytes = dkim.sign(
+        raw, b"unknown", b"guest.example", private, include_headers=[b"from"]
+    )
+    assert "null" in call("dev_dkim_cached", '("guest.example", "unknown")')
+    # The parse waits for the fetch, which finds no such name on the internet
+    deliver_raw(signature + raw)
+    assert 'opt ""' in call("dev_dkim_cached", '("guest.example", "unknown")')
+    assert not accepted()
+
+
+def transformed(status: int, body: bytes) -> Tuple[int, str]:
+    output = call(
+        "dkim_transform",
+        f"(record {{ response = record {{ status = {status} : nat; "
+        'headers = vec { record { name = "Date"; value = "now" } }; '
+        f'body = blob "{candid_blob(body)}" }}; context = blob "" }})',
+    )
+    assert "headers = vec {}" in output
+    match = re.search(r"status = (\d+)", output.replace("_", ""))
+    assert match
+    return int(match.group(1)), blob_of(output, "body").decode()
+
+
+def doh_response(
+    records: List[str], rcode: dns.rcode.Rcode = dns.rcode.NOERROR
+) -> bytes:
+    query = dns.message.make_query("s1._domainkey.guest.example.", "TXT")
+    query.id = 0
+    response = dns.message.make_response(query)
+    response.set_rcode(rcode)
+    if records:
+        response.answer.append(
+            dns.rrset.from_text(
+                "s1._domainkey.guest.example.", 300, "IN", "TXT", *records
+            )
+        )
+    return response.to_wire()
+
+
+def test__the_transform_keeps_what_every_node_agrees_on() -> None:
+    """RFC 8484 4.2: the answer of a DoH GET, read as RFC 1035 4.1 writes it"""
+    # Each record's strings joined (RFC 6376 3.6.2.2), sorted, one to a line
+    assert transformed(
+        200, doh_response(['"v=DKIM1; " "p=QUJD"', '"another record"'])
+    ) == (200, "another record\nv=DKIM1; p=QUJD")
+    assert transformed(200, doh_response([], dns.rcode.NXDOMAIN)) == (404, "")
+    assert transformed(200, doh_response([])) == (404, "")
+    assert transformed(200, doh_response([], dns.rcode.SERVFAIL)) == (502, "")
+    assert transformed(500, doh_response(['"v=DKIM1; p=QUJD"'])) == (502, "")
+    assert transformed(200, doh_response(['"v=DKIM1; p=QUJD"'])[:-3]) == (502, "")
+    truncated = dns.message.from_wire(doh_response(['"x"']))
+    truncated.flags |= dns.flags.TC
+    assert transformed(200, truncated.to_wire()) == (502, "")

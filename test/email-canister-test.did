@@ -386,4 +386,6 @@ service : () -> {
     "dev_clean_due" : (text) -> (bool) query; // local
     "dev_retention_sweep" : () -> (); // the daily sweep, now
     "dev_retention_since" : (nat64) -> (); // when the Inbox and sent windows started
+    "dev_dkim_key" : (text, text, opt text) -> (); // domain, selector, the key record or none
+    "dev_dkim_cached" : (text, text) -> (opt text) query; // domain, selector
 }

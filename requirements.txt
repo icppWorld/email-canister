@@ -1,5 +1,9 @@
 icpp-pro==7.3.0
 pytest
+# The DKIM tests sign mail with an implementation of their own
+dkimpy==1.1.8
+dnspython==2.9.2
+cryptography==51.0.1
 # The static checks (make check-static), at the versions the toolchain uses
 black==26.10.1
 pylint==4.0.9
