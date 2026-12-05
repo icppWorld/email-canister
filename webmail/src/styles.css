@@ -1799,7 +1799,8 @@ dialog.event-dialog::backdrop {
 .app.wallpaper li.message-row:has(> .message.unread) {
   background: var(--panel-row);
 }
-.app.wallpaper li.message-row:hover {
+/* :has() as above, so that hover outranks them */
+.app.wallpaper li.message-row:has(> .message):hover {
   background: var(--surface-raised);
 }
 .app.wallpaper li.message-row:has(.pick:checked),

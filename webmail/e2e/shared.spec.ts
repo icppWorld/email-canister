@@ -855,6 +855,7 @@ const pick = (
 test("each member's background is their own, kept as a smaller JPEG, and stays after a reload", async ({
   browser,
 }) => {
+  deliver({ subject: 'Wallpaper sanderling', body: '<p>Hover me</p>' })
   const { context, page } = await signedIn(browser, USER_A)
   // The test brand has no picture of its own
   await expect(app(page)).not.toHaveClass(/wallpaper/)
@@ -901,6 +902,23 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
 
   await page.reload()
   await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+  // On the picture, a row under the pointer still shows it is
+  const row = page.locator('li.message-row', {
+    hasText: 'Wallpaper sanderling',
+  })
+  await row.hover()
+  await expect
+    .poll(() =>
+      row.evaluate((e) => {
+        const probe = document.createElement('div')
+        probe.style.background = 'var(--surface-raised)'
+        e.append(probe)
+        const raised = getComputedStyle(probe).backgroundColor
+        probe.remove()
+        return getComputedStyle(e).backgroundColor === raised
+      })
+    )
+    .toBe(true)
   // None, then Remove, which goes back to the default: none here
   await accountItem(page, 'Background…')
   await dialog.getByRole('button', { name: 'None', exact: true }).click()

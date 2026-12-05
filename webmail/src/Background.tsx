@@ -92,6 +92,9 @@ function luminance(
   // Where the window's left edge and top lie on the picture
   const left = (w * scale - W) / 2 / scale
   const top = (h * scale - H) / 2 / scale
+  // A transparent part shows the page's own surface behind it
+  context.fillStyle = getComputedStyle(document.body).backgroundColor
+  context.fillRect(0, 0, 16, 16)
   try {
     context.drawImage(
       image,
