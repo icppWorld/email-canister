@@ -45,9 +45,10 @@ using KeyLookup =
 Result verify(std::string_view message, const std::string &from_domain,
               int64_t now_seconds, const KeyLookup &lookup, KeyName &wanted);
 
-// Whether the signing domain `d` is aligned with `from_domain` (RFC 7489
-// 3.1.1, relaxed): the same, or one under the other, where `d` has more than
-// one label. Both in lower case.
+// Whether the signing domain `d` is aligned with `from_domain`, narrower than
+// RFC 7489 3.1.1's relaxed mode: the same, or one above it, where `d` has more
+// than one label. Not one under it, which someone else may run (D22). Both in
+// lower case.
 bool aligned(const std::string &d, const std::string &from_domain);
 
 // The DNS query (RFC 1035 4.1) for the TXT records of the name, in base64url
