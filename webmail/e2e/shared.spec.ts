@@ -1007,8 +1007,7 @@ test("each member's theme is their own, overrides the system's either way, reach
       await context.close()
     }
     {
-      // Another browser, which keeps no copy: the stored choice is read, and
-      // Light holds on the system's dark
+      // Another browser, which keeps no copy: the stored choice is read
       const { context, page } = await signedIn(browser, USER_A, {
         colorScheme: 'dark',
       })
@@ -1017,16 +1016,23 @@ test("each member's theme is their own, overrides the system's either way, reach
         'true'
       )
       const dark = await roleColour(page, '--surface-raised')
+      const frame = page.frameLocator('iframe.body').locator('html')
+      await openMail(page, 'turnstone')
+      await expect(frame).toHaveCSS('color-scheme', 'dark')
+      // System on the system's dark keeps the page dark, and the frame
+      // follows the system again
       await accountSummary(page).click()
-      await themeOption(page, 'Light').click()
-      expect(await rootTheme(page)).toBe('light')
-      expect(await roleColour(page, '--surface-raised')).not.toBe(dark)
-      await expect.poll(() => alice.mail_theme()).toBe(1n)
-      // System follows the system again, and keeps no choice
       await themeOption(page, 'System').click()
       expect(await rootTheme(page)).toBe('system')
       expect(await roleColour(page, '--surface-raised')).toBe(dark)
+      await expect(frame).toHaveCSS('color-scheme', 'light dark')
       await expect.poll(() => alice.mail_theme()).toBe(0n)
+      // Light holds on the system's dark, in the frame too
+      await themeOption(page, 'Light').click()
+      expect(await rootTheme(page)).toBe('light')
+      expect(await roleColour(page, '--surface-raised')).not.toBe(dark)
+      await expect(frame).toHaveCSS('color-scheme', 'light')
+      await expect.poll(() => alice.mail_theme()).toBe(1n)
       await context.close()
     }
   } finally {
@@ -1108,8 +1114,8 @@ test("on a phone, a deployment's picture that is an SVG without a size of its ow
     await themeOption(drawer(page), 'Light').click()
     await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
   } finally {
+    await context.close()
     // The tests after this one see the system's theme
     await (await asUser(USER_A, env.url, env.backend)).mail_theme_set(0n)
-    await context.close()
   }
 })

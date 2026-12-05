@@ -660,10 +660,10 @@ export function App() {
   }
 
   const signOut = async () => {
-    await session?.signOut()
-    closeSession()
     // Whoever signs in next starts from the system's, not this person's
     applyTheme('system')
+    await session?.signOut()
+    closeSession()
     setDraft(null)
     setEndedFor(null)
     setSelected(null)

@@ -26,7 +26,8 @@ function valid(value: unknown): value is Settings {
     text(s.brand?.name) &&
     text(s.brand.label) &&
     text(s.brand.tagline) &&
-    typeof s.brand.dark === 'boolean' &&
+    // Missing from settings written before there was a choice of theme
+    (s.brand.dark === undefined || typeof s.brand.dark === 'boolean') &&
     (logo === null ||
       (text(logo?.light) && text(logo.dark) && text(logo.alt))) &&
     (background === null ||

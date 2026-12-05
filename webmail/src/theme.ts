@@ -7,7 +7,7 @@
 // so that the page does not first show the other theme; the stored choice
 // wins once read, and signing out goes back to the system's.
 
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useSyncExternalStore } from 'react'
 
 import type { Backend } from './api'
 import { settings } from './settings'
@@ -63,54 +63,54 @@ export function useDark(): boolean {
   return useSyncExternalStore(subscribe, isDark)
 }
 
+// The choice, rendered again as it changes
+export function useTheme(): Theme {
+  return useSyncExternalStore(subscribe, () => current)
+}
+
+// The choices made in this page, and their writes, one after another, across
+// sign-ins: a read of the stored choice waits for the writes before it, and
+// gives way to a choice made since it started
+let made = 0
+let writes: Promise<void> = Promise.resolve()
+
 // The signed-in member's choice, read once per sign-in, and the way to change
-// it: shown at once, then stored. A choice made before the first read
-// arrives wins over that read, and choices are stored one after another, so
-// that the last one made is the one kept. The promise fails when it could not
-// be stored; the page keeps showing it until the next load.
+// it: shown at once, then stored. The last choice made is the one shown and
+// kept. The promise fails when it could not be stored; the page keeps showing
+// it until the next load.
 export function useThemeChoice(
   backend: Backend | null
 ): [Theme, (next: Theme) => Promise<void>] {
-  const theme = useSyncExternalStore(subscribe, () => current)
-  const sessions = useRef(
-    new WeakMap<Backend, { made: number; queue: Promise<void> }>()
-  )
-  const session = useCallback((of: Backend) => {
-    let found = sessions.current.get(of)
-    if (!found) {
-      found = { made: 0, queue: Promise.resolve() }
-      sessions.current.set(of, found)
-    }
-    return found
-  }, [])
+  const theme = useTheme()
   useEffect(() => {
     if (!backend) return
     let live = true
-    const before = session(backend).made
-    backend.mail_theme().then(
-      (number) => {
-        if (live && session(backend).made === before)
-          applyTheme(THEMES[Number(number)] ?? 'system')
-      },
-      () => {} // this browser's copy stays
-    )
+    const before = made
+    writes
+      .then(() => backend.mail_theme())
+      .then(
+        (number) => {
+          if (live && made === before)
+            applyTheme(THEMES[Number(number)] ?? 'system')
+        },
+        () => {} // this browser's copy stays
+      )
     return () => {
       live = false
     }
-  }, [backend, session])
+  }, [backend])
   const choose = useCallback(
     (next: Theme) => {
       if (!backend) return Promise.resolve()
-      const own = session(backend)
-      own.made += 1
+      made += 1
       applyTheme(next)
-      const saved = own.queue.then(() =>
+      const saved = writes.then(() =>
         backend.mail_theme_set(BigInt(THEMES.indexOf(next)))
       )
-      own.queue = saved.catch(() => {})
+      writes = saved.catch(() => {})
       return saved
     },
-    [backend, session]
+    [backend]
   )
   return [theme, choose]
 }

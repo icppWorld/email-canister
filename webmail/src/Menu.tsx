@@ -1,6 +1,7 @@
 // A button, ⋮ unless given another, that opens a short list of buttons.
-// Choosing one but an option of a choice (role radio), a click elsewhere (the message's frame included), focus moving
-// out, a change of width, or Escape closes it.
+// Choosing one, a click elsewhere (the message's frame included), focus moving
+// out, a change of width, or Escape closes it. An option (role radio) of a
+// choice in it, such as the theme, leaves it open.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
