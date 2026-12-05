@@ -451,6 +451,9 @@ def test__the_transform_keeps_what_every_node_agrees_on() -> None:
         ("v=DKIM1;\r\np={p}", False),  # a CRLF without white space after it
         ("v=DKIM1; p={p_small}", False),  # under 1024 bits (RFC 8301 3.2)
         ("v=DKIM1; p={p_big_e}", False),  # an exponent of more than 8 bytes
+        ("v=DKIM1; p={p_large}", False),  # over 4096 bits
+        ("v=DKIM1; p={p_even}", False),  # an even modulus
+        ("v=DKIM1;\rp={p}", False),  # a CR not in a fold
         ("v=DKIM1; p=", False),  # revoked
         ("v=DKIM1; k=rsa", False),  # no key
         ("v=DKIM1; p=QUJD", False),  # not an RSA key
@@ -463,6 +466,8 @@ def test__a_key_record_is_read_as_rfc_6376_writes_it(record: str, kept: bool) ->
         p_spaced=KEY[:100] + " " + KEY[100:],
         p_small=public_key((1 << 511) + 1, 65537),
         p_big_e=public_key((1 << 2047) + 1, (1 << 80) + 1),
+        p_large=public_key((1 << 4096) + 1, 65537),
+        p_even=public_key((1 << 2047) + 2, 65537),
     )
     answer = (200, text.replace("\r", " ").replace("\n", " ")) if kept else (404, "")
     assert transformed(200, doh_response([txt(text)])) == answer

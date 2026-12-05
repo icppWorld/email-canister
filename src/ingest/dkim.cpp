@@ -76,7 +76,8 @@ bool tag_name(std::string_view name) {
 }
 
 // RFC 6376 3.2: runs of VALCHAR (%x21-3A / %x3C-7E) that white space, folded
-// or not, separates; and UTF-8 (RFC 8616 4), as in an i= of SMTPUTF8 mail
+// or not, separates; and any byte of 0x80 up, for the UTF-8 (RFC 8616 4) of an
+// i= of SMTPUTF8 mail
 bool tag_value(std::string_view value) {
   for (size_t i = 0; i < value.size(); ++i) {
     const char c = value[i];
@@ -473,6 +474,13 @@ Limbs power(const Limbs &base, const std::vector<uint8_t> &e, const Limbs &n) {
   return montgomery(x, one, n, n_inverse);
 }
 
+// Whether rsa_verifies can use the key (n, e): of 1024 to 4096 bits (RFC 8301
+// 3.2), odd, its exponent not too large
+bool usable_key(const std::vector<uint8_t> &n, const std::vector<uint8_t> &e) {
+  return n.size() >= k_min_key_bytes && n.size() <= k_max_key_bytes &&
+         (n.back() & 1) != 0 && !e.empty() && e.size() <= k_max_exponent_bytes;
+}
+
 // RSASSA-PKCS1-v1_5 with SHA-256 (RFC 8017 8.2.2)
 bool rsa_verifies(const std::vector<uint8_t> &n, const std::vector<uint8_t> &e,
                   const std::array<uint8_t, 32> &hash,
@@ -481,9 +489,7 @@ bool rsa_verifies(const std::vector<uint8_t> &n, const std::vector<uint8_t> &e,
       0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01,
       0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20};
   const size_t k = n.size();
-  if (k < k_min_key_bytes || k > k_max_key_bytes || (n.back() & 1) == 0 ||
-      e.empty() || e.size() > k_max_exponent_bytes || signature.size() != k)
-    return false;
+  if (!usable_key(n, e) || signature.size() != k) return false;
   const size_t count = (k + 3) / 4;
   const Limbs modulus = limbs_of(n, count);
   const Limbs s = limbs_of(signature, count);
@@ -627,11 +633,7 @@ std::optional<Key> key_of(std::string_view record) {
   if (p == nullptr) return std::nullopt;
   const std::optional<std::vector<uint8_t>> der = base64_decode(*p);
   if (!der || der->empty() || !rsa_key(*der, key.n, key.e)) return std::nullopt;
-  // One rsa_verifies can use
-  if (key.n.size() < k_min_key_bytes || key.n.size() > k_max_key_bytes ||
-      (key.n.back() & 1) == 0 || key.e.empty() ||
-      key.e.size() > k_max_exponent_bytes)
-    return std::nullopt;
+  if (!usable_key(key.n, key.e)) return std::nullopt;
   return key;
 }
 
