@@ -63,6 +63,15 @@ export function useDark(): boolean {
   return useSyncExternalStore(subscribe, isDark)
 }
 
+// Whether the system is set to dark, whatever the member chose: a canvas
+// draws an SVG's own dark rules by it (Background.tsx)
+export function isSystemDark(): boolean {
+  return systemDark().matches
+}
+export function useSystemDark(): boolean {
+  return useSyncExternalStore(subscribe, isSystemDark)
+}
+
 // The choice, rendered again as it changes
 export function useTheme(): Theme {
   return useSyncExternalStore(subscribe, () => current)
