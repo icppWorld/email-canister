@@ -1,16 +1,19 @@
 // The webmail tests of shared mailboxes and of several mailboxes per person.
 // Each spec file runs on a backend of its own (freshBackend in support.ts).
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { asUser } from './as_user'
 import { env } from './local'
 import {
+  account,
   accountButton,
   accountItem,
+  accountSummary,
   ADMIN,
   appBar,
   asAlice,
   backend,
+  bodyOf,
   callsTo,
   compose,
   deliver,
@@ -42,6 +45,7 @@ import {
   signedIn,
   signedInPhone,
   signInAgain,
+  signOut,
   uidOf,
   USER_A,
   USER_B,
@@ -945,6 +949,114 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
   await context.close()
 })
 
+// The theme the page shows: the member's choice, or the system's
+const rootTheme = (page: Page) =>
+  page.evaluate(() => document.documentElement.dataset.theme ?? 'system')
+// An option of the account menu's theme, found while it is closed too
+const themeOption = (scope: Page | Locator, name: string) =>
+  account(scope).getByRole('radio', { name, exact: true, includeHidden: true })
+
+test("each member's theme is their own, overrides the system's either way, reaches the message's frame, and stays after a reload", async ({
+  browser,
+}) => {
+  deliver({ subject: 'Theme turnstone', body: '<p>Dark or light</p>' })
+  await waitDrained()
+  const alice = await asUser(USER_A, env.url, env.backend)
+  const bob = await asUser(USER_B, env.url, env.backend)
+  try {
+    {
+      const { context, page } = await signedIn(browser, USER_A, {
+        colorScheme: 'light',
+      })
+      await expect(themeOption(page, 'System')).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
+      const light = await roleColour(page, '--surface-raised')
+      await accountSummary(page).click()
+      await themeOption(page, 'Dark').click()
+      await expect(themeOption(page, 'Dark')).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
+      // The menu stays open on a choice
+      await expect(themeOption(page, 'Dark')).toBeVisible()
+      expect(await rootTheme(page)).toBe('dark')
+      const dark = await roleColour(page, '--surface-raised')
+      expect(dark).not.toBe(light)
+      await expect.poll(() => alice.mail_theme()).toBe(2n)
+      // Another person's stays the system's
+      expect(await bob.mail_theme()).toBe(0n)
+      await page.keyboard.press('Escape')
+      // The message's frame is dark too, on the system's light
+      await openMail(page, 'turnstone')
+      await expect(page.frameLocator('iframe.body').locator('html')).toHaveCSS(
+        'color-scheme',
+        'dark'
+      )
+      await expect(bodyOf(page)).toHaveCSS('background-color', dark)
+      await page.reload()
+      await expect(themeOption(page, 'Dark')).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
+      expect(await rootTheme(page)).toBe('dark')
+      // Signing out goes back to the system's, for whoever signs in next
+      await signOut(page)
+      await expect.poll(() => rootTheme(page)).toBe('system')
+      await context.close()
+    }
+    {
+      // Another browser, which keeps no copy: the stored choice is read
+      const { context, page } = await signedIn(browser, USER_A, {
+        colorScheme: 'dark',
+      })
+      await expect(themeOption(page, 'Dark')).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
+      const dark = await roleColour(page, '--surface-raised')
+      const frame = page.frameLocator('iframe.body').locator('html')
+      await openMail(page, 'turnstone')
+      await expect(frame).toHaveCSS('color-scheme', 'dark')
+      // System on the system's dark keeps the page dark, and the frame
+      // follows the system again
+      await accountSummary(page).click()
+      await themeOption(page, 'System').click()
+      expect(await rootTheme(page)).toBe('system')
+      expect(await roleColour(page, '--surface-raised')).toBe(dark)
+      await expect(frame).toHaveCSS('color-scheme', 'light dark')
+      await expect.poll(() => alice.mail_theme()).toBe(0n)
+      // Light holds on the system's dark, in the frame too
+      await themeOption(page, 'Light').click()
+      expect(await rootTheme(page)).toBe('light')
+      expect(await roleColour(page, '--surface-raised')).not.toBe(dark)
+      await expect(frame).toHaveCSS('color-scheme', 'light')
+      await expect.poll(() => alice.mail_theme()).toBe(1n)
+      // As a radio group, the arrow keys choose the option before or next,
+      // which takes the focus
+      await page.keyboard.press('ArrowLeft')
+      await expect(themeOption(page, 'System')).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
+      await expect(themeOption(page, 'System')).toBeFocused()
+      await expect(themeOption(page, 'Light')).toHaveAttribute('tabindex', '-1')
+      // Held with a modifier, an arrow is the browser's
+      await page.keyboard.press('Shift+ArrowLeft')
+      await expect(themeOption(page, 'System')).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
+      await expect.poll(() => alice.mail_theme()).toBe(0n)
+      await context.close()
+    }
+  } finally {
+    // The tests after this one see the system's theme
+    await alice.mail_theme_set(0n)
+  }
+})
+
 test("on a phone, a deployment's picture that is an SVG without a size of its own is measured, so the bar's text is white on its dark", async ({
   browser,
 }) => {
@@ -963,7 +1075,8 @@ test("on a phone, a deployment's picture that is an SVG without a size of its ow
     const settings = JSON.parse(found[2])
     settings.brand.background = {
       light: '/e2e-mark.svg',
-      dark: '/e2e-mark.svg',
+      // The same picture, at an address of its own for the dark theme
+      dark: '/e2e-mark.svg?dark',
       fit: 'cover',
     }
     const json = JSON.stringify(settings)
@@ -985,7 +1098,7 @@ test("on a phone, a deployment's picture that is an SVG without a size of its ow
               ),
             })
     )
-    await page.route('**/e2e-mark.svg', (route) =>
+    await page.route('**/e2e-mark.svg*', (route) =>
       route.fulfill({
         contentType: 'image/svg+xml',
         body:
@@ -1001,6 +1114,23 @@ test("on a phone, a deployment's picture that is an SVG without a size of its ow
     // Beside the navigation the measure stays as released: of this SVG it
     // reads the page's light surface
     await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
+    // The Background dialog's Default shows the picture of the theme chosen
+    await accountSummary(page).click()
+    await themeOption(page, 'Dark').click()
+    await accountButton(page, 'Background…').click()
+    const tile = backgroundDialog(page).getByRole('button', {
+      name: 'Default',
+      exact: true,
+    })
+    await expect
+      .poll(() => tile.evaluate((e) => e.innerHTML))
+      .toContain('e2e-mark.svg?dark')
+    await page.keyboard.press('Escape')
+    await expect(backgroundDialog(page)).toHaveCount(0)
+    await accountSummary(page).click()
+    await themeOption(page, 'System').click()
+    await page.keyboard.press('Escape')
+    await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
     // At phone width only the bar lies on it, measured as dark
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
@@ -1012,7 +1142,24 @@ test("on a phone, a deployment's picture that is an SVG without a size of its ow
     // The same picture in dark mode is light, measured again in that mode
     await page.emulateMedia({ colorScheme: 'dark' })
     await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
+    // A canvas draws an SVG's own dark rules by the system's setting, while
+    // the page shows them by the member's theme (a known limit): with Dark
+    // chosen, a change of the system's setting measures the picture again
+    await page.emulateMedia({ colorScheme: 'light' })
+    await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await expect(accountSummary(page)).toBeVisible()
+    await accountSummary(page).click()
+    await themeOption(page, 'Dark').click()
+    await expect.poll(() => rootTheme(page)).toBe('dark')
+    await page.keyboard.press('Escape')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
   } finally {
     await context.close()
+    // The tests after this one see the system's theme
+    await (await asUser(USER_A, env.url, env.backend)).mail_theme_set(0n)
   }
 })

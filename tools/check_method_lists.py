@@ -17,7 +17,13 @@ DID = ROOT / "src" / "email-canister.did"
 TEST_DID = ROOT / "test" / "email-canister-test.did"
 TEST_MAILBOX = ROOT / "test" / "canister" / "test_mailbox.py"
 # The mail_ methods that take no mailbox, which MAILBOX_CALLS leaves out
-NO_MAILBOX_METHODS = {"mail_me", "mail_background", "mail_background_set"}
+NO_MAILBOX_METHODS = {
+    "mail_me",
+    "mail_background",
+    "mail_background_set",
+    "mail_theme",
+    "mail_theme_set",
+}
 
 
 def did_methods(did: Path) -> Set[str]:

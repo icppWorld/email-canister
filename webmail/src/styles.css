@@ -480,6 +480,24 @@ nav.navigation {
   color: var(--ink);
   font-weight: 600;
 }
+/* The theme: three options side by side, each its icon over its name */
+.theme-choice {
+  display: flex;
+  gap: 4px;
+  padding: 4px 0;
+}
+.menu-items .theme-choice button {
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  font-size: 12px;
+  text-align: center;
+}
+.menu-items .theme-choice button[aria-checked='true'] {
+  background: var(--selected);
+  font-weight: 600;
+}
 /* In the rail, the initial alone, its menu wider than the rail */
 .rail .navigation-foot {
   display: flex;
@@ -1731,10 +1749,15 @@ dialog.event-dialog::backdrop {
   inset: 10vh 10vw;
   background-size: contain;
 }
+/* The dark picture in the dark theme: the member's choice (theme.ts), or
+   the system's without one */
 @media (prefers-color-scheme: dark) {
-  .app.wallpaper::before {
+  :root:not([data-theme='light']) .app.wallpaper::before {
     background-image: var(--wallpaper-dark);
   }
+}
+:root[data-theme='dark'] .app.wallpaper::before {
+  background-image: var(--wallpaper-dark);
 }
 .app.wallpaper nav.navigation,
 .app.wallpaper .app-head .appbar {

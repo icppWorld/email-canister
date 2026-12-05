@@ -337,8 +337,13 @@ export function loadBrand(folder) {
       .map(([name, v]) => `  --font-${name}: ${v};`)
       .join('\n') +
     '\n}\n'
+  // The dark theme as the system is set, unless the member chose light, or
+  // as they chose it (the webmail's theme.ts sets data-theme)
   if (hasDark)
-    css += `@media (prefers-color-scheme: dark) {\n  :root {\n${variables('dark', true)}\n  }\n}\n`
+    css +=
+      `@media (prefers-color-scheme: dark) {\n  :root:not([data-theme='light']) {\n${variables('dark', true)}\n  }\n}\n` +
+      `:root[data-theme='light'] {\n  color-scheme: light;\n}\n` +
+      `:root[data-theme='dark'] {\n  color-scheme: dark;\n${variables('dark', true).replace(/^ {2}/gm, '')}\n}\n`
   outputs.set('brand.css', faces.join('') + css)
 
   // The webmail rejects settings whose text fields are not strings
@@ -385,6 +390,7 @@ export function loadBrand(folder) {
       tagline: text('tagline', own.tagline, defaults.tagline),
       logo,
       background,
+      dark: hasDark,
     },
     links,
     outputs,

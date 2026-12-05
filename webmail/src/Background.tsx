@@ -14,8 +14,8 @@ import {
 } from 'react'
 
 import type { Backend, StoredBackground } from './api'
-import { mediaQueryHook } from './AppBar'
 import { deployment, type Background } from './settings'
+import { isSystemDark, useDark, useSystemDark } from './theme'
 
 // What the person chose: the deployment's picture, none, or their own image,
 // shown from a data: URL of the image's checked bytes, which the page's
@@ -31,8 +31,6 @@ export function backgroundOf(choice: Choice): Background | null {
     return { light: choice.url, dark: choice.url, fit: 'cover' }
   return deployment().brand.background
 }
-
-const useDarkScheme = mediaQueryHook('(prefers-color-scheme: dark)')
 
 // Below this mean luminance, white text reads better on the picture than
 // black: where the two have the same contrast, about 4.6:1
@@ -74,14 +72,17 @@ const RASTER = 512
 
 // A copy of the whole picture, drawn at its own shape with its longest side
 // at most RASTER, once per picture: a phone's window resizes as its address
-// bar shows and hides. Drawn again in the other colour scheme, which an SVG
-// can follow. Null when it cannot be drawn.
+// bar shows and hides. Drawn again when the system's colour scheme changes:
+// a canvas draws an SVG's own dark rules by the system's setting, where the
+// page shows them by the member's theme, so a theme chosen against the
+// system's is measured as the system's for such an SVG. Null when it cannot
+// be drawn.
 const copies = new WeakMap<
   HTMLImageElement,
   { dark: boolean; copy: HTMLCanvasElement | null }
 >()
 function wholeCopy(image: HTMLImageElement): HTMLCanvasElement | null {
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches
+  const dark = isSystemDark()
   const kept = copies.get(image)
   if (kept && kept.dark === dark) return kept.copy
   const { naturalWidth: w, naturalHeight: h } = image
@@ -203,7 +204,8 @@ export function useWallpaper(
   // The picture's tone where text lies on it, once known
   tone?: 'dark' | 'light'
 } {
-  const dark = useDarkScheme()
+  const dark = useDark()
+  const systemDark = useSystemDark()
   const size = useSyncExternalStore(subscribeResize, windowSize)
   const image = useLoadedImage(
     background?.fit === 'cover'
@@ -215,9 +217,10 @@ export function useWallpaper(
   const measured = useMemo(
     () => (image ? tone(image, navigation, size) : undefined),
     // The scheme too: a transparent part shows the page's surface, which
-    // changes with it even when the picture does not (luminance reads it)
+    // changes with it even when the picture does not (luminance reads it);
+    // and the system's, by which an SVG is drawn (wholeCopy)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [image, navigation, size, dark]
+    [image, navigation, size, dark, systemDark]
   )
   const light = background?.light
   const darkUrl = background?.dark

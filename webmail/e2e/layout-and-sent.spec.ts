@@ -130,6 +130,8 @@ test('the navigation, beside the page, holds the folders, with the account at it
     /^[\d.]+ [KMG]?B of [\d.]+ [KMG]B used$/,
     EXPORT,
     'Background…',
+    // The theme's three options
+    /^System\s*Light\s*Dark$/,
     /^Webmail v\d/,
     '',
     'Sign out',

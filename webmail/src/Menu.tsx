@@ -1,6 +1,7 @@
 // A button, ⋮ unless given another, that opens a short list of buttons.
 // Choosing one, a click elsewhere (the message's frame included), focus moving
-// out, a change of width, or Escape closes it.
+// out, a change of width, or Escape closes it. An option (role radio) of a
+// choice in it, such as the theme, leaves it open.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
@@ -92,7 +93,8 @@ export function Menu({
       <div
         className={fromLeft ? 'menu-items from-left' : 'menu-items'}
         onClick={(e) => {
-          if ((e.target as Element).closest('button')) close(true)
+          if ((e.target as Element).closest('button:not([role=radio])'))
+            close(true)
         }}
       >
         {children}
