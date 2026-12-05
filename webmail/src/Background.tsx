@@ -72,6 +72,23 @@ const BAR = 48
 // The longest side of the copy of a whole picture that is measured
 const RASTER = 512
 
+// A copy of the whole picture, drawn at its own shape with its longest side
+// at most RASTER, once per picture: a phone's window resizes as its address
+// bar shows and hides. Null when it cannot be drawn.
+const copies = new WeakMap<HTMLImageElement, HTMLCanvasElement | null>()
+function wholeCopy(image: HTMLImageElement): HTMLCanvasElement | null {
+  if (copies.has(image)) return copies.get(image) ?? null
+  const { naturalWidth: w, naturalHeight: h } = image
+  const k = Math.min(1, RASTER / Math.max(w, h))
+  const copy = document.createElement('canvas')
+  copy.width = Math.max(1, Math.round(w * k))
+  copy.height = Math.max(1, Math.round(h * k))
+  const context = copy.getContext('2d')
+  context?.drawImage(image, 0, 0, copy.width, copy.height)
+  copies.set(image, context ? copy : null)
+  return context ? copy : null
+}
+
 // The mean relative luminance of a part of the window, as the picture fills
 // it and is centred (background-size: cover), from a copy a few pixels
 // across; null when it cannot be read, as for an SVG with only a viewBox in
@@ -107,24 +124,18 @@ function luminance(
     // cut from an SVG without a size of its own, such as a logo's mark, and
     // the copy then shows the page's surface; with whole, the part is cut
     // from a copy of the whole picture, drawn at its own shape first
-    let source: CanvasImageSource = image
-    let k = 1
-    if (whole) {
-      k = Math.min(1, RASTER / Math.max(w, h))
-      const raster = document.createElement('canvas')
-      raster.width = Math.max(1, Math.round(w * k))
-      raster.height = Math.max(1, Math.round(h * k))
-      raster
-        .getContext('2d')
-        ?.drawImage(image, 0, 0, raster.width, raster.height)
-      source = raster
-    }
+    const copy = whole ? wholeCopy(image) : undefined
+    if (copy === null) return null
+    const source = copy ?? image
+    // The copy's own scale on each axis, as its size is whole pixels
+    const kx = copy ? copy.width / w : 1
+    const ky = copy ? copy.height / h : 1
     context.drawImage(
       source,
-      (left + part.x / scale) * k,
-      (top + part.y / scale) * k,
-      (part.width / scale) * k,
-      (part.height / scale) * k,
+      (left + part.x / scale) * kx,
+      (top + part.y / scale) * ky,
+      (part.width / scale) * kx,
+      (part.height / scale) * ky,
       0,
       0,
       16,

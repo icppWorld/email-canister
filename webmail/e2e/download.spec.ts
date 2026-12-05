@@ -82,9 +82,12 @@ test('a failed chunk ends the download with an error, and frees the mailbox', as
     mime: 'image/png',
     data: png(40, 30, [240, 240, 230]),
   })
-  const { context, page } = await signedIn(browser, USER_A)
   // Taken off again also when a check fails, for the tests after this one
+  let context: BrowserContext | undefined
   try {
+    const signed = await signedIn(browser, USER_A)
+    context = signed.context
+    const page = signed.page
     await expect(page.locator('.app')).toHaveClass(/wallpaper cover on-light/)
     await page.route('**/api/*/canister/*/*', (route) =>
       callsTo(route.request(), 'mail_export_chunk')
@@ -105,7 +108,7 @@ test('a failed chunk ends the download with an error, and frees the mailbox', as
     await expect(downloadStatus(page)).toHaveCount(0)
     await noDownloadHeld()
   } finally {
-    await context.close()
+    await context?.close()
     await alice.mail_background_set({ kind: 0n, mime: '', data: [] })
   }
 })
