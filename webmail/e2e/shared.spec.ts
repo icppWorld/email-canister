@@ -1042,6 +1042,12 @@ test("each member's theme is their own, overrides the system's either way, reach
       )
       await expect(themeOption(page, 'System')).toBeFocused()
       await expect(themeOption(page, 'Light')).toHaveAttribute('tabindex', '-1')
+      // Held with a modifier, an arrow is the browser's
+      await page.keyboard.press('Shift+ArrowLeft')
+      await expect(themeOption(page, 'System')).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
       await expect.poll(() => alice.mail_theme()).toBe(0n)
       await context.close()
     }

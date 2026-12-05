@@ -350,6 +350,8 @@ function AccountMenu({
             role="radiogroup"
             aria-label="Theme"
             onKeyDown={(e) => {
+              // Held with a modifier, an arrow is the browser's, as Alt+← is Back
+              if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
               const step = ARROW_STEPS[e.key]
               if (!step) return
               e.preventDefault()
