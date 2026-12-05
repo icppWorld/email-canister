@@ -1162,8 +1162,10 @@ static Applied apply_one(sqlite3 *file, int64_t message_uid,
       const bool ok =
           (!later ||
            put_row(file, uid, is_date ? whole_uid : "", invitation, Deleted)) &&
-          // The dates a member added of a deleted repeat
-          (!invitation.cancel || is_date || call_off(file, uid, invitation));
+          // The dates a member added of a deleted repeat, by a later CANCEL
+          // only: an older one is not about them (RFC 5546 2.1.5)
+          (!invitation.cancel || is_date || !later ||
+           call_off(file, uid, invitation));
       return ok ? Applied::Unchanged : Applied::Failed;
     }
     const bool outdated = version < own->version ||
@@ -1331,6 +1333,29 @@ Lookup feed_mailbox(const std::string &token, int64_t &id, std::string &local) {
   return Lookup::Found;
 }
 
+// An accepted invitation's text with the mailbox's own guest line, which it
+// keeps as the organizer sent it, as accepted (RFC 5545 3.2.12)
+static std::string accepted_by(const std::string &text,
+                               const std::string &address) {
+  const std::string own = ":mailto:" + ingest::lower_ascii(address);
+  std::string out;
+  size_t at = 0;
+  while (at < text.size()) {
+    const size_t found = text.find("\r\n", at);
+    const size_t end = found == std::string::npos ? text.size() : found;
+    const std::string_view line(text.data() + at, end - at);
+    const bool guest = line.rfind("ATTENDEE", 0) == 0 && line.size() > 8 &&
+                       (line[8] == ':' || line[8] == ';') &&
+                       line.size() >= own.size() &&
+                       line.substr(line.size() - own.size()) == own;
+    if (guest) out += "ATTENDEE;PARTSTAT=ACCEPTED" + own;
+    else out.append(line);
+    if (found != std::string::npos) out += "\r\n";
+    at = found == std::string::npos ? text.size() : found + 2;
+  }
+  return out;
+}
+
 // One VCALENDAR without METHOD (RFC 5545 3.4, 3.7), named and refreshed as
 // RFC 7986 5.1 and 5.7 say, with the VTIMEZONEs stored for its events
 // (3.2.19), each block folded anew (3.1). An event stored before
@@ -1382,6 +1407,7 @@ std::optional<std::string> feed(sqlite3 *file, const std::string &name,
       if (!zones ||
           !add_exceptions(select_dates, events.column_text(1), *zones, text))
         return std::nullopt;
+      text = accepted_by(text, name);
       if (!zones_to_serve(served, *zones, text)) continue;
       for (const TimeZone &zone : *zones)
         before += refolded(zone.block) + "\r\n";

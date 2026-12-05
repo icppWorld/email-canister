@@ -12,6 +12,7 @@ import {
   answer,
   asAlice,
   deliver,
+  DOMAIN,
   freshBackend,
   openMail,
   refreshList,
@@ -1645,6 +1646,35 @@ test('an event another organizer wrote shows its guests and tells them nothing',
     month(page).getByRole('button', { name: /Their meeting/ })
   ).toHaveCount(0)
   expect(await sentTo('Cancelled: Their meeting')).toEqual([])
+  await context.close()
+})
+
+test('a received invitation shows its other guests read-only', async ({
+  browser,
+}) => {
+  await invite('e2e-guests', 'Guarded tern', {
+    extra: [
+      `ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:alice@${DOMAIN}`,
+      'ATTENDEE;PARTSTAT=ACCEPTED:mailto:Friend@Example.org',
+      'ATTENDEE;PARTSTAT=DECLINED:mailto:pal@example.org',
+    ],
+  })
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  await month(page)
+    .getByRole('button', { name: /Guarded tern/ })
+    .click()
+  // The others with their answers; this mailbox's own is the note's
+  await expect(
+    dialog(page).getByRole('list', { name: 'Guests' }).getByRole('listitem')
+  ).toHaveText([
+    /^friend@example\.org\s*accepted$/,
+    /^pal@example\.org\s*declined$/,
+  ])
+  await expect(dialog(page).getByLabel('Guest address')).toHaveCount(0)
+  await expect(
+    dialog(page).getByRole('button', { name: /^Remove / })
+  ).toHaveCount(0)
   await context.close()
 })
 

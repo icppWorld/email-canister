@@ -266,6 +266,10 @@ def test__an_invitation_is_added_and_accepted_into_the_feed() -> None:
     assert "(true)" in accept(uid)
     assert "accepted = true" in events()
     assert "SUMMARY:Test invite" in feed(token)
+    # The mailbox's own answer as the feed gives it out: accepted
+    body = feed(token).replace("\r\n ", "")
+    assert f"ATTENDEE;PARTSTAT=ACCEPTED:mailto:alice@{DOMAIN}\r\n" in body
+    assert "NEEDS-ACTION" not in body
     assert "(false)" in accept(uid)
     assert "(false)" in accept("no-such")
 
@@ -295,9 +299,76 @@ def test__only_the_listed_properties_are_kept() -> None:
     )
     output = events()
     assert "SUMMARY:Caf\u00e9  plan" in output and "LOCATION:Room 1" in output
-    for left_out in ("URL:", "ATTACH", "X-SENDER", "VALARM", "ORGANIZER", "ATTENDEE"):
+    for left_out in ("URL:", "ATTACH", "X-SENDER", "VALARM", "LANGUAGE", "RSVP"):
         assert left_out not in output
     assert 7_000 < output.count("x") < 9_000
+
+
+def guest_lines(output: str) -> List[str]:
+    lines = output.replace("\\r\\n ", "").split("\\r\\n")
+    return [l for l in lines if l.startswith(("ORGANIZER", "ATTENDEE"))]
+
+
+def test__an_invitation_keeps_its_guests_and_organizer() -> None:
+    send(
+        ics(
+            "guests@sender.example",
+            extra=[
+                "ATTENDEE;CN=Friend;PARTSTAT=accepted;ROLE=CHAIR:"
+                "mailto:Friend@Example.org",
+                "ATTENDEE;PARTSTAT=DECLINED:mailto:friend@example.org",
+                "ATTENDEE;PARTSTAT=X-ODD:mailto:pal@example.org",
+                "ATTENDEE;PARTSTAT=TENTATIVE:mailto:not an address",
+                "ATTENDEE;CUTYPE=ROOM:room@example.org",
+                # Shown turned around, or a URI with more than an address
+                "ATTENDEE;PARTSTAT=ACCEPTED:mailto:ceo\u202egro.elpmaxe@x.org",
+                "ATTENDEE:mailto:x?cc=victim@evil.example",
+            ],
+        )
+    )
+    assert guest_lines(events()) == [
+        f"ORGANIZER:{ORGANIZER.lower()}",
+        f"ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:alice@{DOMAIN}",
+        "ATTENDEE;PARTSTAT=ACCEPTED:mailto:friend@example.org",
+        "ATTENDEE:mailto:pal@example.org",
+        "ATTENDEE:mailto:room@example.org",
+    ]
+    # An update brings its own list
+    send(
+        ics(
+            "guests@sender.example",
+            sequence=1,
+            extra=["ATTENDEE;PARTSTAT=ACCEPTED:mailto:pal@example.org"],
+        )
+    )
+    assert guest_lines(events())[2:] == [
+        "ATTENDEE;PARTSTAT=ACCEPTED:mailto:pal@example.org"
+    ]
+
+
+@pytest.mark.parametrize("case", ["no organizer", "too many", "too long"])
+def test__guests_that_cannot_be_kept_are_left_out(case: str) -> None:
+    extra = {
+        "no organizer": [],
+        "too many": [f"ATTENDEE:mailto:g{i}@example.org" for i in range(50)],
+        "too long": ["DESCRIPTION:" + "x" * 8_000, "LOCATION:" + "y" * 1_000]
+        + [f"ATTENDEE:mailto:{'g' * 100}{i}@example.org" for i in range(48)],
+    }[case]
+    organizer = "" if case == "no organizer" else ORGANIZER
+    send(
+        ics(f"{case.replace(' ', '')}@sender.example", extra=extra, organizer=organizer)
+    )
+    output = events()
+    assert "SUMMARY:Test invite" in output and guest_lines(output) == []
+
+
+def test__the_organizer_listed_as_a_guest_is_not_counted() -> None:
+    """The cap is a member's own event's, whose organizer is no guest"""
+    extra = ["ATTENDEE:mailto:org@sender.example"] + [
+        f"ATTENDEE:mailto:g{i}@example.org" for i in range(49)
+    ]
+    send(ics("organizerlisted@sender.example", extra=extra))
+    assert len(guest_lines(events())) == 1 + 1 + 50
 
 
 def test__a_time_zone_is_kept_with_its_event() -> None:
@@ -830,6 +901,23 @@ def test__a_deleted_repeat_added_again_lacks_its_deleted_dates() -> None:
     # The date is in a message of its own
     assert "(true)" in add(message_uid("Againdate"))
     assert len(uids_in(events())) == 2
+
+
+def test__an_older_cancel_keeps_the_dates_added_back_to_a_deleted_repeat() -> None:
+    send(ics("back@sender.example", "Back", extra=DAILY, sequence=1), subject="Back")
+    uid = only_event()
+    send(one_date("back@sender.example", 23, sequence=2), subject="Backdate")
+    mail("mail_cal_delete", "alice", f'("{uid}")', USER_A)
+    assert uids_in(events()) == []
+    assert "(true)" in add(message_uid("Backdate"))
+    (date,) = uids_in(events())
+    # Older than the repeat the member deleted, and as old: it calls nothing off
+    for sequence in [0, 1]:
+        send(ics("back@sender.example", method="CANCEL", sequence=sequence))
+        assert only_event() == date
+    # A later one does
+    send(ics("back@sender.example", method="CANCEL", sequence=3))
+    assert uids_in(events()) == []
 
 
 def test__an_empty_uid_accepts_nothing() -> None:

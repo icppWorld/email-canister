@@ -6,6 +6,7 @@
 #include <string_view>
 #include <utility>
 
+#include "allowlist.h"
 #include "mime_extract.h"
 
 namespace ingest {
@@ -22,6 +23,9 @@ const size_t k_max_location = 1000;
 const size_t k_max_description = 8000;
 const size_t k_max_source_uid = 1000;
 const size_t k_max_organizer = 320;
+// The lines kept of one event, guests included, so that with its UID, STATUS
+// and folding it is within the store's 16,384-byte VEVENT
+const size_t k_max_kept_bytes = 14000;
 const int64_t k_day = 86400;
 const int64_t k_max_length = 366 * k_day; // of an event
 // Times in no known offset are within this of the same times in UTC
@@ -672,6 +676,59 @@ bool read_times(const Component &calendar, const Component &event,
   return read_repeats(calendar, event, *start, out);
 }
 
+// A valid address of ASCII letters, digits and .+-_ only: shown as it is, with
+// no character that turns text around or ends a mailto: URI's address
+bool plain_address(const std::string &address) {
+  return store::valid_address(address) &&
+         std::all_of(address.begin(), address.end(), [](char c) {
+           return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  (c >= '0' && c <= '9') || c == '.' || c == '+' || c == '-' ||
+                  c == '_' || c == '@';
+         });
+}
+
+// The event's guests, each ATTENDEE with an address as an ATTENDEE line of
+// its own, with its PARTSTAT (RFC 5545 3.8.4.1, 3.2.12) when it is one of a
+// VEVENT's, and its ORGANIZER, which an event with guests names (3.8.4.3):
+// shown, read-only, with the invitation. Guests without a valid organizer,
+// more guests than an event of the mailbox's own may have, or more than the
+// event has room for, are not kept. An address with other characters than
+// plain_address takes is left out.
+void add_guests(const Component &event, Invitation &out) {
+  static const std::array<std::string_view, 5> k_answers = {
+      "NEEDS-ACTION", "ACCEPTED", "DECLINED", "TENTATIVE", "DELEGATED"};
+  if (!plain_address(out.organizer)) return;
+  std::vector<std::string> kept = {"ORGANIZER:mailto:" + out.organizer};
+  std::vector<std::string> seen;
+  size_t guests = 0; // the organizer is no guest of its own event
+  for (const Line &line : event.lines) {
+    if (line.name != "ATTENDEE") continue;
+    const std::string address = address_of(&line);
+    if (!plain_address(address) ||
+        std::find(seen.begin(), seen.end(), address) != seen.end())
+      continue;
+    if (address != lower_ascii(out.organizer) && ++guests > k_max_guests)
+      return;
+    seen.push_back(address);
+    std::string guest = "ATTENDEE";
+    if (const std::string *answer = line.param("PARTSTAT")) {
+      const std::string upper = upper_ascii(*answer);
+      if (std::find(k_answers.begin(), k_answers.end(), upper) !=
+          k_answers.end())
+        guest += ";PARTSTAT=" + upper;
+    }
+    kept.push_back(guest + ":mailto:" + address);
+  }
+  if (seen.empty()) return;
+  size_t bytes = 0;
+  for (const std::vector<std::string> *lines : {&out.lines, &kept}) {
+    for (const std::string &line : *lines)
+      bytes += line.size() + 2;
+  }
+  if (bytes > k_max_kept_bytes) return;
+  out.lines.insert(out.lines.end(), kept.begin(), kept.end());
+}
+
 // One VEVENT of a REQUEST, or of a CANCEL, or nullopt (RFC 5546 3.2.2, 3.2.5):
 // its UID, ORGANIZER, SEQUENCE, DTSTAMP and RECURRENCE-ID (RFC 5545 3.8.4.7,
 // 3.8.4.3, 3.8.7.4, 3.8.7.2, 3.8.4.4)
@@ -717,6 +774,7 @@ std::optional<Invitation> read_event(const Component &calendar,
   add_text("SUMMARY", k_max_summary);
   add_text("LOCATION", k_max_location);
   add_text("DESCRIPTION", k_max_description);
+  add_guests(event, out);
   return out;
 }
 

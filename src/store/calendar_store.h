@@ -28,7 +28,7 @@ const int64_t k_max_unanswered = 500;           // invitations, per calendar
 const int64_t k_max_dates_of_repeat = 100;      // that differ
 const size_t k_max_feed_bytes = 1'900'000;      // under the IC's 2 MB reply
 const int64_t k_feed_past_seconds = 31'536'000; // a year of past events
-const size_t k_max_guests = 50;                 // in one invitation
+const size_t k_max_guests = ingest::k_max_guests; // in one invitation
 
 struct TimeZone {
   std::string tzid;
@@ -161,7 +161,8 @@ Lookup feed_mailbox(const std::string &token, int64_t &id, std::string &local);
 
 // The calendar as one iCalendar file, named `name`, with the events that end
 // after `now - k_feed_past_seconds`: the latest when they would not fit. An
-// invitation is in it once a member accepted it.
+// invitation is in it once a member accepted it, with the guest line of
+// `name`, the mailbox's address, as accepted.
 std::optional<std::string> feed(sqlite3 *file, const std::string &name,
                                 int64_t now_seconds);
 
