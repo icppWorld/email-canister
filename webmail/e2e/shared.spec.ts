@@ -1059,7 +1059,8 @@ test("on a phone, a deployment's picture that is an SVG without a size of its ow
     const settings = JSON.parse(found[2])
     settings.brand.background = {
       light: '/e2e-mark.svg',
-      dark: '/e2e-mark.svg',
+      // The same picture, at an address of its own for the dark theme
+      dark: '/e2e-mark.svg?dark',
       fit: 'cover',
     }
     const json = JSON.stringify(settings)
@@ -1081,7 +1082,7 @@ test("on a phone, a deployment's picture that is an SVG without a size of its ow
               ),
             })
     )
-    await page.route('**/e2e-mark.svg', (route) =>
+    await page.route('**/e2e-mark.svg*', (route) =>
       route.fulfill({
         contentType: 'image/svg+xml',
         body:
@@ -1096,6 +1097,23 @@ test("on a phone, a deployment's picture that is an SVG without a size of its ow
     await page.reload()
     // Beside the navigation the measure stays as released: of this SVG it
     // reads the page's light surface
+    await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
+    // The Background dialog's Default shows the picture of the theme chosen
+    await accountSummary(page).click()
+    await themeOption(page, 'Dark').click()
+    await accountButton(page, 'Background…').click()
+    const tile = backgroundDialog(page).getByRole('button', {
+      name: 'Default',
+      exact: true,
+    })
+    await expect
+      .poll(() => tile.evaluate((e) => e.innerHTML))
+      .toContain('e2e-mark.svg?dark')
+    await page.keyboard.press('Escape')
+    await expect(backgroundDialog(page)).toHaveCount(0)
+    await accountSummary(page).click()
+    await themeOption(page, 'System').click()
+    await page.keyboard.press('Escape')
     await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
     // At phone width only the bar lies on it, measured as dark
     await page.setViewportSize({ width: 390, height: 844 })

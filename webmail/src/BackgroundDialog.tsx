@@ -22,6 +22,7 @@ import { focusMenu } from './Drawer'
 import { Icon } from './Icon'
 import { useModal } from './modal'
 import { deployment } from './settings'
+import { useDark } from './theme'
 
 export function BackgroundDialog({
   choice,
@@ -52,6 +53,7 @@ export function BackgroundDialog({
   }, [])
 
   const brand = deployment().brand.background
+  const dark = useDark()
   // Without the deployment's picture, the default is none
   const pressed = choice.kind === 'default' && !brand ? 'none' : choice.kind
   // Does the work with what it is doing shown, and its error if it fails
@@ -129,7 +131,8 @@ export function BackgroundDialog({
               'default',
               'Default',
               {
-                backgroundImage: `url("${brand.light}")`,
+                // In the page's theme, as it would show
+                backgroundImage: `url("${dark ? brand.dark : brand.light}")`,
                 backgroundSize: brand.fit,
               },
               () => choose({ kind: 'default' }, 'Saving…')
