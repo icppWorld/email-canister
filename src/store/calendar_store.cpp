@@ -1162,8 +1162,10 @@ static Applied apply_one(sqlite3 *file, int64_t message_uid,
       const bool ok =
           (!later ||
            put_row(file, uid, is_date ? whole_uid : "", invitation, Deleted)) &&
-          // The dates a member added of a deleted repeat
-          (!invitation.cancel || is_date || call_off(file, uid, invitation));
+          // The dates a member added of a deleted repeat, by a later CANCEL
+          // only: an older one is not about them (RFC 5546 2.1.5)
+          (!invitation.cancel || is_date || !later ||
+           call_off(file, uid, invitation));
       return ok ? Applied::Unchanged : Applied::Failed;
     }
     const bool outdated = version < own->version ||
