@@ -132,6 +132,11 @@ Applied apply_invitation(sqlite3 *file, int64_t message_uid,
                          const ingest::Invitation &invitation, int64_t now_ns,
                          bool by_member);
 
+// Whether apply_reply could take `reply`: the mailbox organizes the event it
+// answers and invites its guest, or that cannot be read now
+bool may_apply_reply(sqlite3 *file, const ingest::Reply &reply,
+                     const std::string &organizer);
+
 // Records a guest's answer to the member's event it is about, and writes it
 // into the event's block, in the caller's write: the event's ORGANIZER must be
 // `organizer`, the mailbox's own address, and it must name the guest as an

@@ -10,6 +10,7 @@
 #include "api.h"
 #include "db.h"
 #include "dev_hooks.h"
+#include "dkim_keys.h"
 #include "ic_api.h"
 #include "ingest.h"
 #include "ingest_limits.h"
@@ -751,5 +752,36 @@ void dev_stat() {
   std::optional<uint64_t> size;
   if (stat(path.c_str(), &st) == 0) size = static_cast<uint64_t>(st.st_size);
   ic_api.to_wire(CandidTypeOptNat64{size});
+}
+
+// Records the DKIM key at domain and selector, or none, as a fetch does
+void dev_dkim_key() {
+  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
+  require_controller(ic_api);
+  std::string domain;
+  std::string selector;
+  std::optional<std::string> record;
+  CandidArgs args;
+  args.append(CandidTypeText{&domain});
+  args.append(CandidTypeText{&selector});
+  args.append(CandidTypeOptText{&record});
+  ic_api.from_wire(args);
+  dkim::remember({domain, selector}, record.value_or(""),
+                 static_cast<int64_t>(IC_API::time()));
+  ic_api.to_wire();
+}
+
+// The DKIM key known at domain and selector: empty for none, null when it is
+// not known
+void dev_dkim_cached() {
+  IC_API ic_api(CanisterQuery{std::string(__func__)}, false);
+  std::string domain;
+  std::string selector;
+  CandidArgs args;
+  args.append(CandidTypeText{&domain});
+  args.append(CandidTypeText{&selector});
+  ic_api.from_wire(args);
+  ic_api.to_wire(CandidTypeOptText{
+      dkim::cached({domain, selector}, static_cast<int64_t>(IC_API::time()))});
 }
 #endif

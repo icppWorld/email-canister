@@ -851,10 +851,10 @@ std::optional<Invitation> invitation_of(const Component &calendar,
 
 // A REPLY (RFC 5546 3.2.3) from the attendee who answers, for themselves only
 // (RFC 6047 2.2.1)
-std::optional<Reply> reply_of(const Component &calendar,
-                              const std::string &sender,
-                              const std::string &domain) {
-  if (!delivered_by_own(sender, domain)) return std::nullopt;
+std::optional<Reply>
+reply_of(const Component &calendar, const std::string &sender,
+         const std::string &domain,
+         const std::function<bool(const Reply &)> &signed_by_own) {
   const Component *event = nullptr;
   for (const Component &c : calendar.children) {
     if (c.name != "VEVENT") continue;
@@ -895,14 +895,19 @@ std::optional<Reply> reply_of(const Component &calendar,
       return std::nullopt;
   }
   if (out.answer.empty()) return std::nullopt;
+  // The originator (RFC 6047 3) last: a signature may need its key fetched
+  if (!delivered_by_own(sender, domain) && !signed_by_own(out))
+    return std::nullopt;
   return out;
 }
 
 } // namespace
 
 // What the METHOD says the calendar does (RFC 5546 1.4)
-CalendarPart read_calendar(const std::string &ics, const std::string &sender,
-                           const std::string &domain) {
+CalendarPart
+read_calendar(const std::string &ics, const std::string &sender,
+              const std::string &domain,
+              const std::function<bool(const Reply &)> &signed_by_own) {
   CalendarPart out;
   const std::optional<Component> calendar = parse(ics);
   if (!calendar) return out;
@@ -911,7 +916,8 @@ CalendarPart read_calendar(const std::string &ics, const std::string &sender,
   const std::string kind = upper_ascii(method->value);
   if (kind == "REQUEST" || kind == "CANCEL")
     out.invitation = invitation_of(*calendar, kind, sender, domain);
-  else if (kind == "REPLY") out.reply = reply_of(*calendar, sender, domain);
+  else if (kind == "REPLY")
+    out.reply = reply_of(*calendar, sender, domain, signed_by_own);
   return out;
 }
 

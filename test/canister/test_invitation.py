@@ -26,6 +26,7 @@ from .support import (
     blob_of,
     call,
     deliver,
+    header_records,
     icp,
     mail,
     text,
@@ -162,17 +163,18 @@ TAKEN_RULES = [
 DAILY = ["RRULE:FREQ=DAILY"]
 
 
-def send(
-    text: Union[str, bytes],
-    subject: str = "Invitation",
-    sender: str = "org@sender.example",
-    domain: str = "sender.example",
-) -> None:
+CALENDAR_HEADERS = [
+    ("MIME-Version", "1.0"),
+    ("Content-Type", 'multipart/mixed; boundary="mixed"'),
+]
+
+
+def calendar_body(text: Union[str, bytes]) -> bytes:
     """As a calendar service sends it: an alternative to the mail's text, and
-    the same again as an attachment"""
+    the same again as an attachment, under CALENDAR_HEADERS"""
     data = text.encode() if isinstance(text, str) else text
     attached = base64.encodebytes(data).decode().replace("\n", "\r\n")
-    body = "\r\n".join(
+    return "\r\n".join(
         [
             "--mixed",
             'Content-Type: multipart/alternative; boundary="alt"',
@@ -200,18 +202,22 @@ def send(
             "--mixed--",
             "",
         ]
-    )
-    header = (
-        'record { name = "MIME-Version"; value = " 1.0\\r\\n" }; '
-        'record { name = "Content-Type"; '
-        'value = " multipart/mixed; boundary=\\"mixed\\"\\r\\n" }; '
-    )
+    ).encode()
+
+
+def send(
+    text: Union[str, bytes],
+    subject: str = "Invitation",
+    sender: str = "org@sender.example",
+    domain: str = "sender.example",
+) -> None:
+    header = header_records([(n, f" {v}\r\n") for n, v in CALENDAR_HEADERS])
     assert re.search(
         OK,
         deliver(
             subject,
             f"<invite{next(MESSAGES)}@sender.example>",
-            body=body.encode(),
+            body=calendar_body(text),
             extra_headers=header,
             from_address=sender,
             sender_domain=domain,

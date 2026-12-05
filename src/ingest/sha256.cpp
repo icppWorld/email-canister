@@ -49,7 +49,7 @@ void compress(std::array<uint32_t, 8> &h, const uint8_t *block) {
 
 } // namespace
 
-std::string sha256_hex(const uint8_t *data, size_t size) {
+std::array<uint8_t, 32> sha256(const uint8_t *data, size_t size) {
   std::array<uint32_t, 8> h = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
                                0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
   size_t offset = 0;
@@ -68,12 +68,20 @@ std::string sha256_hex(const uint8_t *data, size_t size) {
   for (size_t b = 0; b < blocks; ++b)
     compress(h, tail.data() + 64 * b);
 
+  std::array<uint8_t, 32> out{};
+  for (size_t i = 0; i < 8; ++i) {
+    for (size_t j = 0; j < 4; ++j)
+      out[4 * i + j] = static_cast<uint8_t>(h[i] >> (24 - 8 * j));
+  }
+  return out;
+}
+
+std::string sha256_hex(const uint8_t *data, size_t size) {
   static const char *const digits = "0123456789abcdef";
   std::string out;
-  for (uint32_t word : h) {
-    for (int shift = 28; shift >= 0; shift -= 4) {
-      out.push_back(digits[(word >> shift) & 0xF]);
-    }
+  for (const uint8_t byte : sha256(data, size)) {
+    out.push_back(digits[byte >> 4]);
+    out.push_back(digits[byte & 0xF]);
   }
   return out;
 }

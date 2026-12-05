@@ -8,6 +8,10 @@ type SmtpRequest = record {
     gateway_flags : opt vec text;
     message_id : opt text;
 };
+// An HTTPS outcall's response as the transform of DKIM key fetches reads and
+// writes it
+type HttpOutcallResult = record { status : nat; headers : vec Header; body : blob };
+type HttpTransformArgs = record { response : HttpOutcallResult; context : blob };
 type SmtpRequestError = record { code : nat64; message : text };
 type SmtpResponse = variant { Ok : record {}; Err : SmtpRequestError };
 
@@ -230,6 +234,9 @@ service : () -> {
     "ingest_merge" : (nat64) -> ();
     "ingest_clean" : (nat64) -> ();
     "ingest_upgrade_file" : (nat64) -> ();
+    // The DoH response of a DKIM key fetch, as every node agrees on it: 200
+    // and the TXT records, 404 for none, 502 for no answer
+    "dkim_transform" : (HttpTransformArgs) -> (HttpOutcallResult) query;
 
     // Controllers only
     "admin_set_domain" : (text) -> ();

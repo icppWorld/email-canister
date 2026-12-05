@@ -178,6 +178,51 @@ def request(
     )
 
 
+def candid_text(plain_text: str) -> str:
+    """text as it goes between the quotes of a Candid text"""
+    for plain, escaped in [
+        ("\\", "\\\\"),
+        ('"', '\\"'),
+        ("\r", "\\r"),
+        ("\n", "\\n"),
+        ("\t", "\\t"),
+    ]:
+        plain_text = plain_text.replace(plain, escaped)
+    return plain_text
+
+
+def header_records(headers: List[Tuple[str, str]]) -> str:
+    """Header records of an SmtpRequest, each value as the gateway passes it:
+    with its leading space and its line ends"""
+    return "".join(
+        f'record {{ name = "{candid_text(name)}"; '
+        f'value = "{candid_text(value)}" }}; '
+        for name, value in headers
+    )
+
+
+def raw_request(raw: bytes, sender: str, sender_domain: str, to: str = "alice") -> str:
+    """An SmtpRequest that carries the message `raw` as it is, as the gateway
+    splits it into its header fields and its body"""
+    head, body = raw.split(b"\r\n\r\n", 1)
+    headers: List[Tuple[str, str]] = []
+    for line in head.decode().split("\r\n"):
+        if line[:1] in (" ", "\t"):
+            name, value = headers[-1]
+            headers[-1] = (name, value + line + "\r\n")
+        else:
+            name, value = line.split(":", 1)
+            headers.append((name, value + "\r\n"))
+    return (
+        '(record { message_id = opt "gateway-1"; gateway_flags = null; '
+        "envelope = opt record { "
+        f'from = record {{ user = "{sender}"; domain = "{sender_domain}" }}; '
+        f'to = vec {{ record {{ user = "{to}"; domain = "{DOMAIN}" }} }} }}; '
+        f"message = opt record {{ headers = vec {{ {header_records(headers)}}}; "
+        f'body = blob "{candid_blob(body)}" }} }})'
+    )
+
+
 OK = r"variant\s*\{\s*Ok"
 
 
