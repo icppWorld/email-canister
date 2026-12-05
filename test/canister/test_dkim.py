@@ -162,8 +162,7 @@ def accepted() -> bool:
         ("guest.example", GUEST, "relay.example"),
         # By a bounce domain under the guest's (docs/protocols.md, D22)
         ("guest.example", GUEST, "bounce.guest.example"),
-        # Signed by a domain under the guest's, or above it
-        ("mail.guest.example", GUEST, "relay.example"),
+        # Signed by a domain above the guest's
         ("guest.example", "guest@mail.guest.example", "relay.example"),
     ],
 )
@@ -197,6 +196,8 @@ def test__an_answer_without_an_aligned_valid_signature_changes_nothing() -> None
         signed(message(), "relay.example"),
         # By a domain that only ends like the guest's
         signed(message(), "notguest.example"),
+        # By a domain under the guest's, which someone else may run (D22)
+        signed(message(), "mail.guest.example"),
         # Changed after it was signed
         signed(message()).replace(b"You are invited", b"You are invited!"),
         signed(message()).replace(b"Accepted: Party", b"Accepted: Parti"),

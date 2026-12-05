@@ -708,9 +708,9 @@ uint16_t read16(const std::vector<uint8_t> &dns, size_t at) {
 } // namespace
 
 bool aligned(const std::string &d, const std::string &from_domain) {
-  return d.find('.') != std::string::npos && !from_domain.empty() &&
-         (d == from_domain || ends_with(from_domain, "." + d) ||
-          ends_with(d, "." + from_domain));
+  // Not one under from_domain: someone else may run it (D22)
+  return d.find('.') != std::string::npos &&
+         (d == from_domain || ends_with(from_domain, "." + d));
 }
 
 Result verify(std::string_view message, const std::string &from_domain,
