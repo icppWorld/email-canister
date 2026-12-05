@@ -60,7 +60,7 @@ void test_background(MockIC &mock_ic) {
     CALL(test, mail_background_set, choice(1), USER_C);
     const std::string none = CALL(test, mail_background, "()", USER_C);
     expect(test, none, "kind = 1");
-    expect_not(test, none, k_photo);
+    expect(test, none, "data = blob \"\"");
     CALL(test, mail_background_set, choice(0), USER_C);
     expect(test, CALL(test, mail_background, "()", USER_C), "kind = 0");
     check(test, rows_of_c() == 0, "the default kept a row");
@@ -88,7 +88,7 @@ void test_background(MockIC &mock_ic) {
           "no such kind of background");
     // The WebP above is still the one kept
     expect(test, CALL(test, mail_background, "()", USER_C),
-           "mime = \"image/webp\"");
+           "\\57\\45\\42\\50"); // WEBP
   }
   {
     const std::string test = "a picture holds at most 1 MiB";
