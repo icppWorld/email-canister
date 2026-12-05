@@ -35,7 +35,13 @@ import { Menu } from './Menu'
 import { Sent } from './Sent'
 import { deployment } from './settings'
 import { store, stored } from './storage'
-import { useDark, useThemeChoice, type Theme } from './theme'
+import {
+  applyTheme,
+  hasDarkTheme,
+  useDark,
+  useThemeChoice,
+  type Theme,
+} from './theme'
 import {
   ToastBar,
   type ShownToast,
@@ -292,7 +298,7 @@ function AccountMenu({
   onExport?: () => void // with a mailbox shown
   onBackground?: () => void // for a member of a mailbox
   theme: Theme
-  onTheme?: (theme: Theme) => void // for a member of a mailbox
+  onTheme?: (theme: Theme) => void // for a member, with a brand that has a dark theme
   onSignOut: () => void
 }) {
   return (
@@ -329,12 +335,13 @@ function AccountMenu({
           </button>
         )}
         {onTheme && (
-          // A toggle: the menu stays open on a choice (Menu.tsx)
-          <div className="theme-choice" role="group" aria-label="Theme">
+          // The menu stays open on a choice (Menu.tsx)
+          <div className="theme-choice" role="radiogroup" aria-label="Theme">
             {THEME_CHOICES.map(([value, icon, label]) => (
               <button
                 key={value}
-                aria-pressed={theme === value}
+                role="radio"
+                aria-checked={theme === value}
                 onClick={() => onTheme(value)}
               >
                 <Icon name={icon} />
@@ -655,6 +662,8 @@ export function App() {
   const signOut = async () => {
     await session?.signOut()
     closeSession()
+    // Whoever signs in next starts from the system's, not this person's
+    applyTheme('system')
     setDraft(null)
     setEndedFor(null)
     setSelected(null)
@@ -713,7 +722,7 @@ export function App() {
       }
       theme={theme}
       onTheme={
-        me.mailboxes.length > 0
+        me.mailboxes.length > 0 && hasDarkTheme()
           ? (next) =>
               chooseTheme(next).catch((e) =>
                 notify({ text: `The theme could not be kept: ${errorText(e)}` })

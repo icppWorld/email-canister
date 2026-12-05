@@ -135,11 +135,31 @@ test('without a brand the webmail is greyscale', () => {
   expect(settingsOf(html)).toMatchObject({
     backend: 'aaaaa-aa',
     network: 'local',
-    brand: { name: 'Mail', logo: null, background: null },
+    brand: { name: 'Mail', logo: null, background: null, dark: true },
   })
+  // A member's choice of theme overrides the system's either way
+  expect(css).toContain(":root[data-theme='dark'] {\n  color-scheme: dark;")
+  expect(css).toContain(":root[data-theme='light'] {\n  color-scheme: light;")
+  expect(css).toContain(
+    "@media (prefers-color-scheme: dark) {\n  :root:not([data-theme='light']) {"
+  )
   expect(
     readFileSync(path.join(out, '.well-known', 'ic-smtp-canister-id'), 'utf8')
   ).toBe('aaaaa-aa')
+})
+
+test('a brand with no dark theme stays light, and offers no choice of theme', () => {
+  const dir = brandCopy((d) =>
+    writeFileSync(path.join(d, 'brand.json'), '{ "name": "Plain" }')
+  )
+  const { ok, output, out } = brand({ brand: dir })
+  expect(ok, output).toBe(true)
+  const css = brandCss(out)
+  expect(css).toContain('color-scheme: light;')
+  expect(css).not.toContain('data-theme')
+  expect(css).not.toContain('prefers-color-scheme')
+  const html = readFileSync(path.join(out, 'index.html'), 'utf8')
+  expect(settingsOf(html).brand.dark).toBe(false)
 })
 
 test("escapes the brand's name in the title and the settings", () => {

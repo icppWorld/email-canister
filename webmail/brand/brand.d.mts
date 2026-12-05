@@ -13,6 +13,7 @@ export type Brand = {
   tagline: string
   logo: Logo | null
   background: Background | null
+  dark: boolean // whether it has a dark theme, which a member can choose
 }
 export type Loaded = {
   brand: Brand

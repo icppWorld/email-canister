@@ -390,6 +390,7 @@ export function loadBrand(folder) {
       tagline: text('tagline', own.tagline, defaults.tagline),
       logo,
       background,
+      dark: hasDark,
     },
     links,
     outputs,

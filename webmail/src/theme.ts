@@ -1,13 +1,16 @@
 // Whether the webmail is light or dark: as the system is set, the default,
 // or the member's own choice, which the canister keeps for them (mail_theme).
 // A choice is set on the root element as data-theme, which brand.css and
-// styles.css follow; without one they follow prefers-color-scheme. This
-// browser keeps a copy of the last choice, set at start-up so that the page
-// does not first show the other theme; the stored choice wins once read.
+// styles.css follow; without one they follow prefers-color-scheme. A brand
+// with no dark theme (brand.json) offers no choice, and stays light on one
+// made before. This browser keeps a copy of the last choice, set at start-up
+// so that the page does not first show the other theme; the stored choice
+// wins once read, and signing out goes back to the system's.
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 
 import type { Backend } from './api'
+import { settings } from './settings'
 import { store, stored } from './storage'
 
 export type Theme = 'system' | 'light' | 'dark'
@@ -21,10 +24,13 @@ const systemDark = () => window.matchMedia('(prefers-color-scheme: dark)')
 const changed = new Set<() => void>()
 let current: Theme = 'system'
 
+// Whether the brand has a dark theme to choose
+export const hasDarkTheme = () => settings?.brand.dark === true
+
 export function applyTheme(theme: Theme): void {
   current = theme
   const root = document.documentElement
-  if (theme === 'system') delete root.dataset.theme
+  if (theme === 'system' || !hasDarkTheme()) delete root.dataset.theme
   else root.dataset.theme = theme
   store(KEY, theme)
   changed.forEach((listener) => listener())
@@ -33,9 +39,12 @@ export function applyTheme(theme: Theme): void {
 const kept = stored(KEY)
 applyTheme(kept === 'light' || kept === 'dark' ? kept : 'system')
 
-// Whether the page shows its dark theme now
+// Whether the page shows its dark theme now. As the system is set, a brand
+// with no dark theme still swaps its logo and picture, as it did before
+// there was a choice.
 export function isDark(): boolean {
-  return current === 'dark' || (current === 'system' && systemDark().matches)
+  if (current === 'system' || !hasDarkTheme()) return systemDark().matches
+  return current === 'dark'
 }
 
 const subscribe = (listener: () => void) => {

@@ -480,7 +480,7 @@ nav.navigation {
   color: var(--ink);
   font-weight: 600;
 }
-/* The theme: three toggles side by side, each its icon over its name */
+/* The theme: three options side by side, each its icon over its name */
 .theme-choice {
   display: flex;
   gap: 4px;
@@ -494,7 +494,7 @@ nav.navigation {
   font-size: 12px;
   text-align: center;
 }
-.menu-items .theme-choice button[aria-pressed='true'] {
+.menu-items .theme-choice button[aria-checked='true'] {
   background: var(--selected);
   font-weight: 600;
 }
