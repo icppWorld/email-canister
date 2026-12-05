@@ -41,6 +41,15 @@ export function BackgroundDialog({
   // The focus on the choice in use, after the dialog focused its first button
   const chosen = useRef<HTMLButtonElement>(null)
   useEffect(() => chosen.current?.focus(), [])
+  // Whether the dialog is still open: a picture still being prepared when it
+  // closes is not saved, over a choice made since
+  const open = useRef(false)
+  useEffect(() => {
+    open.current = true
+    return () => {
+      open.current = false
+    }
+  }, [])
 
   const brand = deployment().brand.background
   // Without the deployment's picture, the default is none
@@ -63,6 +72,7 @@ export function BackgroundDialog({
     if (!picked) return
     await run('Preparing the picture…', async () => {
       const image = await prepareImage(picked)
+      if (!open.current) return
       setBusy('Saving the picture…')
       await onChoose({ kind: 'image', image })
     })

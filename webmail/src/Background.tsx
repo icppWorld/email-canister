@@ -173,7 +173,10 @@ export function useWallpaper(
   )
   const measured = useMemo(
     () => (image ? tone(image, navigation, size) : undefined),
-    [image, navigation, size]
+    // The scheme too: a transparent part shows the page's surface, which
+    // changes with it even when the picture does not (luminance reads it)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [image, navigation, size, dark]
   )
   const light = background?.light
   const darkUrl = background?.dark
