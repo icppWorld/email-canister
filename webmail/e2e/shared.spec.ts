@@ -1033,6 +1033,16 @@ test("each member's theme is their own, overrides the system's either way, reach
       expect(await roleColour(page, '--surface-raised')).not.toBe(dark)
       await expect(frame).toHaveCSS('color-scheme', 'light')
       await expect.poll(() => alice.mail_theme()).toBe(1n)
+      // As a radio group, the arrow keys choose the option before or next,
+      // which takes the focus
+      await page.keyboard.press('ArrowLeft')
+      await expect(themeOption(page, 'System')).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
+      await expect(themeOption(page, 'System')).toBeFocused()
+      await expect(themeOption(page, 'Light')).toHaveAttribute('tabindex', '-1')
+      await expect.poll(() => alice.mail_theme()).toBe(0n)
       await context.close()
     }
   } finally {

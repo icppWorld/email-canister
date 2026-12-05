@@ -11,7 +11,11 @@
 
 void mail_theme() {
   IC_API ic_api(CanisterQuery{std::string(__func__)}, false);
-  const store::Theme theme = store::theme(ic_api.get_caller().get_text());
+  store::Theme theme;
+  // A read that fails is no answer, rather than the system's: the webmail
+  // then keeps its own copy of the choice
+  if (!store::theme(ic_api.get_caller().get_text(), theme))
+    IC_API::trap("the theme could not be read");
   ic_api.to_wire(CandidTypeNat64{static_cast<uint64_t>(theme)});
 }
 

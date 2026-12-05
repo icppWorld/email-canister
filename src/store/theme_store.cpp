@@ -4,11 +4,14 @@
 
 namespace store {
 
-Theme theme(const std::string &principal) {
+bool theme(const std::string &principal, Theme &chosen) {
+  chosen = Theme::k_system;
   db::Stmt select(db::control(),
                   "SELECT theme FROM themes WHERE principal = ?");
-  if (!select || !select.text(1, principal).row()) return Theme::k_system;
-  return static_cast<Theme>(select.column_integer(0));
+  if (!select) return false;
+  if (select.text(1, principal).row())
+    chosen = static_cast<Theme>(select.column_integer(0));
+  return !select.failed();
 }
 
 bool set_theme(const std::string &principal, Theme theme) {

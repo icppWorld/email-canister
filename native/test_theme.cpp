@@ -4,6 +4,7 @@
 #include <string>
 
 #include "api.h"
+#include "db.h"
 #include "support.h"
 
 using namespace native;
@@ -54,6 +55,13 @@ void test_theme(MockIC &mock_ic) {
     CALL(test, mail_theme_set, theme("0"), USER_C);
     expect(test, CALL(test, mail_theme, "()", USER_C), "(0 : nat64)");
     check(test, themes_of_c() == 0, "the system's kept a row");
+  }
+  {
+    const std::string test = "a read that fails is no answer";
+    db::fail_statements("SELECT theme FROM themes");
+    TRAPS(test, mail_theme, "()", USER_C, "the theme could not be read");
+    check(test, db::fail_statements("") == 1, "the read was not tried");
+    expect(test, CALL(test, mail_theme, "()", USER_C), "(0 : nat64)");
   }
   {
     const std::string test = "it goes with the member's last mailbox";

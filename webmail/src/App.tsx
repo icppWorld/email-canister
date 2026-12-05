@@ -36,8 +36,8 @@ import { Sent } from './Sent'
 import { deployment } from './settings'
 import { store, stored } from './storage'
 import {
-  applyTheme,
   hasDarkTheme,
+  resetTheme,
   useDark,
   useThemeChoice,
   type Theme,
@@ -278,6 +278,14 @@ const THEME_CHOICES: [Theme, IconName, string][] = [
   ['dark', 'moon', 'Dark'],
 ]
 
+// What an arrow key does in the theme's options: the next or the one before
+const ARROW_STEPS: Record<string, number> = {
+  ArrowRight: 1,
+  ArrowDown: 1,
+  ArrowLeft: -1,
+  ArrowUp: -1,
+}
+
 // The account, at the foot of the navigation: the address signed in to,
 // which opens a menu upward with the mailbox's usage, its export, the
 // background and theme, and the release, then Sign out. In the folded rail,
@@ -335,13 +343,30 @@ function AccountMenu({
           </button>
         )}
         {onTheme && (
-          // The menu stays open on a choice (Menu.tsx)
-          <div className="theme-choice" role="radiogroup" aria-label="Theme">
+          // The menu stays open on a choice (Menu.tsx). As a radio group: one
+          // tab stop, the option chosen, and the arrow keys choose the next
+          <div
+            className="theme-choice"
+            role="radiogroup"
+            aria-label="Theme"
+            onKeyDown={(e) => {
+              const step = ARROW_STEPS[e.key]
+              if (!step) return
+              e.preventDefault()
+              const at = THEME_CHOICES.findIndex(([value]) => value === theme)
+              const n = THEME_CHOICES.length
+              const next = (at + step + n) % n
+              onTheme(THEME_CHOICES[next][0])
+              const options = e.currentTarget.querySelectorAll('button')
+              options[next]?.focus()
+            }}
+          >
             {THEME_CHOICES.map(([value, icon, label]) => (
               <button
                 key={value}
                 role="radio"
                 aria-checked={theme === value}
+                tabIndex={theme === value ? 0 : -1}
                 onClick={() => onTheme(value)}
               >
                 <Icon name={icon} />
@@ -661,7 +686,7 @@ export function App() {
 
   const signOut = async () => {
     // Whoever signs in next starts from the system's, not this person's
-    applyTheme('system')
+    resetTheme()
     await session?.signOut()
     closeSession()
     setDraft(null)

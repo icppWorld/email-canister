@@ -74,6 +74,13 @@ export function useTheme(): Theme {
 let made = 0
 let writes: Promise<void> = Promise.resolve()
 
+// Back to the system's, at sign-out, for whoever signs in next: a read of the
+// last person's choice still on its way gives way to it
+export function resetTheme(): void {
+  made += 1
+  applyTheme('system')
+}
+
 // The signed-in member's choice, read once per sign-in, and the way to change
 // it: shown at once, then stored. The last choice made is the one shown and
 // kept. The promise fails when it could not be stored; the page keeps showing
