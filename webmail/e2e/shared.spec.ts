@@ -1143,14 +1143,15 @@ test("on a phone, a deployment's picture that is an SVG without a size of its ow
     await page.emulateMedia({ colorScheme: 'dark' })
     await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
     // A canvas draws an SVG's own dark rules by the system's setting, while
-    // the page shows them by the member's theme: with Dark chosen on the
-    // system's light it is measured as dark, and again as light once the
-    // system turns dark
+    // the page shows them by the member's theme (a known limit): with Dark
+    // chosen, a change of the system's setting measures the picture again
     await page.emulateMedia({ colorScheme: 'light' })
     await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
     await page.setViewportSize({ width: 1280, height: 720 })
+    await expect(accountSummary(page)).toBeVisible()
     await accountSummary(page).click()
     await themeOption(page, 'Dark').click()
+    await expect.poll(() => rootTheme(page)).toBe('dark')
     await page.keyboard.press('Escape')
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
