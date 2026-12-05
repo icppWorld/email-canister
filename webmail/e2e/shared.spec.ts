@@ -945,7 +945,7 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
   await context.close()
 })
 
-test("a deployment's picture that is an SVG without a size of its own is measured, so its text is white on its dark", async ({
+test("on a phone, a deployment's picture that is an SVG without a size of its own is measured, so the bar's text is white on its dark", async ({
   browser,
 }) => {
   const { context, page } = await signedIn(browser, USER_A)
@@ -993,9 +993,10 @@ test("a deployment's picture that is an SVG without a size of its own is measure
     })
   )
   await page.reload()
-  // Beside the navigation and along the top, the picture is dark
-  await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
-  // At phone width only the bar lies on it, still on its dark
+  // Beside the navigation the look stays as released: the part is not
+  // measured, so the brand's ink with its halo
+  await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
+  // At phone width only the bar lies on it, measured as dark
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
   expect(

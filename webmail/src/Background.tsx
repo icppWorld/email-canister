@@ -82,7 +82,8 @@ function luminance(
   image: HTMLImageElement,
   part: Area,
   W: number,
-  H: number
+  H: number,
+  whole: boolean
 ): number | null {
   const { naturalWidth: w, naturalHeight: h } = image
   const canvas = document.createElement('canvas')
@@ -104,16 +105,31 @@ function luminance(
   context.fillStyle = getComputedStyle(document.body).backgroundColor
   context.fillRect(0, 0, 16, 16)
   try {
-    // The whole picture, placed so that only the part lands on the copy: a
-    // browser draws nothing of a part cut from an SVG without a size of its
-    // own, such as a logo's mark
-    context.drawImage(
-      image,
-      -(left + part.x) * kx,
-      -(top + part.y) * ky,
-      w * scale * kx,
-      h * scale * ky
-    )
+    // With whole, the whole picture, placed so that only the part lands on
+    // the copy; else the part cut from it, of which a browser draws nothing
+    // for an SVG without a size of its own, such as a logo's mark: the copy
+    // then shows the page's surface
+    if (whole) {
+      context.drawImage(
+        image,
+        -(left + part.x) * kx,
+        -(top + part.y) * ky,
+        w * scale * kx,
+        h * scale * ky
+      )
+    } else {
+      context.drawImage(
+        image,
+        (left + part.x) / scale,
+        (top + part.y) / scale,
+        part.width / scale,
+        part.height / scale,
+        0,
+        0,
+        16,
+        16
+      )
+    }
     const { data } = context.getImageData(0, 0, 16, 16)
     let sum = 0
     for (let i = 0; i < data.length; i += 4) {
@@ -133,7 +149,9 @@ function luminance(
 // the page (navigation pixels wide, none on a phone) and the bar along the
 // top. Light text goes on a dark picture, dark text on a light one; where
 // the two parts differ, or a part cannot be measured, it is mixed and the
-// brand's ink keeps its halo.
+// brand's ink keeps its halo. Only on a phone is the whole picture drawn:
+// beside the navigation the measure stays as released, which keeps that
+// layout's look for a logo's mark.
 function tone(
   image: HTMLImageElement,
   navigation: number,
@@ -147,7 +165,7 @@ function tone(
   if (navigation > 0)
     parts.push({ x: 0, y: 0, width: Math.min(W, navigation), height: H })
   const tones = parts.map((part) => {
-    const measured = luminance(image, part, W, H)
+    const measured = luminance(image, part, W, H, navigation === 0)
     return measured === null ? null : measured < DARK ? 'dark' : 'light'
   })
   const first = tones[0]
