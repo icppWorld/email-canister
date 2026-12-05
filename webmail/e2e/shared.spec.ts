@@ -923,8 +923,8 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
     ),
   })
   await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
-  // Dark under the navigation but light under most of the bar along the
-  // top: neither white nor black text suits both, so the brand's ink stays
+  // Dark under the navigation but light under the bar along the top:
+  // neither white nor black text suits both, so the brand's ink stays
   const shown = () =>
     app(page).evaluate((e) =>
       getComputedStyle(e).getPropertyValue('--wallpaper-light')
@@ -936,11 +936,7 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
     buffer: png(320, 180, (x) => (x < 55 ? [10, 20, 40] : [240, 240, 230])),
   })
   await expect.poll(shown).not.toBe(tower)
-  await expect(app(page)).toHaveClass(/wallpaper cover/)
-  // Long enough for the new picture to load and be measured: until it is,
-  // it has no tone either
-  await page.waitForTimeout(1_500)
-  expect(await app(page).getAttribute('class')).not.toMatch(/on-dark|on-light/)
+  await expect(app(page)).toHaveClass(/wallpaper cover on-mixed/)
   await dialog
     .getByRole('button', { name: 'Remove your picture', exact: true })
     .click()

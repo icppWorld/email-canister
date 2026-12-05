@@ -123,14 +123,17 @@ function luminance(
 // the page (navigation pixels wide, none on a phone) and the bar along the
 // top. Light text goes on a dark picture, dark text on a light one; where
 // the two parts differ, or a part cannot be measured (such as an SVG without
-// a size of its own), it is unknown and the brand's ink keeps its halo.
+// a size of its own), it is mixed and the brand's ink keeps its halo.
 function tone(
   image: HTMLImageElement,
   navigation: number,
   size: string
-): 'dark' | 'light' | undefined {
+): 'dark' | 'light' | 'mixed' {
   const [W, H] = size.split('x').map((n) => Math.max(1, Number(n)))
-  const parts: Area[] = [{ x: 0, y: 0, width: W, height: Math.min(H, BAR) }]
+  // The bar lies beside the navigation
+  const parts: Area[] = [
+    { x: navigation, y: 0, width: W - navigation, height: Math.min(H, BAR) },
+  ]
   if (navigation > 0)
     parts.push({ x: 0, y: 0, width: Math.min(W, navigation), height: H })
   const tones = parts.map((part) => {
@@ -138,7 +141,7 @@ function tone(
     return measured === null ? null : measured < DARK ? 'dark' : 'light'
   })
   const first = tones[0]
-  return first && tones.every((t) => t === first) ? first : undefined
+  return first && tones.every((t) => t === first) ? first : 'mixed'
 }
 
 // The class and variables .app takes for a background, or none without one,
@@ -180,7 +183,7 @@ export function useWallpaper(
   )
   if (!background) return { className: '' }
   return {
-    tone: measured,
+    tone: measured === 'mixed' ? undefined : measured,
     className: ['wallpaper', background.fit, measured && `on-${measured}`]
       .filter(Boolean)
       .join(' '),
@@ -273,15 +276,17 @@ export function useBackgroundChoice(
   // Another sign-in starts from the default, rather than the last person's
   if (shown.backend !== backend)
     setShown({ backend, choice: { kind: 'default' } })
-  // Counts the choices made, so that a read started before one is dropped
-  const choices = useRef(0)
+  // Counts each sign-in's choices made, so that a read started before one is
+  // dropped, and a choice of another sign-in drops none
+  const choices = useRef(new WeakMap<Backend, number>())
   useEffect(() => {
     if (!backend) return
     let current = true
-    const before = choices.current
+    const made = () => choices.current.get(backend) ?? 0
+    const before = made()
     backend.mail_background().then(
       (stored) => {
-        if (current && choices.current === before)
+        if (current && made() === before)
           setShown({ backend, choice: shownChoice(stored) })
       },
       () => {} // the default stays
@@ -303,7 +308,7 @@ export function useBackgroundChoice(
         data: image,
       })
       // Stored: a first read still on its way is older than this choice
-      choices.current += 1
+      choices.current.set(backend, (choices.current.get(backend) ?? 0) + 1)
       setShown((now) =>
         now.backend === backend
           ? {
