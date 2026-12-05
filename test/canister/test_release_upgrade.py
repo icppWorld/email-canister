@@ -7,14 +7,15 @@ mailbox file to its schema, 11. The mail, its folders and flags, and the blocks 
 the pump cleans out expired mail with the upgraded registry, and the mailbox
 gains a calendar.
 
-From v0.20.0, the last final release with a backend of its own, the mailbox
-files are at this build's schema, 11, already. The mail, the calendar and its
-secret address stay, and so do an accepted invitation and the organizer an
-answer goes to, which its sender's update still finds, a cancelled
-invitation's event, which stays deleted, a guest's answer, which an answer to
-a later version follows, the windows a member set and the mail a member keeps
-for ever, which the first cleanup after the upgrade leaves in the Inbox while
-it moves the rest of the old Inbox mail to Trash.
+From v0.21.0, the last final release with a backend of its own, the mailbox
+files are at this build's schema, 11, and control.db at its version, 5,
+already. The mail, the calendar and its secret address stay, and so do an
+accepted invitation and the organizer an answer goes to, which its sender's
+update still finds, a cancelled invitation's event, which stays deleted, a
+guest's answer, which an answer to a later version follows, a member's
+background, the windows a member set and the mail a member keeps for ever,
+which the first cleanup after the upgrade leaves in the Inbox while it moves
+the rest of the old Inbox mail to Trash.
 
 v0.5.0 exports over 2000 items. A replica with the IC's limit of 1100 exports
 refuses it, and its test then fails.
@@ -84,8 +85,8 @@ SCHEMA_RELEASE = (
 # The last final release with a backend of its own, moved to each such
 # release once it is published
 LAST_RELEASE = (
-    "v0.20.0",
-    "f34f5e6a61d51623a6ba9ea78583342b584cdcb28331d315b8f94d784cd30a6c",
+    "v0.21.0",
+    "7edfd9d3eaadd438bb33fd0e3a1fc8c369eda31b8ec6d06cf8218b3e3568ff64",
 )
 REPO = "icppWorld/email-canister"
 
@@ -197,6 +198,16 @@ def test__an_upgrade_from_the_schema_release_keeps_the_mail(
     assert re.search(
         r'"[0-9a-f]{32}"', mail("mail_cal_feed_reset", "alice", "()", USER_A)
     )
+    # control.db's version 5: a member's background
+    assert (
+        call(
+            "mail_background_set",
+            '(record { kind = 1 : nat64; mime = ""; data = blob "" })',
+            USER_A,
+        )
+        == "()"
+    )
+    assert number(call("mail_background", "()", USER_A), "kind") == 1
 
     # control.db's version 2: new mail finds the mail past its 30 days in
     # Trash, and has the pump delete it. The block still holds.
@@ -270,11 +281,7 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     put_with_guests(sequence=1)
     answer_from(reply())
     assert "PARTSTAT=ACCEPTED" in guest_line()
-
-    assert upgrade(identity) == ""
-    wait_until(lambda: not busy(), "alice's mailbox")
-    assert "Kept razorbill" in page(USER_A)
-    # control.db's version 5: a member's background
+    # A member's background, set on the last release
     assert (
         call(
             "mail_background_set",
@@ -284,6 +291,11 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
         )
         == "()"
     )
+
+    assert upgrade(identity) == ""
+    wait_until(lambda: not busy(), "alice's mailbox")
+    assert "Kept razorbill" in page(USER_A)
+    # The background stays
     stored = call("mail_background", "()", USER_A)
     assert number(stored, "kind") == 2
     assert text(stored, "mime") == "image/jpeg"
