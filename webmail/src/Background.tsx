@@ -69,6 +69,8 @@ const windowSize = () => `${window.innerWidth}x${window.innerHeight}`
 
 // The height of the bar along the top (styles.css, .appbar)
 const BAR = 48
+// The longest side of the copy of a whole picture that is measured
+const RASTER = 512
 
 // The mean relative luminance of a part of the window, as the picture fills
 // it and is centred (background-size: cover), from a copy a few pixels
@@ -92,44 +94,42 @@ function luminance(
   const context = canvas.getContext('2d')
   if (!context || !w || !h || part.width <= 0 || part.height <= 0) return null
   const scale = Math.max(W / w, H / h)
-  // How far the picture, as the window shows it, reaches past its left edge
-  // and top
-  const left = (w * scale - W) / 2
-  const top = (h * scale - H) / 2
-  // The part fills the copy
-  const kx = 16 / part.width
-  const ky = 16 / part.height
+  // Where the window's left edge and top lie on the picture
+  const left = (w * scale - W) / 2 / scale
+  const top = (h * scale - H) / 2 / scale
   // A transparent part shows the page's own surface behind it; white if the
   // canvas does not take that colour's notation
   context.fillStyle = '#fff'
   context.fillStyle = getComputedStyle(document.body).backgroundColor
   context.fillRect(0, 0, 16, 16)
   try {
-    // With whole, the whole picture, placed so that only the part lands on
-    // the copy; else the part cut from it, of which a browser draws nothing
-    // for an SVG without a size of its own, such as a logo's mark: the copy
-    // then shows the page's surface
+    // The part is cut from the picture. A browser draws nothing of a part
+    // cut from an SVG without a size of its own, such as a logo's mark, and
+    // the copy then shows the page's surface; with whole, the part is cut
+    // from a copy of the whole picture, drawn at its own shape first
+    let source: CanvasImageSource = image
+    let k = 1
     if (whole) {
-      context.drawImage(
-        image,
-        -(left + part.x) * kx,
-        -(top + part.y) * ky,
-        w * scale * kx,
-        h * scale * ky
-      )
-    } else {
-      context.drawImage(
-        image,
-        (left + part.x) / scale,
-        (top + part.y) / scale,
-        part.width / scale,
-        part.height / scale,
-        0,
-        0,
-        16,
-        16
-      )
+      k = Math.min(1, RASTER / Math.max(w, h))
+      const raster = document.createElement('canvas')
+      raster.width = Math.max(1, Math.round(w * k))
+      raster.height = Math.max(1, Math.round(h * k))
+      raster
+        .getContext('2d')
+        ?.drawImage(image, 0, 0, raster.width, raster.height)
+      source = raster
     }
+    context.drawImage(
+      source,
+      (left + part.x / scale) * k,
+      (top + part.y / scale) * k,
+      (part.width / scale) * k,
+      (part.height / scale) * k,
+      0,
+      0,
+      16,
+      16
+    )
     const { data } = context.getImageData(0, 0, 16, 16)
     let sum = 0
     for (let i = 0; i < data.length; i += 4) {
@@ -149,9 +149,9 @@ function luminance(
 // the page (navigation pixels wide, none on a phone) and the bar along the
 // top. Light text goes on a dark picture, dark text on a light one; where
 // the two parts differ, or a part cannot be measured, it is mixed and the
-// brand's ink keeps its halo. Only on a phone is the whole picture drawn:
-// beside the navigation the measure stays as released, which keeps that
-// layout's look for a logo's mark.
+// brand's ink keeps its halo. Only on a phone is the part cut from a copy of
+// the whole picture: beside the navigation the measure stays as released,
+// which keeps that layout's look for a logo's mark.
 function tone(
   image: HTMLImageElement,
   navigation: number,

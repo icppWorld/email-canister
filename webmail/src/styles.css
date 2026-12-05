@@ -1308,9 +1308,9 @@ button.fab {
 /* Touch: targets of at least 44px, with the row's box and star drawn as
    before, and a wider divider */
 @media (pointer: coarse) {
-  /* Fields and text buttons too, whatever the brand's control height; what
-     sets a height of its own keeps it, such as a checkbox, a list's row, and
-     the navigation's and menus' items, which stay 32px */
+  /* Fields and text buttons too, whatever the brand's control height. A
+     rule more specific than these keeps its own min-height: a checkbox's, a
+     list row's, and the navigation's and menus' items, which stay 32px */
   button,
   input,
   select,
