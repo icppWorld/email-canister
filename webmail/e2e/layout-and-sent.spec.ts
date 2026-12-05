@@ -795,6 +795,12 @@ test('on a touch screen the row box and star are large enough to tap', async ({
   await phoneSearch(page, 'dunlin')
   const row = page.locator('li.message-row', { hasText: 'Tapped dunlin' })
   await expect(row).toHaveCount(1)
+  // The search field, as the brand's control height would make it smaller
+  const searchBox = await page
+    .getByRole('textbox', { name: 'Search mail' })
+    .boundingBox()
+  if (!searchBox) throw new Error('no search field')
+  expect(searchBox.height).toBeGreaterThanOrEqual(44)
   // The boxes show in selection mode
   await expect(row.getByRole('checkbox')).toBeHidden()
   await menuItem(page, 'List actions', 'Select messages')
@@ -814,13 +820,22 @@ test('on a touch screen the row box and star are large enough to tap', async ({
   expect(drawn.width).toBeLessThan(32)
   await row.locator('.pick-area').tap({ position: { x: 40, y: 40 } })
   await expect(pick).toBeChecked()
-  // The compose window's buttons, and its minimised bar still covers nothing
+  // The compose window's buttons and fields, and its minimised bar still
+  // covers nothing
   await page.getByRole('button', { name: 'Compose' }).click()
   const window = page.getByRole('dialog', { name: 'New message' })
   for (const name of ['Minimise', 'Close']) {
     const box = await window.getByRole('button', { name }).boundingBox()
     if (!box) throw new Error(`no ${name}`)
     expect(box.width).toBeGreaterThanOrEqual(44)
+    expect(box.height).toBeGreaterThanOrEqual(44)
+  }
+  for (const field of [
+    window.getByLabel('To', { exact: true }),
+    window.getByLabel('Subject', { exact: true }),
+  ]) {
+    const box = await field.boundingBox()
+    if (!box) throw new Error('no field')
     expect(box.height).toBeGreaterThanOrEqual(44)
   }
   await window.getByRole('button', { name: 'Minimise' }).click()

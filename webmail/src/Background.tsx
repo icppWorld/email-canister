@@ -89,25 +89,28 @@ function luminance(
   const context = canvas.getContext('2d')
   if (!context || !w || !h || part.width <= 0 || part.height <= 0) return null
   const scale = Math.max(W / w, H / h)
-  // Where the window's left edge and top lie on the picture
-  const left = (w * scale - W) / 2 / scale
-  const top = (h * scale - H) / 2 / scale
+  // How far the picture, as the window shows it, reaches past its left edge
+  // and top
+  const left = (w * scale - W) / 2
+  const top = (h * scale - H) / 2
+  // The part fills the copy
+  const kx = 16 / part.width
+  const ky = 16 / part.height
   // A transparent part shows the page's own surface behind it; white if the
   // canvas does not take that colour's notation
   context.fillStyle = '#fff'
   context.fillStyle = getComputedStyle(document.body).backgroundColor
   context.fillRect(0, 0, 16, 16)
   try {
+    // The whole picture, placed so that only the part lands on the copy: a
+    // browser draws nothing of a part cut from an SVG without a size of its
+    // own, such as a logo's mark
     context.drawImage(
       image,
-      left + part.x / scale,
-      top + part.y / scale,
-      part.width / scale,
-      part.height / scale,
-      0,
-      0,
-      16,
-      16
+      -(left + part.x) * kx,
+      -(top + part.y) * ky,
+      w * scale * kx,
+      h * scale * ky
     )
     const { data } = context.getImageData(0, 0, 16, 16)
     let sum = 0
@@ -127,8 +130,8 @@ function luminance(
 // The picture's tone where text lies straight on it: the navigation beside
 // the page (navigation pixels wide, none on a phone) and the bar along the
 // top. Light text goes on a dark picture, dark text on a light one; where
-// the two parts differ, or a part cannot be measured (such as an SVG without
-// a size of its own), it is mixed and the brand's ink keeps its halo.
+// the two parts differ, or a part cannot be measured, it is mixed and the
+// brand's ink keeps its halo.
 function tone(
   image: HTMLImageElement,
   navigation: number,
