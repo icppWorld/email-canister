@@ -73,7 +73,10 @@ const RASTER = 512
 // A copy of the whole picture, drawn at its own shape with its longest side
 // at most RASTER, once per picture: a phone's window resizes as its address
 // bar shows and hides. Drawn again in the other colour scheme, which an SVG
-// can follow. Null when it cannot be drawn.
+// can follow. A canvas draws an SVG's own dark rules by the system's setting,
+// though, where the page shows them by the member's theme: a theme chosen
+// against the system's is measured as the system's for such an SVG. Null
+// when it cannot be drawn.
 const copies = new WeakMap<
   HTMLImageElement,
   { dark: boolean; copy: HTMLCanvasElement | null }

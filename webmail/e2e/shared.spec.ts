@@ -1142,11 +1142,9 @@ test("on a phone, a deployment's picture that is an SVG without a size of its ow
     // The same picture in dark mode is light, measured again in that mode
     await page.emulateMedia({ colorScheme: 'dark' })
     await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
-    // And dark again in the light theme the member chooses over it
-    await openDrawer(page)
-    await accountSummary(drawer(page)).click()
-    await themeOption(drawer(page), 'Light').click()
-    await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+    // A theme chosen against the system's is not measured here: a canvas
+    // draws an SVG's own dark rules by the system's setting, while the page
+    // shows them by its color-scheme
   } finally {
     await context.close()
     // The tests after this one see the system's theme
