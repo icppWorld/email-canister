@@ -38,6 +38,7 @@ from .support import (
     candid_blob,
     candid_text,
     icp,
+    mail,
     raw_request,
     wait_until_drained,
 )
@@ -172,6 +173,8 @@ def test__an_answer_without_an_aligned_valid_signature_changes_nothing() -> None
     set_key("guest.example", "revoked", "v=DKIM1; k=rsa; p=")
     gone = signed(message(), selector="gone")
     set_key("guest.example", "gone", None)
+    testing = signed(message(), selector="testing")
+    set_key("guest.example", "testing", KEYS[("guest.example", "testing")][1] + "; t=y")
     for raw in [
         # Not signed
         message(),
@@ -187,6 +190,11 @@ def test__an_answer_without_an_aligned_valid_signature_changes_nothing() -> None
         # Its key revoked, or none at its name
         revoked,
         gone,
+        # Its domain testing DKIM (RFC 6376 3.6.1)
+        testing,
+        # A From that a bare LF starts, which only the MIME parser reads: the
+        # guest's, above the signed one of someone else at the domain
+        f"X-A: 1\nFrom: {GUEST}\r\n".encode() + signed(message("other@guest.example")),
     ]:
         deliver_raw(raw)
     assert not accepted()
@@ -206,6 +214,58 @@ def test__a_key_not_known_is_fetched_and_kept() -> None:
     # The parse waits for the fetch, which finds no such name on the internet
     deliver_raw(signature + raw)
     assert 'opt ""' in call("dev_dkim_cached", '("guest.example", "unknown")')
+    assert not accepted()
+
+
+def cached(selector: str) -> str:
+    return call("dev_dkim_cached", f'("guest.example", "{selector}")')
+
+
+def test__only_the_first_signature_s_key_is_fetched() -> None:
+    """A second key fetched could push the first out of a full cache before it
+    is read, and the parse wait for ever"""
+    put_with_guests()
+    raw = message()
+    for selector in ("second", "first"):
+        raw = (
+            dkim.sign(
+                raw,
+                f"{selector}-unknown".encode(),
+                b"guest.example",
+                new_key()[0],
+                include_headers=[b"from"],
+            )
+            + raw
+        )
+    deliver_raw(raw)
+    assert 'opt ""' in cached("first-unknown")
+    assert "null" in cached("second-unknown")
+    assert not accepted()
+
+
+def test__a_key_is_fetched_only_for_an_answer_that_would_count() -> None:
+    put_with_guests()
+
+    def deliver(selector: str, ics: str) -> None:
+        raw = message(ics=ics)
+        deliver_raw(
+            dkim.sign(
+                raw,
+                selector.encode(),
+                b"guest.example",
+                new_key()[0],
+                include_headers=[b"from"],
+            )
+            + raw
+        )
+
+    # To an event the mailbox does not have
+    deliver("elsewhere", reply(uid="elsewhere"))
+    # From a blocked sender, whose mail goes to Spam
+    mail("mail_block", "alice", f'("{GUEST}")', USER_A)
+    deliver("blocked", reply())
+    assert "null" in cached("elsewhere")
+    assert "null" in cached("blocked")
     assert not accepted()
 
 

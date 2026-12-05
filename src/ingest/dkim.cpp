@@ -156,6 +156,14 @@ bool split(std::string_view message, std::vector<Field> &fields,
   while (at < message.size()) {
     if (message.compare(at, 2, "\r\n") == 0) {
       body = message.substr(at + 2);
+      // A CR or LF not in a CRLF may end a line for another reader, which
+      // would then read a field this one does not
+      const std::string_view head = message.substr(0, at + 2);
+      for (size_t i = 0; i < head.size(); ++i) {
+        if (head[i] == '\r' && (i + 1 == head.size() || head[i + 1] != '\n'))
+          return false;
+        if (head[i] == '\n' && (i == 0 || head[i - 1] != '\r')) return false;
+      }
       return true;
     }
     size_t end = at;
@@ -562,8 +570,11 @@ bool key_verifies(const std::string &record, const Signature &signature,
     if (!has(services, "*") && !has(services, "email")) return false;
   }
   if (const std::string *t = tag("t")) {
+    const std::vector<std::string> flags = list_of(lower(*t));
+    // A domain testing DKIM: its mail counts as unsigned (RFC 6376 3.6.1)
+    if (has(flags, "y")) return false;
     // Strict: i= is in d= itself
-    if (has(list_of(lower(*t)), "s") && !signature.agent_domain.empty() &&
+    if (has(flags, "s") && !signature.agent_domain.empty() &&
         signature.agent_domain != signature.key.domain)
       return false;
   }
@@ -650,7 +661,6 @@ Result verify(std::string_view message, const std::string &from_domain,
                     [](const Field &f) { return f.name == "from"; }) != 1)
     return Result::Fail;
   const std::string from = lower(from_domain);
-  std::optional<KeyName> missing;
   std::map<std::string, std::string> bodies; // canonical, by how
   size_t read = 0;
   for (const Field &field : fields) {
@@ -671,18 +681,19 @@ Result verify(std::string_view message, const std::string &from_domain,
     if (!std::equal(body_hash.begin(), body_hash.end(),
                     signature->body_hash.begin()))
       continue;
+    // The first such signature decides: one key at most to fetch, so that
+    // fetching one never pushes another out of the cache before it is read
     const std::optional<std::string> record = lookup(signature->key);
     if (!record) {
-      if (!missing) missing = signature->key;
-      continue;
+      wanted = signature->key;
+      return Result::NeedKey;
     }
-    if (key_verifies(*record, *signature,
-                     header_hash(fields, *signature, field.text)))
-      return Result::Pass;
+    return key_verifies(*record, *signature,
+                        header_hash(fields, *signature, field.text))
+               ? Result::Pass
+               : Result::Fail;
   }
-  if (!missing) return Result::Fail;
-  wanted = *missing;
-  return Result::NeedKey;
+  return Result::Fail;
 }
 
 std::string txt_query(const KeyName &name) {

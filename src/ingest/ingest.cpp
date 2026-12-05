@@ -68,16 +68,12 @@ const uint64_t k_max_doh_bytes = 8192;
 void arm_after(uint64_t delay_ns);
 void schedule(uint64_t delay_ns);
 
-// Fetches the key a parse waits for and records it, or none: when the
-// resolvers do not agree, or one fails, the parse goes on without it, and the
-// key is fetched again after a while
-IC_Task<void> fetch_key(dkim::KeyName name) {
-  const std::string query = dkim::txt_query(name);
+// The answer every resolver gives alike, or none when one fails or they differ
+IC_Task<std::optional<dkim::Answer>> ask_resolvers(std::string query) {
   std::optional<dkim::Answer> first;
-  bool agree = !query.empty();
-  for (size_t i = 0; agree && i < k_resolvers.size(); ++i) {
+  for (const char *resolver : k_resolvers) {
     IC_HttpOutcallRequest request;
-    request.url = std::string(k_resolvers[i]) + "?dns=" + query;
+    request.url = std::string(resolver) + "?dns=" + query;
     request.headers = {{"Accept", "application/dns-message"}};
     request.max_response_bytes = k_max_doh_bytes;
     request.transform_method = "dkim_transform";
@@ -91,11 +87,23 @@ IC_Task<void> fetch_key(dkim::KeyName name) {
       if (result->status != 200 && result->status != 404) answer.status = 502;
     }
     if (!first) first = answer;
-    agree = answer.status != 502 && answer.status == first->status &&
-            answer.text == first->text;
+    if (answer.status == 502 || answer.status != first->status ||
+        answer.text != first->text)
+      co_return std::nullopt;
   }
+  co_return first;
+}
+
+// Fetches the key a parse waits for and records it, or none. When the
+// resolvers fail or do not agree twice, the parse goes on without it, and the
+// key is fetched again after a while
+IC_Task<void> fetch_key(dkim::KeyName name) {
+  const std::string query = dkim::txt_query(name);
+  std::optional<dkim::Answer> first;
+  for (int round = 0; !query.empty() && !first && round < 2; ++round)
+    first = co_await ask_resolvers(query);
   std::string record;
-  if (agree && first->status == 200) {
+  if (first && first->status == 200) {
     // The DKIM record, where the name has other text too
     size_t at = 0;
     while (at <= first->text.size()) {

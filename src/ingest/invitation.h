@@ -62,11 +62,13 @@ struct CalendarPart {
   std::optional<Reply> reply;
 };
 
-// `signed_by_own` tells, when it is asked, whether the message has a valid
-// DKIM signature aligned with the sender's domain (RFC 6376, RFC 7489 3.1.1)
-CalendarPart read_calendar(const std::string &ics, const std::string &sender,
-                           const std::string &domain,
-                           const std::function<bool()> &signed_by_own);
+// `signed_by_own` tells, when it is asked about an answer its envelope domain
+// does not vouch for, whether the message has a valid DKIM signature aligned
+// with the sender's domain (RFC 6376, RFC 7489 3.1.1)
+CalendarPart
+read_calendar(const std::string &ics, const std::string &sender,
+              const std::string &domain,
+              const std::function<bool(const Reply &)> &signed_by_own);
 
 // With a to z in upper case
 std::string upper_ascii(std::string s);

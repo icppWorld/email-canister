@@ -271,16 +271,18 @@ Claim claim_parse(int64_t max_attempts, int64_t now_ns, int64_t defer_ns,
 // A REPLY that its envelope domain does not vouch for counts when the message,
 // `raw`, has a DKIM signature aligned with its From domain. `wanted` is the
 // key the signature needs, when it is not known yet: nothing is read then.
-static ingest::CalendarPart
-calendar_in(const MimeSummary &summary, const std::string &envelope_from,
-            std::string_view raw = {},
-            std::optional<dkim::KeyName> *wanted = nullptr) {
+// A signature is read only when `worth_checking` says the answer would count:
+// its key may cost a fetch.
+static ingest::CalendarPart calendar_in(
+    const MimeSummary &summary, const std::string &envelope_from,
+    std::string_view raw = {}, std::optional<dkim::KeyName> *wanted = nullptr,
+    const std::function<bool(const ingest::Reply &)> &worth_checking = {}) {
   if (summary.calendar == nullptr || summary.sender_address == nullptr ||
       !valid_address(summary.sender_address) || !valid_address(envelope_from))
     return {};
   const std::string sender = summary.sender_address;
-  const auto signed_by_own = [&] {
-    if (wanted == nullptr) return false;
+  const auto signed_by_own = [&](const ingest::Reply &reply) {
+    if (wanted == nullptr || !worth_checking(reply)) return false;
     const auto now_ns = static_cast<int64_t>(IC_API::time());
     dkim::KeyName missing;
     const dkim::Result result = dkim::verify(
@@ -390,7 +392,17 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
       calendar = calendar_in(summary, envelope_from,
                              std::string_view(raw == nullptr ? "" : raw,
                                               raw == nullptr ? 0 : raw_size),
-                             &wanted);
+                             &wanted, [&](const ingest::Reply &reply) {
+                               // Mail from a blocked sender goes to Spam,
+                               // where an answer counts for nothing
+                               if (!put_back &&
+                                   is_blocked(box.file, reply.guest) != false)
+                                 return false;
+                               const std::optional<std::string> own =
+                                   own_address(mailbox, mail_domain);
+                               return own && !own->empty() &&
+                                      may_apply_reply(box.file, reply, *own);
+                             });
   }
   if (!parsed) {
     return quarantine(box, id, attempts, "the message cannot be parsed");

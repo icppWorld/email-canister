@@ -4,6 +4,7 @@
 #include <map>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 #include "db.h"
 #include "sha256.h"
@@ -989,8 +990,12 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
 // A guest's REPLY (RFC 5546 3.2.3), later than their last by SEQUENCE, then
 // DTSTAMP (2.1.5 rules 2, 4), sets their PARTSTAT in the event that invites
 // them, which `organizer`, the mailbox's own address, organizes
-Applied apply_reply(sqlite3 *file, const ingest::Reply &reply,
-                    const std::string &organizer, int64_t now_ns) {
+// The SEQUENCE of the event `reply` answers, when it is a member's event that
+// the mailbox organizes, as invite_of requires, and that invites the guest;
+// Failed when it cannot be read
+static std::variant<Applied, int64_t>
+answered_event(sqlite3 *file, const ingest::Reply &reply,
+               const std::string &organizer) {
   if (is_invitation(reply.uid)) return Applied::Unchanged;
   std::string block;
   {
@@ -1000,12 +1005,10 @@ Applied apply_reply(sqlite3 *file, const ingest::Reply &reply,
       return read.failed() ? Applied::Failed : Applied::Unchanged;
     block = read.column_text(0);
   }
-  // Only to a member's event that the mailbox organizes, as invite_of
-  // requires, and that invites the guest
   const std::string own = ingest::lower_ascii(organizer);
   bool organized = false;
   bool invited = false;
-  int64_t sequence = 0; // the event's
+  int64_t sequence = 0;
   for (const auto &property : properties_of(unfolded(lines_of(block)))) {
     const Parts &parts = property.second;
     organized = organized || (parts.name == "ORGANIZER" &&
@@ -1019,6 +1022,23 @@ Applied apply_reply(sqlite3 *file, const ingest::Reply &reply,
       sequence = std::stoll(n);
   }
   if (!organized || !invited) return Applied::Unchanged;
+  return sequence;
+}
+
+bool may_apply_reply(sqlite3 *file, const ingest::Reply &reply,
+                     const std::string &organizer) {
+  const std::variant<Applied, int64_t> event =
+      answered_event(file, reply, organizer);
+  return !std::holds_alternative<Applied>(event) ||
+         std::get<Applied>(event) == Applied::Failed;
+}
+
+Applied apply_reply(sqlite3 *file, const ingest::Reply &reply,
+                    const std::string &organizer, int64_t now_ns) {
+  const std::variant<Applied, int64_t> event =
+      answered_event(file, reply, organizer);
+  if (const Applied *refused = std::get_if<Applied>(&event)) return *refused;
+  const int64_t sequence = std::get<int64_t>(event); // the event's
   // An answer to a version the event never had counts as one to the event as
   // it is, so that it holds back no answer to a later one
   const auto version =

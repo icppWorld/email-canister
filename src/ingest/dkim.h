@@ -40,7 +40,8 @@ using KeyLookup =
 // Whether a valid signature of `message`, as it was received, comes from a
 // domain aligned with `from_domain`, the From address's: Pass, Fail, or
 // NeedKey with `wanted` the key to fetch before it can be told. Signatures
-// whose domain is not aligned are not read.
+// whose domain is not aligned are not read; of the others, the first whose
+// body hash matches decides.
 Result verify(std::string_view message, const std::string &from_domain,
               int64_t now_seconds, const KeyLookup &lookup, KeyName &wanted);
 

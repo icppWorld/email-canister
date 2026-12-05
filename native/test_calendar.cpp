@@ -95,7 +95,8 @@ void check_folded(const std::string &test, const std::string &line, bool utf8) {
 const std::string k_sender = "org@sender.example";
 const std::string k_domain = "sender.example";
 // The messages here are not DKIM signed
-const std::function<bool()> k_unsigned = [] { return false; };
+const std::function<bool(const ingest::Reply &)> k_unsigned =
+    [](const ingest::Reply &) { return false; };
 
 const std::vector<std::string> k_zone = {
     "BEGIN:VTIMEZONE",
