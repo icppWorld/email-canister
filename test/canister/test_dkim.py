@@ -210,14 +210,23 @@ def test__a_key_not_known_is_fetched_and_kept() -> None:
     assert not accepted()
 
 
-@pytest.mark.parametrize("case", ["testing", "late v=", "bare LF"])
+@pytest.mark.parametrize(
+    "case", ["testing", "late v=", "version 2", "not RSA", "bare LF"]
+)
 def test__a_signature_that_counts_for_nothing(case: str) -> None:
     put_with_guests()
-    if case == "late v=":
-        # v= anywhere but first (RFC 6376 3.6.1)
-        raw = signed(message(), selector="late")
-        key = KEYS[("guest.example", "late")][1].split("p=")[1]
-        set_key("guest.example", "late", f"k=rsa; p={key}; v=DKIM1")
+    if case in ("late v=", "version 2", "not RSA"):
+        # v= anywhere but first, another version, another kind of key
+        # (RFC 6376 3.6.1)
+        selector = case.replace(" ", "").replace("=", "").lower()
+        raw = signed(message(), selector=selector)
+        key = KEYS[("guest.example", selector)][1].split("p=")[1]
+        record = {
+            "late v=": f"k=rsa; p={key}; v=DKIM1",
+            "version 2": f"v=DKIM2; k=rsa; p={key}",
+            "not RSA": f"v=DKIM1; k=ed25519; p={key}",
+        }[case]
+        set_key("guest.example", selector, record)
     elif case == "testing":
         # Its domain testing DKIM (RFC 6376 3.6.1)
         raw = signed(message(), selector="testing")
@@ -237,12 +246,14 @@ def test__a_signature_that_counts_for_nothing(case: str) -> None:
     assert accepted()
 
 
-def test__any_key_record_at_the_name_may_verify() -> None:
+@pytest.mark.parametrize("first", [True, False])
+def test__any_key_record_at_the_name_may_verify(first: bool) -> None:
     """A name with more than one key record, as while a key is replaced"""
     put_with_guests()
-    raw = signed(message(), selector="two")
-    record = KEYS[("guest.example", "two")][1]
-    set_key("guest.example", "two", "v=DKIM1; k=rsa; p=\n" + record)
+    selector = f"two{int(first)}"
+    raw = signed(message(), selector=selector)
+    records = [KEYS[("guest.example", selector)][1], "v=DKIM1; k=rsa; p="]
+    set_key("guest.example", selector, "\n".join(records if first else records[::-1]))
     deliver_raw(raw)
     assert accepted()
 
@@ -342,10 +353,19 @@ def test__the_transform_keeps_what_every_node_agrees_on() -> None:
         404,
         "",
     )
-    # A few at most
+    # A few at most, of RSA keys only (RFC 6376 3.6.1)
     assert transformed(200, doh_response([f'"p={c}"' for c in "EDCBA"])) == (
         200,
         "p=A\np=B\np=C\np=D",
+    )
+    others = [f'"k=ed25519; p={c}"' for c in "ABCD"] + ['"v=DKIM2; p=A"']
+    assert transformed(200, doh_response(others + ['"v=DKIM1; p=QUJD"'])) == (
+        200,
+        "v=DKIM1; p=QUJD",
+    )
+    assert transformed(200, doh_response(others + ['"k=rsa; v=DKIM1; p=A"'])) == (
+        404,
+        "",
     )
     assert transformed(200, doh_response([], dns.rcode.NXDOMAIN)) == (404, "")
     assert transformed(200, doh_response([])) == (404, "")

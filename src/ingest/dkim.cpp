@@ -548,6 +548,21 @@ std::optional<Signature> signature_of(std::string_view text,
   return out;
 }
 
+// Whether a key record's tags can be an RSA key's: p=, v=DKIM1 as the first
+// tag if it has v= (RFC 6376 3.6.1), k=rsa if it has k=
+bool rsa_key_record(std::string_view record, const Tags &tags) {
+  if (tags.count("p") == 0) return false;
+  const auto v = tags.find("v");
+  if (v != tags.end()) {
+    const std::string_view head = trim(record);
+    if (v->second != "DKIM1" || head.empty() || head[0] != 'v' ||
+        trim(head.substr(1)).rfind('=', 0) != 0)
+      return false;
+  }
+  const auto k = tags.find("k");
+  return k == tags.end() || lower(k->second) == "rsa";
+}
+
 // Whether the key record (RFC 6376 3.6.1) verifies the hash for this
 // signature
 bool key_verifies(const std::string &record, const Signature &signature,
@@ -558,16 +573,7 @@ bool key_verifies(const std::string &record, const Signature &signature,
     const auto found = tags->find(name);
     return found == tags->end() ? nullptr : &found->second;
   };
-  if (const std::string *v = tag("v")) {
-    // The first tag when it is there (RFC 6376 3.6.1)
-    const std::string_view head = trim(record);
-    if (*v != "DKIM1" || head.empty() || head[0] != 'v' ||
-        trim(head.substr(1)).rfind('=', 0) != 0)
-      return false;
-  }
-  if (const std::string *k = tag("k")) {
-    if (lower(*k) != "rsa") return false;
-  }
+  if (!rsa_key_record(record, *tags)) return false;
   if (const std::string *h = tag("h")) {
     if (!has(list_of(lower(*h)), "sha256")) return false;
   }
@@ -775,13 +781,13 @@ Answer txt_answer(uint64_t http_status, const std::vector<uint8_t> &dns) {
     }
     at += length;
   }
-  // The key records, where the name has other text too: tag lists with p=,
-  // sorted, one to a line, the first k_max_key_records; verify tries each
+  // The RSA key records, where the name has other text or keys too, sorted,
+  // one to a line, the first k_max_key_records; verify tries each
   std::sort(records.begin(), records.end());
   size_t kept = 0;
   for (const std::string &record : records) {
     const std::optional<Tags> tags = tags_of(record);
-    if (!tags || tags->count("p") == 0) continue;
+    if (!tags || !rsa_key_record(record, *tags)) continue;
     if (kept++ == k_max_key_records) break;
     out.text += (out.text.empty() ? "" : "\n") + record;
   }
