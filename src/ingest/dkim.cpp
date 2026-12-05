@@ -477,7 +477,9 @@ Limbs power(const Limbs &base, const std::vector<uint8_t> &e, const Limbs &n) {
 // Whether rsa_verifies can use the key (n, e): of 1024 to 4096 bits (RFC 8301
 // 3.2), odd, its exponent not too large
 bool usable_key(const std::vector<uint8_t> &n, const std::vector<uint8_t> &e) {
+  // n has no leading zero byte: of 1024 bits, its first byte has its top bit
   return n.size() >= k_min_key_bytes && n.size() <= k_max_key_bytes &&
+         (n.size() > k_min_key_bytes || (n[0] & 0x80) != 0) &&
          (n.back() & 1) != 0 && !e.empty() && e.size() <= k_max_exponent_bytes;
 }
 

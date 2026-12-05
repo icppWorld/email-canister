@@ -451,6 +451,9 @@ def test__the_transform_keeps_what_every_node_agrees_on() -> None:
         ("v=DKIM1;\r\np={p}", False),  # a CRLF without white space after it
         ("v=DKIM1; p={p_small}", False),  # under 1024 bits (RFC 8301 3.2)
         ("v=DKIM1; p={p_big_e}", False),  # an exponent of more than 8 bytes
+        ("v=DKIM1; p={p_1024}", True),  # 1024 bits
+        ("v=DKIM1; p={p_1020}", False),  # 1020 bits, in 128 bytes
+        ("v=DKIM1; p={p_4096}", True),  # 4096 bits
         ("v=DKIM1; p={p_large}", False),  # over 4096 bits
         ("v=DKIM1; p={p_even}", False),  # an even modulus
         ("v=DKIM1;\rp={p}", False),  # a CR not in a fold
@@ -466,6 +469,9 @@ def test__a_key_record_is_read_as_rfc_6376_writes_it(record: str, kept: bool) ->
         p_spaced=KEY[:100] + " " + KEY[100:],
         p_small=public_key((1 << 511) + 1, 65537),
         p_big_e=public_key((1 << 2047) + 1, (1 << 80) + 1),
+        p_1024=public_key((1 << 1023) + 1, 65537),
+        p_1020=public_key((1 << 1019) + 1, 65537),
+        p_4096=public_key((1 << 4095) + 1, 65537),
         p_large=public_key((1 << 4096) + 1, 65537),
         p_even=public_key((1 << 2047) + 2, 65537),
     )
