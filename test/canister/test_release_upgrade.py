@@ -46,7 +46,9 @@ from .support import (
     clean_due,
     deliver,
     mail,
+    number,
     run_icp,
+    text,
     wait_until,
     wait_until_drained,
 )
@@ -282,9 +284,10 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
         )
         == "()"
     )
-    # The bytes as text, spaced hex or hex escapes, as the printer shows them
     stored = call("mail_background", "()", USER_A)
-    assert "kind = 2" in stored and 'mime = "image/jpeg"' in stored
+    assert number(stored, "kind") == 2
+    assert text(stored, "mime") == "image/jpeg"
+    # The bytes as text, spaced hex or hex escapes, as the printer shows them
     assert (
         "upgraded" in stored
         or "75 70 67 72 61 64 65 64" in stored
