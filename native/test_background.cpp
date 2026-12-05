@@ -30,9 +30,10 @@ int64_t rows_of_c() {
 }
 
 void member(const std::string &test, const std::string &local, bool add) {
-  const std::string args = "(\"" + local + "\", principal \"" + USER_C + "\")";
-  if (add) CALL(test, admin_add_member, args, CONTROLLER);
-  else CALL(test, admin_remove_member, args, CONTROLLER);
+  const std::string who = "\"" + local + "\", principal \"" + USER_C + "\"";
+  // Adding takes the mailbox's uidvalidity to check too: none here
+  if (add) CALL(test, admin_add_member, "(" + who + ", null)", CONTROLLER);
+  else CALL(test, admin_remove_member, "(" + who + ")", CONTROLLER);
 }
 
 } // namespace
