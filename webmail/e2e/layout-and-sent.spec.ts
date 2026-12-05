@@ -129,6 +129,7 @@ test('the navigation, beside the page, holds the folders, with the account at it
     `alice@${DOMAIN}`,
     /^[\d.]+ [KMG]?B of [\d.]+ [KMG]B used$/,
     EXPORT,
+    'Background…',
     /^Webmail v\d/,
     '',
     'Sign out',

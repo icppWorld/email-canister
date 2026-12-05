@@ -282,7 +282,8 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
         )
         == "()"
     )
-    assert "upgraded" in call("mail_background", "()", USER_A)
+    # Candid text shows the blob's bytes as hex escapes: "upgraded"
+    assert "\\75\\70\\67\\72\\61\\64\\65\\64" in call("mail_background", "()", USER_A)
     assert re.search(r"inbox_days = 7 :", mail("mail_retention", "alice", "()", USER_A))
     # Past the member's 7 days, not the default 30: the kept mail stays, the
     # rest moves to Trash

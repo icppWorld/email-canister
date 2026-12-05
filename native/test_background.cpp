@@ -12,6 +12,8 @@ using namespace native;
 
 namespace {
 
+// Candid text shows a blob's bytes as hex escapes: " a photo" here
+const std::string k_photo = "\\20\\61\\20\\70\\68\\6f\\74\\6f";
 const std::string k_jpeg = "blob \"\\ff\\d8\\ff\\e0 a photo\"";
 
 std::string choice(int kind, const std::string &mime = "",
@@ -52,13 +54,13 @@ void test_background(MockIC &mock_ic) {
     const std::string mine = CALL(test, mail_background, "()", USER_C);
     expect(test, mine, "kind = 2");
     expect(test, mine, "mime = \"image/jpeg\"");
-    expect(test, mine, "a photo");
+    expect(test, mine, k_photo);
     // Another member of another mailbox still has the default
     expect(test, CALL(test, mail_background, "()", USER_A), "kind = 0");
     CALL(test, mail_background_set, choice(1), USER_C);
     const std::string none = CALL(test, mail_background, "()", USER_C);
     expect(test, none, "kind = 1");
-    expect_not(test, none, "a photo");
+    expect_not(test, none, k_photo);
     CALL(test, mail_background_set, choice(0), USER_C);
     expect(test, CALL(test, mail_background, "()", USER_C), "kind = 0");
     check(test, rows_of_c() == 0, "the default kept a row");
@@ -85,7 +87,8 @@ void test_background(MockIC &mock_ic) {
     TRAPS(test, mail_background_set, choice(3), USER_C,
           "no such kind of background");
     // The WebP above is still the one kept
-    expect(test, CALL(test, mail_background, "()", USER_C), "WEBP");
+    expect(test, CALL(test, mail_background, "()", USER_C),
+           "mime = \"image/webp\"");
   }
   {
     const std::string test = "a picture holds at most 1 MiB";
