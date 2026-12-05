@@ -676,25 +676,39 @@ bool read_times(const Component &calendar, const Component &event,
   return read_repeats(calendar, event, *start, out);
 }
 
+// A valid address of ASCII letters, digits and .+-_ only: shown as it is, with
+// no character that turns text around or ends a mailto: URI's address
+bool plain_address(const std::string &address) {
+  return store::valid_address(address) &&
+         std::all_of(address.begin(), address.end(), [](char c) {
+           return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  (c >= '0' && c <= '9') || c == '.' || c == '+' || c == '-' ||
+                  c == '_' || c == '@';
+         });
+}
+
 // The event's guests, each ATTENDEE with an address as an ATTENDEE line of
 // its own, with its PARTSTAT (RFC 5545 3.8.4.1, 3.2.12) when it is one of a
 // VEVENT's, and its ORGANIZER, which an event with guests names (3.8.4.3):
 // shown, read-only, with the invitation. Guests without a valid organizer,
 // more guests than an event of the mailbox's own may have, or more than the
-// event has room for, are not kept.
+// event has room for, are not kept. An address with other characters than
+// plain_address takes is left out.
 void add_guests(const Component &event, Invitation &out) {
   static const std::array<std::string_view, 5> k_answers = {
       "NEEDS-ACTION", "ACCEPTED", "DECLINED", "TENTATIVE", "DELEGATED"};
-  if (!store::valid_address(out.organizer)) return;
+  if (!plain_address(out.organizer)) return;
   std::vector<std::string> kept = {"ORGANIZER:mailto:" + out.organizer};
   std::vector<std::string> seen;
+  size_t guests = 0; // the organizer is no guest of its own event
   for (const Line &line : event.lines) {
     if (line.name != "ATTENDEE") continue;
     const std::string address = address_of(&line);
-    if (!store::valid_address(address) ||
+    if (!plain_address(address) ||
         std::find(seen.begin(), seen.end(), address) != seen.end())
       continue;
-    if (seen.size() == k_max_guests) return;
+    if (address != lower_ascii(out.organizer) && ++guests > k_max_guests)
+      return;
     seen.push_back(address);
     std::string guest = "ATTENDEE";
     if (const std::string *answer = line.param("PARTSTAT")) {

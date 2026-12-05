@@ -266,6 +266,10 @@ def test__an_invitation_is_added_and_accepted_into_the_feed() -> None:
     assert "(true)" in accept(uid)
     assert "accepted = true" in events()
     assert "SUMMARY:Test invite" in feed(token)
+    # The mailbox's own answer as the feed gives it out: accepted
+    body = feed(token).replace("\r\n ", "")
+    assert f"ATTENDEE;PARTSTAT=ACCEPTED:mailto:alice@{DOMAIN}\r\n" in body
+    assert "NEEDS-ACTION" not in body
     assert "(false)" in accept(uid)
     assert "(false)" in accept("no-such")
 
@@ -316,6 +320,9 @@ def test__an_invitation_keeps_its_guests_and_organizer() -> None:
                 "ATTENDEE;PARTSTAT=X-ODD:mailto:pal@example.org",
                 "ATTENDEE;PARTSTAT=TENTATIVE:mailto:not an address",
                 "ATTENDEE;CUTYPE=ROOM:room@example.org",
+                # Shown turned around, or a URI with more than an address
+                "ATTENDEE;PARTSTAT=ACCEPTED:mailto:ceo\u202egro.elpmaxe@x.org",
+                "ATTENDEE:mailto:x?cc=victim@evil.example",
             ],
         )
     )
@@ -353,6 +360,15 @@ def test__guests_that_cannot_be_kept_are_left_out(case: str) -> None:
     )
     output = events()
     assert "SUMMARY:Test invite" in output and guest_lines(output) == []
+
+
+def test__the_organizer_listed_as_a_guest_is_not_counted() -> None:
+    """The cap is a member's own event's, whose organizer is no guest"""
+    extra = ["ATTENDEE:mailto:org@sender.example"] + [
+        f"ATTENDEE:mailto:g{i}@example.org" for i in range(49)
+    ]
+    send(ics("organizerlisted@sender.example", extra=extra))
+    assert len(guest_lines(events())) == 1 + 1 + 50
 
 
 def test__a_time_zone_is_kept_with_its_event() -> None:
