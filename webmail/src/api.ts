@@ -32,6 +32,14 @@ export type Me = {
   mailboxes: MailboxInfo[]
 }
 
+// The picture behind a person's webmail. kind: 0 the deployment's default,
+// 1 none, 2 their own picture, of the type mime, in data
+export type StoredBackground = {
+  kind: bigint
+  mime: string
+  data: Uint8Array | number[]
+}
+
 export type Summary = {
   uid: bigint
   state: bigint
@@ -319,6 +327,9 @@ type Named<T> = {
 
 export type Backend = Named<Mailbox> & {
   mail_me(): Promise<Me>
+  mail_background(): Promise<StoredBackground>
+  // Only a member of a mailbox can set it
+  mail_background_set(background: StoredBackground): Promise<void>
   admin_set_domain(domain: string): Promise<void>
   admin_set_bridge(bridge: Principal): Promise<void>
   admin_settings(): Promise<Settings>

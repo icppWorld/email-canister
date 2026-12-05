@@ -19,7 +19,7 @@ The script writes these settings into `index.html` as a JSON block, which the br
 
 For development, `npm run dev` applies the same settings from the variables `WEBMAIL_BACKEND`, `WEBMAIL_NETWORK`, `WEBMAIL_ORIGIN` and `WEBMAIL_BRAND` (a folder relative to `webmail/`), set in the shell or in `webmail/.env.local`.
 
-To look at the webmail without a replica, as for screenshots, `npm run dev:mock` serves it with a fake backend and sign-in (`webmail/mock/mock.ts`): three mailboxes with the same few messages in their Inbox, which open as plain text, no other data, and every other call answers nothing. It applies `WEBMAIL_BRAND` and ignores the backend, network and origin settings. It is for the dev server only: its config (`vite.mock.config.ts`) refuses to build, and the build never includes `webmail/mock/`.
+To look at the webmail without a replica, as for screenshots, `npm run dev:mock` serves it with a fake backend and sign-in (`webmail/mock/mock.ts`): three mailboxes with the same few messages in their Inbox, which open as plain text, a background chosen in the account menu, kept until the page reloads, no other data, and every other call answers nothing. It applies `WEBMAIL_BRAND` and ignores the backend, network and origin settings. It is for the dev server only: its config (`vite.mock.config.ts`) refuses to build, and the build never includes `webmail/mock/`.
 
 ## The brand folder
 
@@ -34,6 +34,11 @@ The folder holds `brand.json` and the files it names. Every field is optional:
     "light": "logo-on-light.svg",
     "dark": "logo-on-dark.svg",
     "alt": "Example"
+  },
+  "background": {
+    "light": "background.jpg",
+    "dark": "background-dark.jpg",
+    "fit": "cover"
   },
   "icons": [
     { "file": "favicon.svg", "sizes": "any" },
@@ -61,6 +66,7 @@ The folder holds `brand.json` and the files it names. Every field is optional:
 
 - `name` is the browser tab's title. `label` is shown on the sign-in page, and in the navigation when there is no logo, and defaults to `name`.
 - `logo.dark` is shown when the system is in dark mode. Logos can be SVG, PNG, JPG or WebP. Icons can be SVG, PNG or ICO, and fonts WOFF2 or WOFF.
+- `background` is the picture behind the webmail's panels for a member who has not chosen one of their own. With it, the navigation and the top bar lie on the picture, and the page is a rounded, see-through panel over it; the text on the picture turns white or black with the picture's brightness. `fit` is `cover` (the default), which fills the window, as for a photo or a logo's mark blown up, or `contain`, which shows the picture whole in the middle of the window on `surface-muted`, as for a logo with its name. `dark` is shown in dark mode, and defaults to `light`. Pictures can be SVG, PNG, JPG or WebP; keep a photo under about 500 KB, as every page load fetches it. Without `background` the webmail has no picture until a member chooses one.
 - `tokens` names a token file in the design-system format: `color.themes` with `light` and `dark`, and lists of `{ "name", "value" }` under `color`, `radius`, `shadow` and so on. A value is a string or `{ "light", "dark" }`.
 - `roles` sets the webmail's own variables. A value is a literal, `{ "light", "dark" }`, or `"{token}"` for a token in the tokens file. Roles left out keep their greyscale default, except `action-text`, which follows the brand's `action`. `default.json` lists every role.
 - `action` fills the primary button. `action-text` colours links in mail and the bar beside the selected folder; set it when `action` is too dark or too light to read on `surface-raised` and `selected`.

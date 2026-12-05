@@ -347,15 +347,23 @@ export function loadBrand(folder) {
     if (typeof value !== 'string') fail(`${field} must be text`)
     return value
   }
+  // A picture for the light scheme and one for the dark, which is the light
+  // one when none is given
+  const pictures = (spec) => {
+    const light = publish(spec.light, IMAGES)
+    return { light, dark: spec.dark ? publish(spec.dark, IMAGES) : light }
+  }
   const logo = own.logo
-    ? (() => {
-        const light = publish(own.logo.light, IMAGES)
-        return {
-          light,
-          dark: own.logo.dark ? publish(own.logo.dark, IMAGES) : light,
-          alt: text('logo.alt', own.logo.alt, ''),
-        }
-      })()
+    ? { ...pictures(own.logo), alt: text('logo.alt', own.logo.alt, '') }
+    : null
+  // The page behind the panels, for a member who has chosen none of their
+  // own: a photo that covers the window, or a picture such as the logo,
+  // shown whole in its middle
+  const fit = own.background?.fit ?? 'cover'
+  if (fit !== 'cover' && fit !== 'contain')
+    fail(`background.fit ${fit}: use cover or contain`)
+  const background = own.background
+    ? { ...pictures(own.background), fit }
     : null
   const links = (own.icons ?? []).map((icon) => {
     if (icon.sizes && !/^(any|\d+x\d+( \d+x\d+)*)$/.test(icon.sizes))
@@ -376,6 +384,7 @@ export function loadBrand(folder) {
       label: text('label', own.label, name),
       tagline: text('tagline', own.tagline, defaults.tagline),
       logo,
+      background,
     },
     links,
     outputs,

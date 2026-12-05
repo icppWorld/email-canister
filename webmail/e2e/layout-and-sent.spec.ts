@@ -110,7 +110,7 @@ test('the navigation, beside the page, holds the folders, with the account at it
   await expect(navigation.getByRole('button', { name: 'Admin' })).toHaveCount(0)
   // The account's items are in its menu, which opens upward from its foot,
   // and the webmail has no Reload of its own: a newer one shows a banner
-  for (const name of [EXPORT, 'Sign out']) {
+  for (const name of [EXPORT, 'Background…', 'Sign out']) {
     await expect(accountButton(navigation, name)).toBeHidden()
   }
   await expect(accountSummary(navigation)).toHaveAttribute(
@@ -129,6 +129,7 @@ test('the navigation, beside the page, holds the folders, with the account at it
     `alice@${DOMAIN}`,
     /^[\d.]+ [KMG]?B of [\d.]+ [KMG]B used$/,
     EXPORT,
+    'Background…',
     /^Webmail v\d/,
     '',
     'Sign out',

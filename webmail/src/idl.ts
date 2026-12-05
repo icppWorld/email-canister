@@ -20,6 +20,11 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     is_controller: IDL.Bool,
     mailboxes: IDL.Vec(MailboxInfo),
   })
+  const Background = IDL.Record({
+    kind: IDL.Nat64,
+    mime: IDL.Text,
+    data: IDL.Vec(IDL.Nat8),
+  })
   const Summary = IDL.Record({
     uid: IDL.Nat64,
     state: IDL.Nat64,
@@ -200,8 +205,11 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
   })
 
   return IDL.Service({
-    // Each mail_ method but mail_me names its mailbox first
+    // Each mail_ method but mail_me, mail_background and
+    // mail_background_set names its mailbox first
     mail_me: IDL.Func([], [Me], ['query']),
+    mail_background: IDL.Func([], [Background], ['query']),
+    mail_background_set: IDL.Func([Background], [], []),
     mail_list: IDL.Func([IDL.Text, FolderRequest], [Page], ['query']),
     mail_get: IDL.Func([IDL.Text, IDL.Nat64], [FullMessage], ['query']),
     mail_search: IDL.Func([IDL.Text, SearchRequest], [Page], ['query']),

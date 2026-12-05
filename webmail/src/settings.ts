@@ -1,9 +1,13 @@
 // This deployment's settings, which brand/brand.mjs writes into index.html.
 // The same build serves every deployment, so nothing here is compiled in.
 
-import type { Brand, Settings as Deployment } from '../brand/brand.mjs'
+import type {
+  Background,
+  Brand,
+  Settings as Deployment,
+} from '../brand/brand.mjs'
 
-export type { Brand }
+export type { Background, Brand }
 
 // derivationOrigin: principals depend on it. Changing it after onboarding locks everyone out.
 export type Settings = Deployment & { brand: Brand }
@@ -13,6 +17,7 @@ const text = (value: unknown): value is string => typeof value === 'string'
 function valid(value: unknown): value is Settings {
   const s = value as Settings | null
   const logo = s?.brand?.logo
+  const background = s?.brand?.background
   return (
     text(s?.backend) &&
     s.backend.length > 0 &&
@@ -21,7 +26,12 @@ function valid(value: unknown): value is Settings {
     text(s.brand?.name) &&
     text(s.brand.label) &&
     text(s.brand.tagline) &&
-    (logo === null || (text(logo?.light) && text(logo.dark) && text(logo.alt)))
+    (logo === null ||
+      (text(logo?.light) && text(logo.dark) && text(logo.alt))) &&
+    (background === null ||
+      (text(background?.light) &&
+        text(background.dark) &&
+        (background.fit === 'cover' || background.fit === 'contain')))
   )
 }
 

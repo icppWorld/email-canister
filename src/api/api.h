@@ -92,6 +92,9 @@ void mail_cal_feed_reset()
     WASM_SYMBOL_EXPORTED("canister_update mail_cal_feed_reset");
 void mail_cal_feed_stop()
     WASM_SYMBOL_EXPORTED("canister_update mail_cal_feed_stop");
+void mail_background() WASM_SYMBOL_EXPORTED("canister_query mail_background");
+void mail_background_set()
+    WASM_SYMBOL_EXPORTED("canister_update mail_background_set");
 void mail_retention() WASM_SYMBOL_EXPORTED("canister_query mail_retention");
 void mail_retention_set()
     WASM_SYMBOL_EXPORTED("canister_update mail_retention_set");

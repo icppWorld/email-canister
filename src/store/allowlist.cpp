@@ -4,6 +4,7 @@
 #include <cctype>
 #include <utility>
 
+#include "background_store.h"
 #include "db.h"
 #include "ic_api.h"
 #include "mail_store.h"
@@ -175,6 +176,8 @@ std::string remove_member(const std::string &local,
   if (downloading_for(entry, principal) &&
       !export_thaw(entry.id, principal, entry.export_started_ns))
     return "could not end the member's download";
+  // Their background goes with their last mailbox
+  if (!drop_orphan_backgrounds()) return "could not delete their background";
   return "";
 }
 

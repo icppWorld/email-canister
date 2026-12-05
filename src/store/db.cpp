@@ -368,6 +368,15 @@ ALTER TABLE mailboxes ADD COLUMN sent_days INTEGER NOT NULL DEFAULT 30;
 ALTER TABLE mailboxes ADD COLUMN spam_days INTEGER NOT NULL DEFAULT 30; -- from its arrival
 ALTER TABLE mailboxes ADD COLUMN trash_days INTEGER NOT NULL DEFAULT 30; -- from when it left the Inbox
 )sql",
+    // Version 5: the picture behind each member's webmail (background_store.h)
+    R"sql(
+CREATE TABLE backgrounds(
+  principal TEXT PRIMARY KEY,
+  kind INTEGER NOT NULL, -- 1 none, 2 a picture; no row is the default
+  mime TEXT NOT NULL,
+  data BLOB -- the picture; null unless kind is 2
+);
+)sql",
 };
 
 // The control.db version that added each box's window

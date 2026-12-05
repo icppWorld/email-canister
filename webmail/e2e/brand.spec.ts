@@ -135,7 +135,7 @@ test('without a brand the webmail is greyscale', () => {
   expect(settingsOf(html)).toMatchObject({
     backend: 'aaaaa-aa',
     network: 'local',
-    brand: { name: 'Mail', logo: null },
+    brand: { name: 'Mail', logo: null, background: null },
   })
   expect(
     readFileSync(path.join(out, '.well-known', 'ic-smtp-canister-id'), 'utf8')
@@ -377,6 +377,55 @@ test('keeps $ patterns in brand text literally, and refuses text that is not a s
   expect(brand({ brand: editBrand({ name: 123 }) }).output).toContain(
     'name must be text'
   )
+})
+
+test('publishes the default background, and refuses an unknown fit or a file that is no picture', () => {
+  const { ok, output, out } = brand({
+    brand: editBrand({
+      background: {
+        light: 'logo-light.svg',
+        dark: 'logo-dark.svg',
+        fit: 'contain',
+      },
+    }),
+  })
+  expect(ok, output).toBe(true)
+  expect(
+    settingsOf(readFileSync(path.join(out, 'index.html'), 'utf8')).brand
+      .background
+  ).toEqual({
+    light: '/brand/logo-light.svg',
+    dark: '/brand/logo-dark.svg',
+    fit: 'contain',
+  })
+  expect(existsSync(path.join(out, 'brand', 'logo-dark.svg'))).toBe(true)
+  // Without dark or fit: the light picture in both schemes, covering the window
+  const light = brand({
+    brand: editBrand({ background: { light: 'logo-light.svg' } }),
+  })
+  expect(light.ok, light.output).toBe(true)
+  expect(
+    settingsOf(readFileSync(path.join(light.out, 'index.html'), 'utf8')).brand
+      .background
+  ).toEqual({
+    light: '/brand/logo-light.svg',
+    dark: '/brand/logo-light.svg',
+    fit: 'cover',
+  })
+  expect(
+    brand({
+      brand: editBrand({
+        background: { light: 'logo-light.svg', fit: 'tile' },
+      }),
+    }).output
+  ).toContain('background.fit tile: use cover or contain')
+  expect(
+    brand({ brand: editBrand({ background: { light: 'tokens.json' } }) }).output
+  ).toContain('tokens.json: must be one of')
+  expect(
+    brand({ brand: editBrand({ background: { light: '../secret.jpg' } }) })
+      .output
+  ).toContain('use a plain relative path')
 })
 
 test('refuses a brand file that is a symlink, so nothing outside the brand is published', () => {

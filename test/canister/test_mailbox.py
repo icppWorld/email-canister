@@ -222,7 +222,11 @@ def test__record_with_skips_braces_in_quoted_text() -> None:
 
 def test__every_admin_method_is_listed() -> None:
     assert set(re.findall(r'"(admin_\w+)"', DID)) == set(ADMIN_CALLS)
-    assert set(re.findall(r'"(mail_\w+)"', DID)) == set(MAILBOX_CALLS) | {"mail_me"}
+    assert set(re.findall(r'"(mail_\w+)"', DID)) == set(MAILBOX_CALLS) | {
+        "mail_me",
+        "mail_background",
+        "mail_background_set",
+    }
 
 
 @pytest.mark.parametrize("method", sorted(ADMIN_CALLS))

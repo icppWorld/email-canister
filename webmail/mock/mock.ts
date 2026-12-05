@@ -4,7 +4,12 @@
 
 import { AnonymousIdentity } from '@icp-sdk/core/agent'
 
-import type { Backend, MailboxInfo, Summary } from '../src/api'
+import type {
+  Backend,
+  MailboxInfo,
+  StoredBackground,
+  Summary,
+} from '../src/api'
 import type { Session } from '../src/auth'
 
 const now = BigInt(Date.now()) * 1_000_000n
@@ -102,6 +107,9 @@ const page = async (_local: string, request: { folder: bigint }) => ({
   cursor: [] as [],
 })
 
+// The background chosen since the page loaded: the default at first
+let background: StoredBackground = { kind: 0n, mime: '', data: [] }
+
 const answers: Partial<Backend> = {
   mail_me: async () => ({
     principal: new AnonymousIdentity().getPrincipal(),
@@ -135,6 +143,10 @@ const answers: Partial<Backend> = {
   }),
   mail_blocked: async () => [],
   mail_cal_list: async () => ({ items: [], cursor: [] }),
+  mail_background: async () => background,
+  mail_background_set: async (chosen) => {
+    background = chosen
+  },
 }
 
 export function createBackend(): Backend {

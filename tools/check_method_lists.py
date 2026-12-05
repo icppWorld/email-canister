@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DID = ROOT / "src" / "email-canister.did"
 TEST_DID = ROOT / "test" / "email-canister-test.did"
 TEST_MAILBOX = ROOT / "test" / "canister" / "test_mailbox.py"
-# The one mailbox method that takes no mailbox, which MAILBOX_CALLS leaves out
-NO_MAILBOX_METHODS = {"mail_me"}
+# The mail_ methods that take no mailbox, which MAILBOX_CALLS leaves out
+NO_MAILBOX_METHODS = {"mail_me", "mail_background", "mail_background_set"}
 
 
 def did_methods(did: Path) -> Set[str]:

@@ -1,11 +1,13 @@
 // The webmail tests of shared mailboxes and of several mailboxes per person.
 // Each spec file runs on a backend of its own (freshBackend in support.ts).
 
-import { expect, test } from '@playwright/test'
+import { crc32, deflateSync } from 'node:zlib'
+import { expect, test, type Page } from '@playwright/test'
 import { asUser } from './as_user'
 import { env } from './local'
 import {
   accountButton,
+  accountItem,
   ADMIN,
   appBar,
   asAlice,
@@ -801,5 +803,180 @@ test('a send that ends after a new sign-in leaves the draft open then alone', as
   // Long enough for the page to take in the send's end
   await page.waitForTimeout(1_500)
   await expect(page.getByLabel('Subject')).toHaveValue('Second dunlin')
+  await context.close()
+})
+
+type Rgb = [number, number, number]
+
+// A PNG made here, as a photo from the person's device: of the colour
+// given, or the one it gives for each pixel
+function png(
+  width: number,
+  height: number,
+  colour: Rgb | ((x: number, y: number) => Rgb)
+) {
+  const of = typeof colour === 'function' ? colour : () => colour
+  const chunk = (type: string, data: Buffer) => {
+    const length = Buffer.alloc(4)
+    length.writeUInt32BE(data.length)
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(crc32(body))
+    return Buffer.concat([length, body, crc])
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header.set([8, 2, 0, 0, 0], 8) // 8 bits, RGB
+  const row = (y: number) =>
+    Buffer.concat([
+      Buffer.from([0]),
+      Buffer.alloc(width * 3).map((_, i) => of(Math.floor(i / 3), y)[i % 3]),
+    ])
+  const rows = Array.from({ length: height }, (_, y) => row(y))
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.concat(rows))),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+const backgroundDialog = (page: Page) =>
+  page.getByRole('dialog', { name: 'Background' })
+const app = (page: Page) => page.locator('.app')
+
+// Chooses a file in the open dialog, as its upload's file picker would
+const pick = (
+  page: Page,
+  file: { name: string; mimeType: string; buffer: Buffer }
+) => backgroundDialog(page).locator('input[type=file]').setInputFiles(file)
+
+test("each member's background is their own, kept as a smaller JPEG, and stays after a reload", async ({
+  browser,
+}) => {
+  deliver({ subject: 'Wallpaper sanderling', body: '<p>Hover me</p>' })
+  const { context, page } = await signedIn(browser, USER_A)
+  // The test brand has no picture of its own
+  await expect(app(page)).not.toHaveClass(/wallpaper/)
+  await accountItem(page, 'Background…')
+  const dialog = backgroundDialog(page)
+  await expect(
+    dialog.getByRole('button', { name: 'None', exact: true })
+  ).toHaveAttribute('aria-pressed', 'true')
+  // Pressing it again keeps the default, which shows as None here
+  const alice = await asUser(USER_A, env.url, env.backend)
+  await dialog.getByRole('button', { name: 'None', exact: true }).click()
+  await page.waitForTimeout(1_500)
+  expect((await alice.mail_background()).kind).toBe(0n)
+  // Anything but a JPEG, PNG or WebP is refused before it is read
+  await pick(page, {
+    name: 'x.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+  })
+  await expect(dialog.getByRole('alert')).toHaveText(
+    'Choose a JPEG, PNG or WebP picture.'
+  )
+  // A dark picture larger than the canister keeps: the rail's text turns white
+  await pick(page, {
+    name: 'night.png',
+    mimeType: 'image/png',
+    buffer: png(3000, 2000, [10, 20, 40]),
+  })
+  await expect(
+    dialog.getByRole('button', { name: 'Your picture', exact: true })
+  ).toHaveAttribute('aria-pressed', 'true')
+  await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+  // Shown from a data: URL, which the page's Content-Security-Policy allows
+  expect(
+    await app(page).evaluate((e) =>
+      getComputedStyle(e).getPropertyValue('--wallpaper-light')
+    )
+  ).toMatch(/^url\("data:image\/jpeg;base64,/)
+  const stored = await alice.mail_background()
+  expect(stored.kind).toBe(2n)
+  expect(stored.mime).toBe('image/jpeg')
+  const data = Uint8Array.from(stored.data)
+  expect([...data.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff])
+  expect(data.length).toBeLessThanOrEqual(1024 * 1024)
+  // Another person still has none
+  const bob = await asUser(USER_B, env.url, env.backend)
+  expect((await bob.mail_background()).kind).toBe(0n)
+
+  await page.reload()
+  await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+  // The page's menus can reach past the panel's edge
+  expect(
+    await page.locator('.content').evaluate((e) => getComputedStyle(e).overflow)
+  ).toBe('visible')
+  // On the picture, a row under the pointer still shows it is
+  const row = page.locator('li.message-row', {
+    hasText: 'Wallpaper sanderling',
+  })
+  await row.hover()
+  await expect
+    .poll(() =>
+      row.evaluate((e) => {
+        const probe = document.createElement('div')
+        probe.style.background = 'var(--surface-raised)'
+        e.append(probe)
+        const raised = getComputedStyle(probe).backgroundColor
+        probe.remove()
+        return getComputedStyle(e).backgroundColor === raised
+      })
+    )
+    .toBe(true)
+  // At phone width the reader's bar lies in the panel, not on the picture:
+  // it keeps the brand's ink, with no halo
+  await page.setViewportSize({ width: 390, height: 844 })
+  await phoneOpenMail(page, 'Wallpaper sanderling')
+  const readerBar = page.locator('.reader > .toolbar.appbar')
+  await expect(readerBar).toBeVisible()
+  expect(await readerBar.evaluate((e) => getComputedStyle(e).textShadow)).toBe(
+    'none'
+  )
+  await page.setViewportSize({ width: 1280, height: 720 })
+  // None, then Remove, which goes back to the default: none here
+  await accountItem(page, 'Background…')
+  await dialog.getByRole('button', { name: 'None', exact: true }).click()
+  await expect(app(page)).not.toHaveClass(/wallpaper/)
+  expect((await alice.mail_background()).kind).toBe(1n)
+  await pick(page, {
+    name: 'day.png',
+    mimeType: 'image/png',
+    buffer: png(40, 30, [240, 240, 230]),
+  })
+  await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
+  // A tall picture fills the window's width and is cut at the top and
+  // bottom: its tone is the one of the middle, where the navigation lies on
+  // it, dark here, though most of it is light
+  await pick(page, {
+    name: 'tower.png',
+    mimeType: 'image/png',
+    buffer: png(400, 1200, (_, y) =>
+      y >= 400 && y < 800 ? [10, 20, 40] : [240, 240, 230]
+    ),
+  })
+  await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+  // Dark under the navigation but light under the bar along the top:
+  // neither white nor black text suits both, so the brand's ink stays
+  const shown = () =>
+    app(page).evaluate((e) =>
+      getComputedStyle(e).getPropertyValue('--wallpaper-light')
+    )
+  const tower = await shown()
+  await pick(page, {
+    name: 'shore.png',
+    mimeType: 'image/png',
+    buffer: png(320, 180, (x) => (x < 55 ? [10, 20, 40] : [240, 240, 230])),
+  })
+  await expect.poll(shown).not.toBe(tower)
+  await expect(app(page)).toHaveClass(/wallpaper cover on-mixed/)
+  await dialog
+    .getByRole('button', { name: 'Remove your picture', exact: true })
+    .click()
+  await expect(app(page)).not.toHaveClass(/wallpaper/)
+  expect((await alice.mail_background()).kind).toBe(0n)
   await context.close()
 })
