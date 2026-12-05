@@ -764,17 +764,22 @@ Answer txt_answer(uint64_t http_status, const std::vector<uint8_t> &dns) {
     at += length;
   }
   // The key record, where the name has other text too: a tag list with p=,
-  // and v=DKIM1 when it has v= (RFC 6376 3.6.1); the first of them, sorted
+  // of an RSA key, with v=DKIM1 if it has v= (RFC 6376 3.6.1); one with v=
+  // before one without, then the first sorted
   std::sort(records.begin(), records.end());
   out.status = 404;
+  bool versioned = false;
   for (const std::string &record : records) {
     const std::optional<Tags> tags = tags_of(record);
     if (!tags || tags->count("p") == 0) continue;
     const auto version = tags->find("v");
     if (version != tags->end() && version->second != "DKIM1") continue;
+    const auto kind = tags->find("k");
+    if (kind != tags->end() && lower(kind->second) != "rsa") continue;
+    if (out.status == 200 && (versioned || version == tags->end())) continue;
     out.status = 200;
     out.text = record;
-    break;
+    versioned = version != tags->end();
   }
   return out;
 }

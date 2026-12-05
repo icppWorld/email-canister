@@ -56,7 +56,8 @@ std::string txt_query(const KeyName &name);
 
 // A DoH response as every node can agree on it: status 200 with the DKIM key
 // record of its answer, its strings joined (RFC 6376 3.6.2.2); 404 when the
-// name has none; 502 when the response is no answer
+// name has none, or no TXT record there is an RSA key; 502 when the response
+// is no answer
 struct Answer {
   uint16_t status{502};
   std::string text;

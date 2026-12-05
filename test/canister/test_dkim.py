@@ -227,6 +227,9 @@ def test__a_signature_that_counts_for_nothing(case: str) -> None:
         )
     deliver_raw(raw)
     assert not accepted()
+    # The guest's own domain still vouches for it
+    deliver_raw(message(), "guest.example")
+    assert accepted()
 
 
 def cached(selector: str) -> str:
@@ -323,6 +326,13 @@ def test__the_transform_keeps_what_every_node_agrees_on() -> None:
     assert transformed(
         200, doh_response(['"v=DKIM2; p=QUJD"', '"another record"'])
     ) == (404, "")
+    # One with v=DKIM1 before one without; a key of another kind left out
+    assert transformed(
+        200, doh_response(['"k=rsa; p=T0xE"', '"v=DKIM1; k=rsa; p=QUJD"'])
+    ) == (200, "v=DKIM1; k=rsa; p=QUJD")
+    assert transformed(
+        200, doh_response(['"v=DKIM1; k=ed25519; p=RUQ="', '"v=DKIM1; p=QUJD"'])
+    ) == (200, "v=DKIM1; p=QUJD")
     assert transformed(200, doh_response([], dns.rcode.NXDOMAIN)) == (404, "")
     assert transformed(200, doh_response([])) == (404, "")
     assert transformed(200, doh_response([], dns.rcode.SERVFAIL)) == (502, "")
