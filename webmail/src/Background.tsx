@@ -161,8 +161,9 @@ function luminance(
 // top. Light text goes on a dark picture, dark text on a light one; where
 // the two parts differ, or a part cannot be measured, it is mixed and the
 // brand's ink keeps its halo. Only on a phone is the part cut from a copy of
-// the whole picture: beside the navigation the measure stays as released,
-// which keeps that layout's look for a logo's mark.
+// the whole picture. Beside the navigation the measure stays as released,
+// which keeps that layout's look: of an SVG without a size of its own, such
+// as a logo's mark, it measures the page's surface.
 function tone(
   image: HTMLImageElement,
   navigation: number,
