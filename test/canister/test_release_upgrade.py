@@ -4,8 +4,8 @@ upgraded to this build.
 
 From v0.5.0, this build takes control.db to its schema, and its pump takes each
 mailbox file to its schema, 11. The mail, its folders and flags, and the blocks stay,
-the pump cleans out expired mail with the upgraded registry, and the mailbox
-gains a calendar.
+the pump cleans out expired mail with the upgraded registry, the mailbox
+gains a calendar, and a member can set a background and a theme.
 
 From v0.22.0, the last final release with a backend of its own, the mailbox
 files are at this build's schema, 11, and control.db at its version, 6,
