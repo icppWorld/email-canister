@@ -164,7 +164,8 @@ export function BackgroundDialog({
           </div>
         )}
         <p className="hint">
-          JPEG, PNG or WebP. It is kept at up to 2560 pixels wide.
+          JPEG, PNG or WebP. It is kept at up to 2560 pixels on its longest
+          side.
         </p>
         {busy && (
           <p className="hint" role="status">

@@ -75,11 +75,11 @@ void test_background(MockIC &mock_ic) {
           "a background is a JPEG, PNG or WebP picture");
     TRAPS(test, mail_background_set,
           choice(2, "image/jpeg", "blob \"\\89PNG\\0d\\0a\\1a\\0a\""), USER_C,
-          "the bytes are not a image/jpeg");
+          "the bytes are not of type image/jpeg");
     TRAPS(test, mail_background_set, choice(2, "image/webp", k_jpeg), USER_C,
-          "the bytes are not a image/webp");
+          "the bytes are not of type image/webp");
     TRAPS(test, mail_background_set, choice(2, "image/jpeg"), USER_C,
-          "the bytes are not a image/jpeg");
+          "the bytes are not of type image/jpeg");
     TRAPS(test, mail_background_set, choice(1, "image/jpeg", k_jpeg), USER_C,
           "only a picture has a type and bytes");
     TRAPS(test, mail_background_set, choice(3), USER_C,

@@ -3,14 +3,21 @@
 // bar along the top lie on it with no surface of their own, and the page is
 // a rounded, see-through panel over it (styles.css, .app.wallpaper).
 
-import { useCallback, useEffect, useState, type CSSProperties } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react'
 
 import type { Backend, StoredBackground } from './api'
 import { mediaQueryHook } from './AppBar'
 import { deployment, type Background } from './settings'
 
 // What the person chose: the deployment's picture, none, or their own image,
-// shown from a URL of this page (a blob: URL of the image's checked bytes)
+// shown from a data: URL of the image's checked bytes, which the page's
+// Content-Security-Policy allows (img-src has data:, not blob:)
 export type Choice =
   | { kind: 'default' }
   | { kind: 'none' }
@@ -29,18 +36,24 @@ const useDarkScheme = mediaQueryHook('(prefers-color-scheme: dark)')
 // black: where the two have the same contrast, about 4.6:1
 const DARK = 0.18
 
-// Whether the picture is dark where the navigation lies on it, its left
-// part, which decides the text drawn straight on it: light on a dark
-// picture, the brand's ink on a light one. Null until known, and for a
-// picture shown whole, which lies on the brand's own surface.
+// Whether the picture is dark where the navigation lies on it, which
+// decides the text drawn straight on it: light on a dark picture, the
+// brand's ink on a light one. Null until known, when it cannot be measured
+// (such as an SVG without a size of its own), and for a picture shown whole,
+// which lies on the brand's own surface.
 function useDarkPicture(url: string | undefined): boolean | null {
-  const [dark, setDark] = useState<{ url: string; dark: boolean } | null>(null)
+  const [dark, setDark] = useState<{
+    url: string
+    dark: boolean | null
+  } | null>(null)
   useEffect(() => {
     if (!url) return
     let current = true
     const image = new Image()
     image.onload = () => {
-      if (current) setDark({ url, dark: luminance(image) < DARK })
+      if (!current) return
+      const measured = luminance(image)
+      setDark({ url, dark: measured === null ? null : measured < DARK })
     }
     image.src = url
     return () => {
@@ -50,18 +63,30 @@ function useDarkPicture(url: string | undefined): boolean | null {
   return dark && dark.url === url ? dark.dark : null
 }
 
-// The mean relative luminance of the picture's left quarter, from a copy a
-// few pixels across. The picture comes from this page's own origin (the
-// brand's files, or a blob: URL), so its pixels can be read.
-function luminance(image: HTMLImageElement): number {
+// The navigation's width beside the page (styles.css, .app.docked)
+const NAVIGATION = 220
+
+// The mean relative luminance of the part of the picture the navigation lies
+// on, as it fills the window and is centred (background-size: cover), from a
+// copy a few pixels across; null when it cannot be read. The picture comes
+// from this page's own origin (the brand's files, or a data: URL), so its
+// pixels can be read.
+function luminance(image: HTMLImageElement): number | null {
+  const { naturalWidth: w, naturalHeight: h } = image
   const canvas = document.createElement('canvas')
   canvas.width = 16
   canvas.height = 16
   const context = canvas.getContext('2d')
-  if (!context || !image.naturalWidth) return 1
+  if (!context || !w || !h) return null
+  const W = Math.max(1, window.innerWidth)
+  const H = Math.max(1, window.innerHeight)
+  const scale = Math.max(W / w, H / h)
+  // Where the window's left edge and top lie on the picture
+  const left = (w * scale - W) / 2 / scale
+  const top = (h * scale - H) / 2 / scale
+  const width = Math.min(W, NAVIGATION) / scale
   try {
-    const width = image.naturalWidth / 4
-    context.drawImage(image, 0, 0, width, image.naturalHeight, 0, 0, 16, 16)
+    context.drawImage(image, left, top, width, H / scale, 0, 0, 16, 16)
     const { data } = context.getImageData(0, 0, 16, 16)
     let sum = 0
     for (let i = 0; i < data.length; i += 4) {
@@ -73,13 +98,13 @@ function luminance(image: HTMLImageElement): number {
     }
     return sum / (data.length / 4)
   } catch {
-    return 1
+    return null
   }
 }
 
 // The class and variables .app takes for a background, or none without one.
 // The URLs are the brand's own paths, which brand.mjs allows only in plain
-// characters, or blob: URLs, so a quote cannot end the url() early.
+// characters, or data: URLs in base64, so a quote cannot end the url() early.
 export function useWallpaper(background: Background | null): {
   className: string
   style?: CSSProperties
@@ -159,20 +184,30 @@ export type NewChoice =
 
 const KINDS = { default: 0n, none: 1n, image: 2n } as const
 
+// A picture's bytes as a data: URL, in base64
+function dataUrl(bytes: Uint8Array, mime: string): string {
+  let text = ''
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    text += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return `data:${mime};base64,${btoa(text)}`
+}
+
 // The stored choice as the webmail shows it. A picture is shown only as one
 // of the types the canister takes, from its own bytes.
 function shownChoice(stored: StoredBackground): Choice {
   if (stored.kind === KINDS.none) return { kind: 'none' }
   if (stored.kind === KINDS.image && UPLOAD_TYPES.includes(stored.mime)) {
-    const image = new Blob([new Uint8Array(stored.data)], { type: stored.mime })
-    return { kind: 'image', url: URL.createObjectURL(image) }
+    return {
+      kind: 'image',
+      url: dataUrl(new Uint8Array(stored.data), stored.mime),
+    }
   }
   return { kind: 'default' }
 }
 
 // The signed-in person's choice, read once per sign-in, the default until it
 // is read or when it cannot be; and the way to change it, which stores it
-// first. The URL of their own picture lasts while it is shown.
+// first. A choice made before the first read arrives wins over that read.
 export function useBackgroundChoice(
   backend: Backend | null
 ): [Choice, (next: NewChoice) => Promise<void>] {
@@ -183,14 +218,16 @@ export function useBackgroundChoice(
   // Another sign-in starts from the default, rather than the last person's
   if (shown.backend !== backend)
     setShown({ backend, choice: { kind: 'default' } })
+  // Counts the choices made, so that a read started before one is dropped
+  const choices = useRef(0)
   useEffect(() => {
     if (!backend) return
     let current = true
+    const before = choices.current
     backend.mail_background().then(
       (stored) => {
-        const choice = shownChoice(stored)
-        if (current) setShown({ backend, choice })
-        else if (choice.kind === 'image') URL.revokeObjectURL(choice.url)
+        if (current && choices.current === before)
+          setShown({ backend, choice: shownChoice(stored) })
       },
       () => {} // the default stays
     )
@@ -198,15 +235,10 @@ export function useBackgroundChoice(
       current = false
     }
   }, [backend])
-  const choice = shown.choice
-  useEffect(() => {
-    if (choice.kind !== 'image') return
-    const url = choice.url
-    return () => URL.revokeObjectURL(url)
-  }, [choice])
   const choose = useCallback(
     async (next: NewChoice) => {
       if (!backend) return
+      choices.current += 1
       const image =
         next.kind === 'image'
           ? new Uint8Array(await next.image.arrayBuffer())
@@ -222,7 +254,7 @@ export function useBackgroundChoice(
               backend,
               choice:
                 next.kind === 'image'
-                  ? { kind: 'image', url: URL.createObjectURL(next.image) }
+                  ? { kind: 'image', url: dataUrl(image, next.image.type) }
                   : next,
             }
           : now
@@ -230,5 +262,5 @@ export function useBackgroundChoice(
     },
     [backend]
   )
-  return [choice, choose]
+  return [shown.choice, choose]
 }

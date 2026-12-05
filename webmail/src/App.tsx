@@ -468,6 +468,7 @@ export function App() {
     setBackend(null)
     setMe(null)
     setToast(null)
+    setChoosingBackground(false)
   }
 
   const reloadMailboxes = useCallback(async () => {

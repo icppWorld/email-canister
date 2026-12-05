@@ -806,8 +806,16 @@ test('a send that ends after a new sign-in leaves the draft open then alone', as
   await context.close()
 })
 
-// A PNG of one colour, made here, as a photo from the person's device
-function png(width: number, height: number, rgb: [number, number, number]) {
+type Rgb = [number, number, number]
+
+// A PNG made here, as a photo from the person's device: each row of one
+// colour, the one given or the one it gives for that row
+function png(
+  width: number,
+  height: number,
+  colour: Rgb | ((y: number) => Rgb)
+) {
+  const of = typeof colour === 'function' ? colour : () => colour
   const chunk = (type: string, data: Buffer) => {
     const length = Buffer.alloc(4)
     length.writeUInt32BE(data.length)
@@ -820,14 +828,16 @@ function png(width: number, height: number, rgb: [number, number, number]) {
   header.writeUInt32BE(width, 0)
   header.writeUInt32BE(height, 4)
   header.set([8, 2, 0, 0, 0], 8) // 8 bits, RGB
-  const row = Buffer.concat([
-    Buffer.from([0]),
-    Buffer.alloc(width * 3).map((_, i) => rgb[i % 3]),
-  ])
+  const row = (rgb: Rgb) =>
+    Buffer.concat([
+      Buffer.from([0]),
+      Buffer.alloc(width * 3).map((_, i) => rgb[i % 3]),
+    ])
+  const rows = Array.from({ length: height }, (_, y) => row(of(y)))
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', header),
-    chunk('IDAT', deflateSync(Buffer.concat(Array(height).fill(row)))),
+    chunk('IDAT', deflateSync(Buffer.concat(rows))),
     chunk('IEND', Buffer.alloc(0)),
   ])
 }
@@ -872,6 +882,12 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
     dialog.getByRole('button', { name: 'Your picture', exact: true })
   ).toHaveAttribute('aria-pressed', 'true')
   await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+  // Shown from a data: URL, which the page's Content-Security-Policy allows
+  expect(
+    await app(page).evaluate((e) =>
+      getComputedStyle(e).getPropertyValue('--wallpaper-light')
+    )
+  ).toMatch(/^url\("data:image\/jpeg;base64,/)
   const alice = await asUser(USER_A, env.url, env.backend)
   const stored = await alice.mail_background()
   expect(stored.kind).toBe(2n)
@@ -896,6 +912,17 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
     buffer: png(40, 30, [240, 240, 230]),
   })
   await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
+  // A tall picture fills the window's width and is cut at the top and
+  // bottom: its tone is the one of the middle, where the navigation lies on
+  // it, dark here, though most of it is light
+  await pick(page, {
+    name: 'tower.png',
+    mimeType: 'image/png',
+    buffer: png(400, 1200, (y) =>
+      y >= 400 && y < 800 ? [10, 20, 40] : [240, 240, 230]
+    ),
+  })
+  await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
   await dialog
     .getByRole('button', { name: 'Remove your picture', exact: true })
     .click()

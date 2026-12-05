@@ -36,7 +36,7 @@ std::string background_problem(const Background &b) {
   if (b.data.size() > k_max_background_bytes)
     return "a background holds at most " +
            std::to_string(k_max_background_bytes) + " bytes";
-  if (!signed_as(b.mime, b.data)) return "the bytes are not a " + b.mime;
+  if (!signed_as(b.mime, b.data)) return "the bytes are not of type " + b.mime;
   return "";
 }
 

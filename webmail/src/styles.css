@@ -1740,7 +1740,9 @@ dialog.event-dialog::backdrop {
     0 0 2px var(--wall-halo),
     0 0 8px var(--wall-halo);
 }
-.app.wallpaper .appbar-title span {
+.app.wallpaper .appbar-title span,
+.app.wallpaper nav.navigation .hint,
+.app.wallpaper .notices .error {
   color: inherit;
 }
 .app.wallpaper nav.navigation .icon,
