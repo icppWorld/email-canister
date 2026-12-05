@@ -1309,7 +1309,8 @@ button.fab {
    before, and a wider divider */
 @media (pointer: coarse) {
   /* Fields and text buttons too, whatever the brand's control height; what
-     sets a height of its own, such as a checkbox or a list's row, keeps it */
+     sets a height of its own keeps it, such as a checkbox, a list's row, and
+     the navigation's and menus' items, which stay 32px */
   button,
   input,
   select,

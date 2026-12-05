@@ -969,14 +969,18 @@ test("a deployment's picture that is an SVG without a size of its own is measure
     .replace(/&/g, '\\u0026')
   await page.route(
     (url) => url.pathname === '/',
+    // Only the page itself: the webmail's own check for a newer build reads
+    // the live one
     (route) =>
-      route.fulfill({
-        contentType: 'text/html',
-        body: html.replace(
-          block,
-          (_, open, _old, close) => open + json + close
-        ),
-      })
+      route.request().resourceType() !== 'document'
+        ? route.fallback()
+        : route.fulfill({
+            contentType: 'text/html',
+            body: html.replace(
+              block,
+              (_, open, _old, close) => open + json + close
+            ),
+          })
   )
   await page.route('**/e2e-mark.svg', (route) =>
     route.fulfill({

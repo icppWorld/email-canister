@@ -82,28 +82,32 @@ test('a failed chunk ends the download with an error, and frees the mailbox', as
     mime: 'image/png',
     data: png(40, 30, [240, 240, 230]),
   })
-  const { context, page } = await signedIn(browser, USER_A)
-  await expect(page.locator('.app')).toHaveClass(/wallpaper cover on-light/)
-  await page.route('**/api/*/canister/*/*', (route) =>
-    callsTo(route.request(), 'mail_export_chunk')
-      ? route.abort('failed')
-      : route.fallback()
-  )
-  await downloadCopy(page)
-  // Below the bar, where the download shows
-  const error = page.locator('.notices').getByRole('alert')
-  await expect(error).toBeVisible({ timeout: 30_000 })
-  expect(await error.evaluate((e) => getComputedStyle(e).color)).toBe(
-    await roleColour(page, '--danger')
-  )
-  // On a panel of its own, as the page is
-  expect(
-    await error.evaluate((e) => getComputedStyle(e).backgroundColor)
-  ).not.toBe('rgba(0, 0, 0, 0)')
-  await expect(downloadStatus(page)).toHaveCount(0)
-  await noDownloadHeld()
-  await alice.mail_background_set({ kind: 0n, mime: '', data: [] })
-  await context.close()
+  // Taken off again also when a check fails, for the tests after this one
+  try {
+    const { context, page } = await signedIn(browser, USER_A)
+    await expect(page.locator('.app')).toHaveClass(/wallpaper cover on-light/)
+    await page.route('**/api/*/canister/*/*', (route) =>
+      callsTo(route.request(), 'mail_export_chunk')
+        ? route.abort('failed')
+        : route.fallback()
+    )
+    await downloadCopy(page)
+    // Below the bar, where the download shows
+    const error = page.locator('.notices').getByRole('alert')
+    await expect(error).toBeVisible({ timeout: 30_000 })
+    expect(await error.evaluate((e) => getComputedStyle(e).color)).toBe(
+      await roleColour(page, '--danger')
+    )
+    // On a panel of its own, as the page is
+    expect(
+      await error.evaluate((e) => getComputedStyle(e).backgroundColor)
+    ).not.toBe('rgba(0, 0, 0, 0)')
+    await expect(downloadStatus(page)).toHaveCount(0)
+    await noDownloadHeld()
+    await context.close()
+  } finally {
+    await alice.mail_background_set({ kind: 0n, mime: '', data: [] })
+  }
 })
 
 test('a chunk that fails once is read again', async ({ browser }) => {

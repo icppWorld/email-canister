@@ -72,7 +72,9 @@ const BAR = 48
 
 // The mean relative luminance of a part of the window, as the picture fills
 // it and is centred (background-size: cover), from a copy a few pixels
-// across; null when it cannot be read. The picture comes from this page's
+// across; null when it cannot be read, as for an SVG with only a viewBox in
+// a browser that gives it no size (Chromium gives it one of the viewBox's
+// shape, which cover scales as CSS does). The picture comes from this page's
 // own origin (the brand's files, or a data: URL), so its pixels can be read.
 type Area = { x: number; y: number; width: number; height: number }
 
