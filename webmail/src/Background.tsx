@@ -281,17 +281,28 @@ export function useBackgroundChoice(
   // Another sign-in starts from the default, rather than the last person's
   if (shown.backend !== backend)
     setShown({ backend, choice: { kind: 'default' } })
-  // Counts each sign-in's choices made, so that a read started before one is
-  // dropped, and a choice of another sign-in drops none
-  const choices = useRef(new WeakMap<Backend, number>())
+  // Each sign-in's own: the choices it has stored, so that a first read
+  // started before one is dropped; and its choices still being stored, one
+  // after another, so that the last one made is the one both shown and kept.
+  // Another sign-in's choices neither drop its read nor wait before its own.
+  const sessions = useRef(
+    new WeakMap<Backend, { made: number; queue: Promise<void> }>()
+  )
+  const session = useCallback((of: Backend) => {
+    let found = sessions.current.get(of)
+    if (!found) {
+      found = { made: 0, queue: Promise.resolve() }
+      sessions.current.set(of, found)
+    }
+    return found
+  }, [])
   useEffect(() => {
     if (!backend) return
     let current = true
-    const made = () => choices.current.get(backend) ?? 0
-    const before = made()
+    const before = session(backend).made
     backend.mail_background().then(
       (stored) => {
-        if (current && made() === before)
+        if (current && session(backend).made === before)
           setShown({ backend, choice: shownChoice(stored) })
       },
       () => {} // the default stays
@@ -299,11 +310,7 @@ export function useBackgroundChoice(
     return () => {
       current = false
     }
-  }, [backend])
-  // Choices are stored one after another, so the last one made is the one
-  // both shown and kept, even when the dialog was closed and opened again
-  // while one was being stored
-  const queue = useRef<Promise<void>>(Promise.resolve())
+  }, [backend, session])
   const store = useCallback(
     async (next: NewChoice) => {
       if (!backend) return
@@ -316,8 +323,7 @@ export function useBackgroundChoice(
         mime: next.kind === 'image' ? next.image.type : '',
         data: image,
       })
-      // Stored: a first read still on its way is older than this choice
-      choices.current.set(backend, (choices.current.get(backend) ?? 0) + 1)
+      session(backend).made += 1
       setShown((now) =>
         now.backend === backend
           ? {
@@ -330,15 +336,17 @@ export function useBackgroundChoice(
           : now
       )
     },
-    [backend]
+    [backend, session]
   )
   const choose = useCallback(
     (next: NewChoice) => {
-      const stored = queue.current.then(() => store(next))
-      queue.current = stored.catch(() => {})
+      if (!backend) return Promise.resolve()
+      const own = session(backend)
+      const stored = own.queue.then(() => store(next))
+      own.queue = stored.catch(() => {})
       return stored
     },
-    [store]
+    [backend, session, store]
   )
   return [shown.choice, choose]
 }

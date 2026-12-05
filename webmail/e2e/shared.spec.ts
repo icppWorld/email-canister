@@ -906,6 +906,10 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
 
   await page.reload()
   await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+  // The page's menus can reach past the panel's edge
+  expect(
+    await page.locator('.content').evaluate((e) => getComputedStyle(e).overflow)
+  ).toBe('visible')
   // On the picture, a row under the pointer still shows it is
   const row = page.locator('li.message-row', {
     hasText: 'Wallpaper sanderling',
