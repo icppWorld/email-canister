@@ -1333,11 +1333,6 @@ Lookup feed_mailbox(const std::string &token, int64_t &id, std::string &local) {
   return Lookup::Found;
 }
 
-// One VCALENDAR without METHOD (RFC 5545 3.4, 3.7), named and refreshed as
-// RFC 7986 5.1 and 5.7 say, with the VTIMEZONEs stored for its events
-// (3.2.19), each block folded anew (3.1). An event stored before
-// docs/protocols.md, D26 and D27, were fixed may lack a zone, a DTSTAMP or a
-// DTSTART.
 // An accepted invitation's text with the mailbox's own guest line, which it
 // keeps as the organizer sent it, as accepted (RFC 5545 3.2.12)
 static std::string accepted_by(const std::string &text,
@@ -1361,6 +1356,11 @@ static std::string accepted_by(const std::string &text,
   return out;
 }
 
+// One VCALENDAR without METHOD (RFC 5545 3.4, 3.7), named and refreshed as
+// RFC 7986 5.1 and 5.7 say, with the VTIMEZONEs stored for its events
+// (3.2.19), each block folded anew (3.1). An event stored before
+// docs/protocols.md, D26 and D27, were fixed may lack a zone, a DTSTAMP or a
+// DTSTART.
 std::optional<std::string> feed(sqlite3 *file, const std::string &name,
                                 int64_t now_seconds) {
   std::string out;

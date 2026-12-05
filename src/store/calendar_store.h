@@ -161,7 +161,8 @@ Lookup feed_mailbox(const std::string &token, int64_t &id, std::string &local);
 
 // The calendar as one iCalendar file, named `name`, with the events that end
 // after `now - k_feed_past_seconds`: the latest when they would not fit. An
-// invitation is in it once a member accepted it.
+// invitation is in it once a member accepted it, with the guest line of
+// `name`, the mailbox's address, as accepted.
 std::optional<std::string> feed(sqlite3 *file, const std::string &name,
                                 int64_t now_seconds);
 
