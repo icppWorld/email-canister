@@ -86,9 +86,10 @@ void test_background(MockIC &mock_ic) {
           "only a picture has a type and bytes");
     TRAPS(test, mail_background_set, choice(3), USER_C,
           "no such kind of background");
-    // The WebP above is still the one kept
-    expect(test, CALL(test, mail_background, "()", USER_C),
-           "\\57\\45\\42\\50"); // WEBP
+    // The WebP above is still the one kept, bytes and type
+    const std::string kept = CALL(test, mail_background, "()", USER_C);
+    expect(test, kept, "\\57\\45\\42\\50"); // WEBP
+    expect(test, kept, "mime = \"image/webp\"");
   }
   {
     const std::string test = "a picture holds at most 1 MiB";
