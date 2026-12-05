@@ -173,8 +173,6 @@ def test__an_answer_without_an_aligned_valid_signature_changes_nothing() -> None
     set_key("guest.example", "revoked", "v=DKIM1; k=rsa; p=")
     gone = signed(message(), selector="gone")
     set_key("guest.example", "gone", None)
-    testing = signed(message(), selector="testing")
-    set_key("guest.example", "testing", KEYS[("guest.example", "testing")][1] + "; t=y")
     for raw in [
         # Not signed
         message(),
@@ -190,11 +188,6 @@ def test__an_answer_without_an_aligned_valid_signature_changes_nothing() -> None
         # Its key revoked, or none at its name
         revoked,
         gone,
-        # Its domain testing DKIM (RFC 6376 3.6.1)
-        testing,
-        # A From that a bare LF starts, which only the MIME parser reads: the
-        # guest's, above the signed one of someone else at the domain
-        f"X-A: 1\nFrom: {GUEST}\r\n".encode() + signed(message("other@guest.example")),
     ]:
         deliver_raw(raw)
     assert not accepted()
@@ -214,6 +207,25 @@ def test__a_key_not_known_is_fetched_and_kept() -> None:
     # The parse waits for the fetch, which finds no such name on the internet
     deliver_raw(signature + raw)
     assert 'opt ""' in call("dev_dkim_cached", '("guest.example", "unknown")')
+    assert not accepted()
+
+
+@pytest.mark.parametrize("case", ["testing", "bare LF"])
+def test__a_signature_that_counts_for_nothing(case: str) -> None:
+    put_with_guests()
+    if case == "testing":
+        # Its domain testing DKIM (RFC 6376 3.6.1)
+        raw = signed(message(), selector="testing")
+        set_key(
+            "guest.example", "testing", KEYS[("guest.example", "testing")][1] + "; t=y"
+        )
+    else:
+        # A From that a bare LF starts, which only the MIME parser reads: the
+        # guest's, above the signed one of someone else at the domain
+        raw = f"X-A: 1\nFrom: {GUEST}\r\n".encode() + signed(
+            message("other@guest.example")
+        )
+    deliver_raw(raw)
     assert not accepted()
 
 
@@ -300,10 +312,17 @@ def doh_response(
 
 def test__the_transform_keeps_what_every_node_agrees_on() -> None:
     """RFC 8484 4.2: the answer of a DoH GET, read as RFC 1035 4.1 writes it"""
-    # Each record's strings joined (RFC 6376 3.6.2.2), sorted, one to a line
+    # The key record's strings joined (RFC 6376 3.6.2.2), other text left out
     assert transformed(
         200, doh_response(['"v=DKIM1; " "p=QUJD"', '"another record"'])
-    ) == (200, "another record\nv=DKIM1; p=QUJD")
+    ) == (200, "v=DKIM1; p=QUJD")
+    # v= is optional; a record with p= is a key where the others sort first
+    assert transformed(
+        200, doh_response(['"a; b"', '"k=rsa; p=QUJD"', '"v=spf1 -all"'])
+    ) == (200, "k=rsa; p=QUJD")
+    assert transformed(
+        200, doh_response(['"v=DKIM2; p=QUJD"', '"another record"'])
+    ) == (404, "")
     assert transformed(200, doh_response([], dns.rcode.NXDOMAIN)) == (404, "")
     assert transformed(200, doh_response([])) == (404, "")
     assert transformed(200, doh_response([], dns.rcode.SERVFAIL)) == (502, "")

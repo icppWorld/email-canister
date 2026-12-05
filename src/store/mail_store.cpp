@@ -282,7 +282,8 @@ static ingest::CalendarPart calendar_in(
     return {};
   const std::string sender = summary.sender_address;
   const auto signed_by_own = [&](const ingest::Reply &reply) {
-    if (wanted == nullptr || !worth_checking(reply)) return false;
+    if (wanted == nullptr || !worth_checking || !worth_checking(reply))
+      return false;
     const auto now_ns = static_cast<int64_t>(IC_API::time());
     dkim::KeyName missing;
     const dkim::Result result = dkim::verify(

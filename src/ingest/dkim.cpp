@@ -149,7 +149,8 @@ struct Field {
   std::string_view text;
 };
 
-// The header fields of the message and its body, or false when it has none
+// The header fields of the message and its body, or false when it has no
+// body or its header cannot be read as one
 bool split(std::string_view message, std::vector<Field> &fields,
            std::string_view &body) {
   size_t at = 0;
@@ -179,8 +180,8 @@ bool split(std::string_view message, std::vector<Field> &fields,
     fields.push_back({lower(trim(text.substr(0, colon))), text});
     at = end;
   }
-  body = {};
-  return !fields.empty();
+  // No blank line before a body: none of the mail read here
+  return false;
 }
 
 // RFC 6376 3.4.2: the name in lower case, the value unfolded, each run of
@@ -762,10 +763,19 @@ Answer txt_answer(uint64_t http_status, const std::vector<uint8_t> &dns) {
     }
     at += length;
   }
+  // The key record, where the name has other text too: a tag list with p=,
+  // and v=DKIM1 when it has v= (RFC 6376 3.6.1); the first of them, sorted
   std::sort(records.begin(), records.end());
-  out.status = records.empty() ? 404 : 200;
-  for (const std::string &record : records)
-    out.text += (out.text.empty() ? "" : "\n") + record;
+  out.status = 404;
+  for (const std::string &record : records) {
+    const std::optional<Tags> tags = tags_of(record);
+    if (!tags || tags->count("p") == 0) continue;
+    const auto version = tags->find("v");
+    if (version != tags->end() && version->second != "DKIM1") continue;
+    out.status = 200;
+    out.text = record;
+    break;
+  }
   return out;
 }
 

@@ -990,10 +990,14 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
 // A guest's REPLY (RFC 5546 3.2.3), later than their last by SEQUENCE, then
 // DTSTAMP (2.1.5 rules 2, 4), sets their PARTSTAT in the event that invites
 // them, which `organizer`, the mailbox's own address, organizes
-// The SEQUENCE of the event `reply` answers, when it is a member's event that
-// the mailbox organizes, as invite_of requires, and that invites the guest;
-// Failed when it cannot be read
-static std::variant<Applied, int64_t>
+// The event `reply` answers, when it is a member's event that the mailbox
+// organizes, as invite_of requires, and that invites the guest; Failed when it
+// cannot be read
+struct Answered {
+  std::string block;
+  int64_t sequence{0}; // the event's
+};
+static std::variant<Applied, Answered>
 answered_event(sqlite3 *file, const ingest::Reply &reply,
                const std::string &organizer) {
   if (is_invitation(reply.uid)) return Applied::Unchanged;
@@ -1022,12 +1026,12 @@ answered_event(sqlite3 *file, const ingest::Reply &reply,
       sequence = std::stoll(n);
   }
   if (!organized || !invited) return Applied::Unchanged;
-  return sequence;
+  return Answered{std::move(block), sequence};
 }
 
 bool may_apply_reply(sqlite3 *file, const ingest::Reply &reply,
                      const std::string &organizer) {
-  const std::variant<Applied, int64_t> event =
+  const std::variant<Applied, Answered> event =
       answered_event(file, reply, organizer);
   return !std::holds_alternative<Applied>(event) ||
          std::get<Applied>(event) == Applied::Failed;
@@ -1035,10 +1039,11 @@ bool may_apply_reply(sqlite3 *file, const ingest::Reply &reply,
 
 Applied apply_reply(sqlite3 *file, const ingest::Reply &reply,
                     const std::string &organizer, int64_t now_ns) {
-  const std::variant<Applied, int64_t> event =
+  const std::variant<Applied, Answered> event =
       answered_event(file, reply, organizer);
   if (const Applied *refused = std::get_if<Applied>(&event)) return *refused;
-  const int64_t sequence = std::get<int64_t>(event); // the event's
+  const std::string &block = std::get<Answered>(event).block;
+  const int64_t sequence = std::get<Answered>(event).sequence;
   // An answer to a version the event never had counts as one to the event as
   // it is, so that it holds back no answer to a later one
   const auto version =

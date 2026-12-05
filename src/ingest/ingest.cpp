@@ -102,19 +102,7 @@ IC_Task<void> fetch_key(dkim::KeyName name) {
   std::optional<dkim::Answer> first;
   for (int round = 0; !query.empty() && !first && round < 2; ++round)
     first = co_await ask_resolvers(query);
-  std::string record;
-  if (first && first->status == 200) {
-    // The DKIM record, where the name has other text too
-    size_t at = 0;
-    while (at <= first->text.size()) {
-      const size_t end =
-          std::min(first->text.find('\n', at), first->text.size());
-      const std::string line = first->text.substr(at, end - at);
-      if (record.empty() || line.rfind("v=DKIM1", 0) == 0) record = line;
-      if (line.rfind("v=DKIM1", 0) == 0) break;
-      at = end + 1;
-    }
-  }
+  const std::string record = first && first->status == 200 ? first->text : "";
   dkim::remember(name, record, static_cast<int64_t>(IC_API::time()));
 }
 
