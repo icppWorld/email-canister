@@ -92,7 +92,9 @@ function luminance(
   // Where the window's left edge and top lie on the picture
   const left = (w * scale - W) / 2 / scale
   const top = (h * scale - H) / 2 / scale
-  // A transparent part shows the page's own surface behind it
+  // A transparent part shows the page's own surface behind it; white if the
+  // canvas does not take that colour's notation
+  context.fillStyle = '#fff'
   context.fillStyle = getComputedStyle(document.body).backgroundColor
   context.fillRect(0, 0, 16, 16)
   try {
@@ -298,7 +300,11 @@ export function useBackgroundChoice(
       current = false
     }
   }, [backend])
-  const choose = useCallback(
+  // Choices are stored one after another, so the last one made is the one
+  // both shown and kept, even when the dialog was closed and opened again
+  // while one was being stored
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  const store = useCallback(
     async (next: NewChoice) => {
       if (!backend) return
       const image =
@@ -325,6 +331,14 @@ export function useBackgroundChoice(
       )
     },
     [backend]
+  )
+  const choose = useCallback(
+    (next: NewChoice) => {
+      const stored = queue.current.then(() => store(next))
+      queue.current = stored.catch(() => {})
+      return stored
+    },
+    [store]
   )
   return [shown.choice, choose]
 }

@@ -864,6 +864,11 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
   await expect(
     dialog.getByRole('button', { name: 'None', exact: true })
   ).toHaveAttribute('aria-pressed', 'true')
+  // Pressing it again keeps the default, which shows as None here
+  const alice = await asUser(USER_A, env.url, env.backend)
+  await dialog.getByRole('button', { name: 'None', exact: true }).click()
+  await page.waitForTimeout(1_500)
+  expect((await alice.mail_background()).kind).toBe(0n)
   // Anything but a JPEG, PNG or WebP is refused before it is read
   await pick(page, {
     name: 'x.svg',
@@ -889,7 +894,6 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
       getComputedStyle(e).getPropertyValue('--wallpaper-light')
     )
   ).toMatch(/^url\("data:image\/jpeg;base64,/)
-  const alice = await asUser(USER_A, env.url, env.backend)
   const stored = await alice.mail_background()
   expect(stored.kind).toBe(2n)
   expect(stored.mime).toBe('image/jpeg')
@@ -919,6 +923,16 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
       })
     )
     .toBe(true)
+  // At phone width the reader's bar lies in the panel, not on the picture:
+  // it keeps the brand's ink, with no halo
+  await page.setViewportSize({ width: 390, height: 844 })
+  await phoneOpenMail(page, 'Wallpaper sanderling')
+  const readerBar = page.locator('.reader > .toolbar.appbar')
+  await expect(readerBar).toBeVisible()
+  expect(await readerBar.evaluate((e) => getComputedStyle(e).textShadow)).toBe(
+    'none'
+  )
+  await page.setViewportSize({ width: 1280, height: 720 })
   // None, then Remove, which goes back to the default: none here
   await accountItem(page, 'Background…')
   await dialog.getByRole('button', { name: 'None', exact: true }).click()

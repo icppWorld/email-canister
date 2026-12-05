@@ -1728,25 +1728,25 @@ dialog.event-dialog::backdrop {
   }
 }
 .app.wallpaper nav.navigation,
-.app.wallpaper .appbar {
+.app.wallpaper .app-head .appbar {
   background: transparent;
   border: 0;
 }
 .app.wallpaper nav.navigation,
-.app.wallpaper .appbar,
+.app.wallpaper .app-head .appbar,
 .app.wallpaper .notices {
   color: var(--wall-ink);
   text-shadow:
     0 0 2px var(--wall-halo),
     0 0 8px var(--wall-halo);
 }
-.app.wallpaper .appbar-title span,
+.app.wallpaper .app-head .appbar-title span,
 .app.wallpaper nav.navigation .hint,
 .app.wallpaper .notices .error {
   color: inherit;
 }
 .app.wallpaper nav.navigation .icon,
-.app.wallpaper .appbar .icon {
+.app.wallpaper .app-head .appbar .icon {
   filter: drop-shadow(0 0 1.5px var(--wall-halo));
 }
 /* Hover and the page shown: a tint of the text's own colour, which shows on
@@ -1772,7 +1772,7 @@ dialog.event-dialog::backdrop {
 .app.wallpaper .mailboxes summary,
 .app.wallpaper .account summary,
 .app.wallpaper .menu-items,
-.app.wallpaper .appbar input {
+.app.wallpaper .app-head .appbar input {
   color: var(--ink);
   text-shadow: none;
 }

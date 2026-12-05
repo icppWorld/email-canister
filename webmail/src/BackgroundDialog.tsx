@@ -80,7 +80,9 @@ export function BackgroundDialog({
       aria-pressed={kind === pressed}
       ref={kind === pressed ? chosen : undefined}
       disabled={busy !== ''}
-      onClick={onClick}
+      // The choice in use stays as it is: the default kept as the default
+      // when it shows as None, for a picture the deployment adds later
+      onClick={kind === pressed ? undefined : onClick}
     >
       <span className="background-preview" style={preview}>
         {inside}
