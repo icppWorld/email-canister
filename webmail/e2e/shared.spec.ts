@@ -808,12 +808,12 @@ test('a send that ends after a new sign-in leaves the draft open then alone', as
 
 type Rgb = [number, number, number]
 
-// A PNG made here, as a photo from the person's device: each row of one
-// colour, the one given or the one it gives for that row
+// A PNG made here, as a photo from the person's device: of the colour
+// given, or the one it gives for each pixel
 function png(
   width: number,
   height: number,
-  colour: Rgb | ((y: number) => Rgb)
+  colour: Rgb | ((x: number, y: number) => Rgb)
 ) {
   const of = typeof colour === 'function' ? colour : () => colour
   const chunk = (type: string, data: Buffer) => {
@@ -828,12 +828,12 @@ function png(
   header.writeUInt32BE(width, 0)
   header.writeUInt32BE(height, 4)
   header.set([8, 2, 0, 0, 0], 8) // 8 bits, RGB
-  const row = (rgb: Rgb) =>
+  const row = (y: number) =>
     Buffer.concat([
       Buffer.from([0]),
-      Buffer.alloc(width * 3).map((_, i) => rgb[i % 3]),
+      Buffer.alloc(width * 3).map((_, i) => of(Math.floor(i / 3), y)[i % 3]),
     ])
-  const rows = Array.from({ length: height }, (_, y) => row(of(y)))
+  const rows = Array.from({ length: height }, (_, y) => row(y))
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', header),
@@ -918,11 +918,29 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
   await pick(page, {
     name: 'tower.png',
     mimeType: 'image/png',
-    buffer: png(400, 1200, (y) =>
+    buffer: png(400, 1200, (_, y) =>
       y >= 400 && y < 800 ? [10, 20, 40] : [240, 240, 230]
     ),
   })
   await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+  // Dark under the navigation but light under most of the bar along the
+  // top: neither white nor black text suits both, so the brand's ink stays
+  const shown = () =>
+    app(page).evaluate((e) =>
+      getComputedStyle(e).getPropertyValue('--wallpaper-light')
+    )
+  const tower = await shown()
+  await pick(page, {
+    name: 'shore.png',
+    mimeType: 'image/png',
+    buffer: png(320, 180, (x) => (x < 55 ? [10, 20, 40] : [240, 240, 230])),
+  })
+  await expect.poll(shown).not.toBe(tower)
+  await expect(app(page)).toHaveClass(/wallpaper cover/)
+  // Long enough for the new picture to load and be measured: until it is,
+  // it has no tone either
+  await page.waitForTimeout(1_500)
+  expect(await app(page).getAttribute('class')).not.toMatch(/on-dark|on-light/)
   await dialog
     .getByRole('button', { name: 'Remove your picture', exact: true })
     .click()

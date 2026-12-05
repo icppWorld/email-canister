@@ -437,7 +437,11 @@ export function App() {
   const [exporting, setExporting] = useState(false)
   // The picture behind the panels, which the person chooses for themself
   const [backgroundChoice, chooseBackground] = useBackgroundChoice(backend)
-  const back = useWallpaper(backgroundOf(backgroundChoice))
+  const back = useWallpaper(
+    backgroundOf(backgroundChoice),
+    // The navigation's width beside the page (styles.css)
+    docked ? 220 : rail ? 64 : 0
+  )
   const [choosingBackground, setChoosingBackground] = useState(false)
 
   // A reload of the webmail, from the banner of a newer one or the calendar

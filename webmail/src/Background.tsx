@@ -6,8 +6,10 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
 } from 'react'
 
@@ -36,57 +38,72 @@ const useDarkScheme = mediaQueryHook('(prefers-color-scheme: dark)')
 // black: where the two have the same contrast, about 4.6:1
 const DARK = 0.18
 
-// Whether the picture is dark where the navigation lies on it, which
-// decides the text drawn straight on it: light on a dark picture, the
-// brand's ink on a light one. Null until known, when it cannot be measured
-// (such as an SVG without a size of its own), and for a picture shown whole,
-// which lies on the brand's own surface.
-function useDarkPicture(url: string | undefined): boolean | null {
-  const [dark, setDark] = useState<{
+// The picture, once loaded, for its pixels to be measured
+function useLoadedImage(url: string | undefined): HTMLImageElement | null {
+  const [loaded, setLoaded] = useState<{
     url: string
-    dark: boolean | null
+    image: HTMLImageElement
   } | null>(null)
   useEffect(() => {
     if (!url) return
     let current = true
     const image = new Image()
     image.onload = () => {
-      if (!current) return
-      const measured = luminance(image)
-      setDark({ url, dark: measured === null ? null : measured < DARK })
+      if (current) setLoaded({ url, image })
     }
     image.src = url
     return () => {
       current = false
     }
   }, [url])
-  return dark && dark.url === url ? dark.dark : null
+  return loaded && loaded.url === url ? loaded.image : null
 }
 
-// The navigation's width beside the page (styles.css, .app.docked)
-const NAVIGATION = 220
+// The window's size, which decides where the picture lies under the text:
+// a string, so that it stays the same while the size does
+const subscribeResize = (changed: () => void) => {
+  window.addEventListener('resize', changed)
+  return () => window.removeEventListener('resize', changed)
+}
+const windowSize = () => `${window.innerWidth}x${window.innerHeight}`
 
-// The mean relative luminance of the part of the picture the navigation lies
-// on, as it fills the window and is centred (background-size: cover), from a
-// copy a few pixels across; null when it cannot be read. The picture comes
-// from this page's own origin (the brand's files, or a data: URL), so its
-// pixels can be read.
-function luminance(image: HTMLImageElement): number | null {
+// The height of the bar along the top (styles.css, .appbar)
+const BAR = 48
+
+// The mean relative luminance of a part of the window, as the picture fills
+// it and is centred (background-size: cover), from a copy a few pixels
+// across; null when it cannot be read. The picture comes from this page's
+// own origin (the brand's files, or a data: URL), so its pixels can be read.
+type Area = { x: number; y: number; width: number; height: number }
+
+function luminance(
+  image: HTMLImageElement,
+  part: Area,
+  W: number,
+  H: number
+): number | null {
   const { naturalWidth: w, naturalHeight: h } = image
   const canvas = document.createElement('canvas')
   canvas.width = 16
   canvas.height = 16
   const context = canvas.getContext('2d')
-  if (!context || !w || !h) return null
-  const W = Math.max(1, window.innerWidth)
-  const H = Math.max(1, window.innerHeight)
+  if (!context || !w || !h || part.width <= 0 || part.height <= 0) return null
   const scale = Math.max(W / w, H / h)
   // Where the window's left edge and top lie on the picture
   const left = (w * scale - W) / 2 / scale
   const top = (h * scale - H) / 2 / scale
-  const width = Math.min(W, NAVIGATION) / scale
   try {
-    context.drawImage(image, left, top, width, H / scale, 0, 0, 16, 16)
+    context.drawImage(
+      image,
+      left + part.x / scale,
+      top + part.y / scale,
+      part.width / scale,
+      part.height / scale,
+      0,
+      0,
+      16,
+      16
+    )
     const { data } = context.getImageData(0, 0, 16, 16)
     let sum = 0
     for (let i = 0; i < data.length; i += 4) {
@@ -102,34 +119,72 @@ function luminance(image: HTMLImageElement): number | null {
   }
 }
 
-// The class and variables .app takes for a background, or none without one.
-// The URLs are the brand's own paths, which brand.mjs allows only in plain
-// characters, or data: URLs in base64, so a quote cannot end the url() early.
-export function useWallpaper(background: Background | null): {
+// The picture's tone where text lies straight on it: the navigation beside
+// the page (navigation pixels wide, none on a phone) and the bar along the
+// top. Light text goes on a dark picture, dark text on a light one; where
+// the two parts differ, or a part cannot be measured (such as an SVG without
+// a size of its own), it is unknown and the brand's ink keeps its halo.
+function tone(
+  image: HTMLImageElement,
+  navigation: number,
+  size: string
+): 'dark' | 'light' | undefined {
+  const [W, H] = size.split('x').map((n) => Math.max(1, Number(n)))
+  const parts: Area[] = [{ x: 0, y: 0, width: W, height: Math.min(H, BAR) }]
+  if (navigation > 0)
+    parts.push({ x: 0, y: 0, width: Math.min(W, navigation), height: H })
+  const tones = parts.map((part) => {
+    const measured = luminance(image, part, W, H)
+    return measured === null ? null : measured < DARK ? 'dark' : 'light'
+  })
+  const first = tones[0]
+  return first && tones.every((t) => t === first) ? first : undefined
+}
+
+// The class and variables .app takes for a background, or none without one,
+// with navigation the width of the navigation beside the page. The URLs are
+// the brand's own paths, which brand.mjs allows only in plain characters, or
+// data: URLs in base64, so a quote cannot end the url() early.
+export function useWallpaper(
+  background: Background | null,
+  navigation: number
+): {
   className: string
   style?: CSSProperties
-  // The picture's tone where the navigation lies on it, once known
+  // The picture's tone where text lies on it, once known
   tone?: 'dark' | 'light'
 } {
   const dark = useDarkScheme()
-  const darkPicture = useDarkPicture(
+  const size = useSyncExternalStore(subscribeResize, windowSize)
+  const image = useLoadedImage(
     background?.fit === 'cover'
       ? dark
         ? background.dark
         : background.light
       : undefined
   )
+  const measured = useMemo(
+    () => (image ? tone(image, navigation, size) : undefined),
+    [image, navigation, size]
+  )
+  const light = background?.light
+  const darkUrl = background?.dark
+  // A picture's data: URL is large: its style is made once
+  const style = useMemo(
+    () =>
+      ({
+        '--wallpaper-light': `url("${light}")`,
+        '--wallpaper-dark': `url("${darkUrl}")`,
+      }) as CSSProperties,
+    [light, darkUrl]
+  )
   if (!background) return { className: '' }
-  const tone = darkPicture === null ? undefined : darkPicture ? 'dark' : 'light'
   return {
-    tone,
-    className: ['wallpaper', background.fit, tone && `on-${tone}`]
+    tone: measured,
+    className: ['wallpaper', background.fit, measured && `on-${measured}`]
       .filter(Boolean)
       .join(' '),
-    style: {
-      '--wallpaper-light': `url("${background.light}")`,
-      '--wallpaper-dark': `url("${background.dark}")`,
-    } as CSSProperties,
+    style,
   }
 }
 
@@ -238,7 +293,6 @@ export function useBackgroundChoice(
   const choose = useCallback(
     async (next: NewChoice) => {
       if (!backend) return
-      choices.current += 1
       const image =
         next.kind === 'image'
           ? new Uint8Array(await next.image.arrayBuffer())
@@ -248,6 +302,8 @@ export function useBackgroundChoice(
         mime: next.kind === 'image' ? next.image.type : '',
         data: image,
       })
+      // Stored: a first read still on its way is older than this choice
+      choices.current += 1
       setShown((now) =>
         now.backend === backend
           ? {
