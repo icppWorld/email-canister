@@ -1,7 +1,6 @@
 // The webmail tests of shared mailboxes and of several mailboxes per person.
 // Each spec file runs on a backend of its own (freshBackend in support.ts).
 
-import { crc32, deflateSync } from 'node:zlib'
 import { expect, test, type Page } from '@playwright/test'
 import { asUser } from './as_user'
 import { env } from './local'
@@ -35,6 +34,7 @@ import {
   openDrawer,
   openMail,
   phoneOpenMail,
+  png,
   principalOf,
   refreshList,
   roleColour,
@@ -806,42 +806,6 @@ test('a send that ends after a new sign-in leaves the draft open then alone', as
   await context.close()
 })
 
-type Rgb = [number, number, number]
-
-// A PNG made here, as a photo from the person's device: of the colour
-// given, or the one it gives for each pixel
-function png(
-  width: number,
-  height: number,
-  colour: Rgb | ((x: number, y: number) => Rgb)
-) {
-  const of = typeof colour === 'function' ? colour : () => colour
-  const chunk = (type: string, data: Buffer) => {
-    const length = Buffer.alloc(4)
-    length.writeUInt32BE(data.length)
-    const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
-    const crc = Buffer.alloc(4)
-    crc.writeUInt32BE(crc32(body))
-    return Buffer.concat([length, body, crc])
-  }
-  const header = Buffer.alloc(13)
-  header.writeUInt32BE(width, 0)
-  header.writeUInt32BE(height, 4)
-  header.set([8, 2, 0, 0, 0], 8) // 8 bits, RGB
-  const row = (y: number) =>
-    Buffer.concat([
-      Buffer.from([0]),
-      Buffer.alloc(width * 3).map((_, i) => of(Math.floor(i / 3), y)[i % 3]),
-    ])
-  const rows = Array.from({ length: height }, (_, y) => row(y))
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', header),
-    chunk('IDAT', deflateSync(Buffer.concat(rows))),
-    chunk('IEND', Buffer.alloc(0)),
-  ])
-}
-
 const backgroundDialog = (page: Page) =>
   page.getByRole('dialog', { name: 'Background' })
 const app = (page: Page) => page.locator('.app')
@@ -979,4 +943,76 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
   await expect(app(page)).not.toHaveClass(/wallpaper/)
   expect((await alice.mail_background()).kind).toBe(0n)
   await context.close()
+})
+
+test("on a phone, a deployment's picture that is an SVG without a size of its own is measured, so the bar's text is white on its dark", async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A)
+  try {
+    await expect(app(page)).not.toHaveClass(/wallpaper/)
+    // The deployment's settings with a picture, as brand.json's background
+    // would give it: a dark mark with no width or height, only a viewBox
+    const html = await page.evaluate(() =>
+      fetch('/', { cache: 'no-store' }).then((r) => r.text())
+    )
+    const block =
+      /(<script type="application\/json" id="settings">)(.*?)(<\/script>)/s
+    const found = block.exec(html)
+    if (!found) throw new Error('no settings block in the page')
+    const settings = JSON.parse(found[2])
+    settings.brand.background = {
+      light: '/e2e-mark.svg',
+      dark: '/e2e-mark.svg',
+      fit: 'cover',
+    }
+    const json = JSON.stringify(settings)
+      .replace(/</g, '\\u003c')
+      .replace(/>/g, '\\u003e')
+      .replace(/&/g, '\\u0026')
+    await page.route(
+      (url) => url.pathname === '/',
+      // Only the page itself: the webmail's own check for a newer build reads
+      // the live one
+      (route) =>
+        route.request().resourceType() !== 'document'
+          ? route.fallback()
+          : route.fulfill({
+              contentType: 'text/html',
+              body: html.replace(
+                block,
+                (_, open, _old, close) => open + json + close
+              ),
+            })
+    )
+    await page.route('**/e2e-mark.svg', (route) =>
+      route.fulfill({
+        contentType: 'image/svg+xml',
+        body:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
+          // In dark mode, which a picture can follow, a light mark
+          '<style>@media (prefers-color-scheme: dark) { rect { fill: #f4f0ff } }</style>' +
+          '<rect width="32" height="32" rx="8" fill="#1d1640"/>' +
+          '<circle cx="16" cy="16" r="7" fill="none" stroke="#f4f0ff" stroke-width="3"/>' +
+          '</svg>',
+      })
+    )
+    await page.reload()
+    // Beside the navigation the measure stays as released: of this SVG it
+    // reads the page's light surface
+    await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
+    // At phone width only the bar lies on it, measured as dark
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+    expect(
+      await page
+        .locator('.app-head .appbar')
+        .evaluate((e) => getComputedStyle(e).color)
+    ).toBe('rgb(255, 255, 255)')
+    // The same picture in dark mode is light, measured again in that mode
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
+  } finally {
+    await context.close()
+  }
 })

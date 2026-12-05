@@ -5,6 +5,7 @@
 // passkey sign-in on id.ai itself is checked by hand.
 
 import { createHash } from 'node:crypto'
+import { crc32, deflateSync } from 'node:zlib'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -648,4 +649,40 @@ export function freshBackend({ onboard = true } = {}): void {
     joinMailbox('alice', USER_A)
     joinMailbox('bob', USER_B)
   }
+}
+
+type Rgb = [number, number, number]
+
+// A PNG made here, as a photo from the person's device: of the colour
+// given, or the one it gives for each pixel
+export function png(
+  width: number,
+  height: number,
+  colour: Rgb | ((x: number, y: number) => Rgb)
+) {
+  const of = typeof colour === 'function' ? colour : () => colour
+  const chunk = (type: string, data: Buffer) => {
+    const length = Buffer.alloc(4)
+    length.writeUInt32BE(data.length)
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(crc32(body))
+    return Buffer.concat([length, body, crc])
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header.set([8, 2, 0, 0, 0], 8) // 8 bits, RGB
+  const row = (y: number) =>
+    Buffer.concat([
+      Buffer.from([0]),
+      Buffer.alloc(width * 3).map((_, i) => of(Math.floor(i / 3), y)[i % 3]),
+    ])
+  const rows = Array.from({ length: height }, (_, y) => row(y))
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.concat(rows))),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
 }

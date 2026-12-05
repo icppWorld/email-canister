@@ -69,10 +69,37 @@ const windowSize = () => `${window.innerWidth}x${window.innerHeight}`
 
 // The height of the bar along the top (styles.css, .appbar)
 const BAR = 48
+// The longest side of the copy of a whole picture that is measured
+const RASTER = 512
+
+// A copy of the whole picture, drawn at its own shape with its longest side
+// at most RASTER, once per picture: a phone's window resizes as its address
+// bar shows and hides. Drawn again in the other colour scheme, which an SVG
+// can follow. Null when it cannot be drawn.
+const copies = new WeakMap<
+  HTMLImageElement,
+  { dark: boolean; copy: HTMLCanvasElement | null }
+>()
+function wholeCopy(image: HTMLImageElement): HTMLCanvasElement | null {
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches
+  const kept = copies.get(image)
+  if (kept && kept.dark === dark) return kept.copy
+  const { naturalWidth: w, naturalHeight: h } = image
+  const k = Math.min(1, RASTER / Math.max(w, h))
+  const copy = document.createElement('canvas')
+  copy.width = Math.max(1, Math.round(w * k))
+  copy.height = Math.max(1, Math.round(h * k))
+  const context = copy.getContext('2d')
+  context?.drawImage(image, 0, 0, copy.width, copy.height)
+  copies.set(image, { dark, copy: context ? copy : null })
+  return context ? copy : null
+}
 
 // The mean relative luminance of a part of the window, as the picture fills
 // it and is centred (background-size: cover), from a copy a few pixels
-// across; null when it cannot be read. The picture comes from this page's
+// across; null when it cannot be read, as for an SVG with only a viewBox in
+// a browser that gives it no size (Chromium gives it one of the viewBox's
+// shape, which cover scales as CSS does). The picture comes from this page's
 // own origin (the brand's files, or a data: URL), so its pixels can be read.
 type Area = { x: number; y: number; width: number; height: number }
 
@@ -80,7 +107,8 @@ function luminance(
   image: HTMLImageElement,
   part: Area,
   W: number,
-  H: number
+  H: number,
+  whole: boolean
 ): number | null {
   const { naturalWidth: w, naturalHeight: h } = image
   const canvas = document.createElement('canvas')
@@ -98,12 +126,22 @@ function luminance(
   context.fillStyle = getComputedStyle(document.body).backgroundColor
   context.fillRect(0, 0, 16, 16)
   try {
+    // The part is cut from the picture. A browser draws nothing of a part
+    // cut from an SVG without a size of its own, such as a logo's mark, and
+    // the copy then shows the page's surface; with whole, the part is cut
+    // from a copy of the whole picture, drawn at its own shape first
+    const copy = whole ? wholeCopy(image) : undefined
+    if (copy === null) return null
+    const source = copy ?? image
+    // The copy's own scale on each axis, as its size is whole pixels
+    const kx = copy ? copy.width / w : 1
+    const ky = copy ? copy.height / h : 1
     context.drawImage(
-      image,
-      left + part.x / scale,
-      top + part.y / scale,
-      part.width / scale,
-      part.height / scale,
+      source,
+      (left + part.x / scale) * kx,
+      (top + part.y / scale) * ky,
+      (part.width / scale) * kx,
+      (part.height / scale) * ky,
       0,
       0,
       16,
@@ -127,8 +165,11 @@ function luminance(
 // The picture's tone where text lies straight on it: the navigation beside
 // the page (navigation pixels wide, none on a phone) and the bar along the
 // top. Light text goes on a dark picture, dark text on a light one; where
-// the two parts differ, or a part cannot be measured (such as an SVG without
-// a size of its own), it is mixed and the brand's ink keeps its halo.
+// the two parts differ, or a part cannot be measured, it is mixed and the
+// brand's ink keeps its halo. Only on a phone is the part cut from a copy of
+// the whole picture. Beside the navigation the measure stays as released,
+// which keeps that layout's look: of an SVG without a size of its own, such
+// as a logo's mark, it measures the page's surface.
 function tone(
   image: HTMLImageElement,
   navigation: number,
@@ -142,7 +183,7 @@ function tone(
   if (navigation > 0)
     parts.push({ x: 0, y: 0, width: Math.min(W, navigation), height: H })
   const tones = parts.map((part) => {
-    const measured = luminance(image, part, W, H)
+    const measured = luminance(image, part, W, H, navigation === 0)
     return measured === null ? null : measured < DARK ? 'dark' : 'light'
   })
   const first = tones[0]

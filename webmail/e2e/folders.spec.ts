@@ -881,6 +881,9 @@ test('a block whose reply is lost leaves the other senders blocked, and Undo lif
   }
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
+  // The Inbox first: a search made before its first page lands drops that
+  // page, so the list would stay empty while the search is held
+  await expect(messageRow(page, 'Wading')).toHaveCount(2)
   // While the search's reply is held, the Inbox shows, and its Wading rows
   // match too: the search has not landed until the list shows only those
   const searching = await hold(page, 'mail_search')

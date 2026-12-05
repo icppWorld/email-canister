@@ -1308,6 +1308,15 @@ button.fab {
 /* Touch: targets of at least 44px, with the row's box and star drawn as
    before, and a wider divider */
 @media (pointer: coarse) {
+  /* Fields and text buttons too, whatever the brand's control height. A
+     rule more specific than these keeps its own min-height: a checkbox's, a
+     list row's, and the navigation's and menus' items, which stay 32px */
+  button,
+  input,
+  select,
+  textarea {
+    min-height: max(var(--control-height), 44px);
+  }
   .pick-area {
     min-width: 44px;
     min-height: 44px;
@@ -1733,17 +1742,24 @@ dialog.event-dialog::backdrop {
   border: 0;
 }
 .app.wallpaper nav.navigation,
-.app.wallpaper .app-head .appbar,
-.app.wallpaper .notices {
+.app.wallpaper .app-head .appbar {
   color: var(--wall-ink);
   text-shadow:
     0 0 2px var(--wall-halo),
     0 0 8px var(--wall-halo);
 }
 .app.wallpaper .app-head .appbar-title span,
-.app.wallpaper nav.navigation .hint,
-.app.wallpaper .notices .error {
+.app.wallpaper nav.navigation .hint {
   color: inherit;
+}
+/* A download's progress and error lie on a panel of their own, as the page
+   does, so the error keeps its colour on any picture */
+.app.wallpaper .notices > p {
+  margin: 0 12px 8px 0;
+  border: 0;
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 15%);
 }
 .app.wallpaper nav.navigation .icon,
 .app.wallpaper .app-head .appbar .icon {
@@ -1808,7 +1824,8 @@ dialog.event-dialog::backdrop {
   background: var(--selected);
 }
 @media (max-width: 760px) {
-  .app.wallpaper .content {
+  .app.wallpaper .content,
+  .app.wallpaper .notices > p {
     margin: 0 8px 8px;
   }
 }
