@@ -14,8 +14,8 @@ import {
 } from 'react'
 
 import type { Backend, StoredBackground } from './api'
-import { mediaQueryHook } from './AppBar'
 import { deployment, type Background } from './settings'
+import { isDark, useDark } from './theme'
 
 // What the person chose: the deployment's picture, none, or their own image,
 // shown from a data: URL of the image's checked bytes, which the page's
@@ -31,8 +31,6 @@ export function backgroundOf(choice: Choice): Background | null {
     return { light: choice.url, dark: choice.url, fit: 'cover' }
   return deployment().brand.background
 }
-
-const useDarkScheme = mediaQueryHook('(prefers-color-scheme: dark)')
 
 // Below this mean luminance, white text reads better on the picture than
 // black: where the two have the same contrast, about 4.6:1
@@ -81,7 +79,7 @@ const copies = new WeakMap<
   { dark: boolean; copy: HTMLCanvasElement | null }
 >()
 function wholeCopy(image: HTMLImageElement): HTMLCanvasElement | null {
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches
+  const dark = isDark()
   const kept = copies.get(image)
   if (kept && kept.dark === dark) return kept.copy
   const { naturalWidth: w, naturalHeight: h } = image
@@ -203,7 +201,7 @@ export function useWallpaper(
   // The picture's tone where text lies on it, once known
   tone?: 'dark' | 'light'
 } {
-  const dark = useDarkScheme()
+  const dark = useDark()
   const size = useSyncExternalStore(subscribeResize, windowSize)
   const image = useLoadedImage(
     background?.fit === 'cover'

@@ -377,6 +377,13 @@ CREATE TABLE backgrounds(
   data BLOB -- the picture; null unless kind is 2
 );
 )sql",
+    // Version 6: whether each member's webmail is light or dark (theme_store.h)
+    R"sql(
+CREATE TABLE themes(
+  principal TEXT PRIMARY KEY,
+  theme INTEGER NOT NULL -- 1 light, 2 dark; no row follows the system
+);
+)sql",
 };
 
 // The control.db version that added each box's window

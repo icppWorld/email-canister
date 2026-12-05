@@ -109,6 +109,8 @@ const page = async (_local: string, request: { folder: bigint }) => ({
 
 // The background chosen since the page loaded: the default at first
 let background: StoredBackground = { kind: 0n, mime: '', data: [] }
+// The theme chosen since the page loaded: the system's at first
+let theme = 0n
 
 const answers: Partial<Backend> = {
   mail_me: async () => ({
@@ -146,6 +148,10 @@ const answers: Partial<Backend> = {
   mail_background: async () => background,
   mail_background_set: async (chosen) => {
     background = chosen
+  },
+  mail_theme: async () => theme,
+  mail_theme_set: async (chosen) => {
+    theme = chosen
   },
 }
 

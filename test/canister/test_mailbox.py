@@ -226,6 +226,8 @@ def test__every_admin_method_is_listed() -> None:
         "mail_me",
         "mail_background",
         "mail_background_set",
+        "mail_theme",
+        "mail_theme_set",
     }
 
 

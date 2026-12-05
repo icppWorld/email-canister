@@ -284,6 +284,12 @@ service : () -> {
     // Sets it. Only a member of a mailbox can, and it is deleted when they
     // are no longer a member of any.
     "mail_background_set" : (Background) -> ();
+    // Whether the caller's webmail is light or dark: 0 as the system is set,
+    // the default, 1 light, 2 dark
+    "mail_theme" : () -> (nat64) query;
+    // Sets it. Only a member of a mailbox can, and it is deleted when they
+    // are no longer a member of any.
+    "mail_theme_set" : (nat64) -> ();
 
     // A mailbox the caller is a member of, named by its local part first
     "mail_list" : (text, FolderRequest) -> (Page) query;

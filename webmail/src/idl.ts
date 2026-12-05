@@ -205,11 +205,13 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
   })
 
   return IDL.Service({
-    // Each mail_ method but mail_me, mail_background and
-    // mail_background_set names its mailbox first
+    // Each mail_ method but mail_me, mail_background, mail_background_set,
+    // mail_theme and mail_theme_set names its mailbox first
     mail_me: IDL.Func([], [Me], ['query']),
     mail_background: IDL.Func([], [Background], ['query']),
     mail_background_set: IDL.Func([Background], [], []),
+    mail_theme: IDL.Func([], [IDL.Nat64], ['query']),
+    mail_theme_set: IDL.Func([IDL.Nat64], [], []),
     mail_list: IDL.Func([IDL.Text, FolderRequest], [Page], ['query']),
     mail_get: IDL.Func([IDL.Text, IDL.Nat64], [FullMessage], ['query']),
     mail_search: IDL.Func([IDL.Text, SearchRequest], [Page], ['query']),

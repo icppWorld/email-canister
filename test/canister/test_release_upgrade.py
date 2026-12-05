@@ -305,6 +305,10 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
         or "75 70 67 72 61 64 65 64" in stored
         or "\\75\\70\\67\\72\\61\\64\\65\\64" in stored
     )
+    # control.db's version 6: a member's theme, which the last release lacks
+    assert re.search(r"\(0 : nat64\)", call("mail_theme", "()", USER_A))
+    assert call("mail_theme_set", "(2 : nat64)", USER_A) == "()"
+    assert re.search(r"\(2 : nat64\)", call("mail_theme", "()", USER_A))
     assert re.search(r"inbox_days = 7 :", mail("mail_retention", "alice", "()", USER_A))
     # Past the member's 7 days, not the default 30: the kept mail stays, the
     # rest moves to Trash

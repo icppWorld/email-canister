@@ -330,6 +330,10 @@ export type Backend = Named<Mailbox> & {
   mail_background(): Promise<StoredBackground>
   // Only a member of a mailbox can set it
   mail_background_set(background: StoredBackground): Promise<void>
+  // The caller's theme: 0 as the system is set, 1 light, 2 dark
+  mail_theme(): Promise<bigint>
+  // Only a member of a mailbox can set it
+  mail_theme_set(theme: bigint): Promise<void>
   admin_set_domain(domain: string): Promise<void>
   admin_set_bridge(bridge: Principal): Promise<void>
   admin_settings(): Promise<Settings>

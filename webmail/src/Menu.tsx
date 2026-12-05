@@ -1,5 +1,5 @@
 // A button, ⋮ unless given another, that opens a short list of buttons.
-// Choosing one, a click elsewhere (the message's frame included), focus moving
+// Choosing one but a toggle (aria-pressed), a click elsewhere (the message's frame included), focus moving
 // out, a change of width, or Escape closes it.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -92,7 +92,8 @@ export function Menu({
       <div
         className={fromLeft ? 'menu-items from-left' : 'menu-items'}
         onClick={(e) => {
-          if ((e.target as Element).closest('button')) close(true)
+          if ((e.target as Element).closest('button:not([aria-pressed])'))
+            close(true)
         }}
       >
         {children}

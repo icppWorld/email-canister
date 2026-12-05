@@ -6,6 +6,7 @@ import {
   type FramedBody,
   type PageStyle,
 } from './mime'
+import { useDark } from './theme'
 
 function readPageStyle(): PageStyle {
   const root = getComputedStyle(document.documentElement)
@@ -23,16 +24,12 @@ function readPageStyle(): PageStyle {
   }
 }
 
-// The brand's values for the current light or dark theme, read again when it changes
+// The brand's values for the current light or dark theme, read again when it
+// changes, by the member's choice or the system's setting
 function usePageStyle(): PageStyle {
-  const [page, setPage] = useState(readPageStyle)
-  useEffect(() => {
-    const dark = window.matchMedia('(prefers-color-scheme: dark)')
-    const update = () => setPage(readPageStyle())
-    dark.addEventListener('change', update)
-    return () => dark.removeEventListener('change', update)
-  }, [])
-  return page
+  const dark = useDark()
+  // The theme is on the page before `dark` changes: its values are read then
+  return useMemo(readPageStyle, [dark])
 }
 
 type Size = { width: number; height: number }

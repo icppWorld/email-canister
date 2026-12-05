@@ -35,6 +35,7 @@ import { Menu } from './Menu'
 import { Sent } from './Sent'
 import { deployment } from './settings'
 import { store, stored } from './storage'
+import { useDark, useThemeChoice, type Theme } from './theme'
 import {
   ToastBar,
   type ShownToast,
@@ -129,8 +130,8 @@ const remember = (principal: string, local: string) =>
 // icons, in this browser: 'yes' once folded by ☰, else it is open
 const FOLDED = 'navigation:folded'
 
-// The light and dark versions swap with the system setting, without script,
-// or follow the tone of the picture the navigation lies on
+// The light or dark version, as the page's theme is, or as the tone of the
+// picture the navigation lies on
 function Logo({
   large = false,
   on,
@@ -139,16 +140,14 @@ function Logo({
   on?: 'dark' | 'light'
 }) {
   const logo = deployment().brand.logo
+  const dark = useDark()
   if (!logo) return null
+  const tone = on ?? (dark ? 'dark' : 'light')
   return (
     <picture>
-      <source
-        media={on ? 'all' : '(prefers-color-scheme: dark)'}
-        srcSet={on === 'light' ? logo.light : logo.dark}
-      />
       <img
         className={large ? 'logo large' : 'logo'}
-        src={logo.light}
+        src={tone === 'dark' ? logo.dark : logo.light}
         // In the navigation, which shows no label beside it, the label names a
         // logo that has no alt of its own
         alt={logo.alt || (large ? '' : deployment().brand.label)}
@@ -266,15 +265,25 @@ function MailboxMenu({
   )
 }
 
+// The themes a member chooses from, in the account menu
+const THEME_CHOICES: [Theme, IconName, string][] = [
+  ['system', 'monitor', 'System'],
+  ['light', 'sun', 'Light'],
+  ['dark', 'moon', 'Dark'],
+]
+
 // The account, at the foot of the navigation: the address signed in to,
-// which opens a menu upward with the mailbox's usage, its export and the
-// release, then Sign out. In the folded rail, its initial alone.
+// which opens a menu upward with the mailbox's usage, its export, the
+// background and theme, and the release, then Sign out. In the folded rail,
+// its initial alone.
 function AccountMenu({
   address,
   usage,
   exportBusy,
   onExport,
   onBackground,
+  theme,
+  onTheme,
   onSignOut,
 }: {
   address: string
@@ -282,6 +291,8 @@ function AccountMenu({
   exportBusy: boolean
   onExport?: () => void // with a mailbox shown
   onBackground?: () => void // for a member of a mailbox
+  theme: Theme
+  onTheme?: (theme: Theme) => void // for a member of a mailbox
   onSignOut: () => void
 }) {
   return (
@@ -316,6 +327,21 @@ function AccountMenu({
             <Icon name="image" />
             Background…
           </button>
+        )}
+        {onTheme && (
+          // A toggle: the menu stays open on a choice (Menu.tsx)
+          <div className="theme-choice" role="group" aria-label="Theme">
+            {THEME_CHOICES.map(([value, icon, label]) => (
+              <button
+                key={value}
+                aria-pressed={theme === value}
+                onClick={() => onTheme(value)}
+              >
+                <Icon name={icon} />
+                {label}
+              </button>
+            ))}
+          </div>
         )}
         <p className="menu-note" data-testid="version">
           Webmail v{VERSION}
@@ -443,6 +469,8 @@ export function App() {
     docked ? 220 : rail ? 64 : 0
   )
   const [choosingBackground, setChoosingBackground] = useState(false)
+  // Light, dark or as the system is set, which the person chooses too
+  const [theme, chooseTheme] = useThemeChoice(backend)
 
   // A reload of the webmail, from the banner of a newer one or the calendar
   // that could not load, asks first while a message is being written or a
@@ -682,6 +710,15 @@ export function App() {
       // Only a member keeps one
       onBackground={
         me.mailboxes.length > 0 ? () => setChoosingBackground(true) : undefined
+      }
+      theme={theme}
+      onTheme={
+        me.mailboxes.length > 0
+          ? (next) =>
+              chooseTheme(next).catch((e) =>
+                notify({ text: `The theme could not be kept: ${errorText(e)}` })
+              )
+          : undefined
       }
       onSignOut={signOut}
     />

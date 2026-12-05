@@ -8,6 +8,7 @@
 #include "db.h"
 #include "ic_api.h"
 #include "mail_store.h"
+#include "theme_store.h"
 
 namespace {
 
@@ -176,8 +177,9 @@ std::string remove_member(const std::string &local,
   if (downloading_for(entry, principal) &&
       !export_thaw(entry.id, principal, entry.export_started_ns))
     return "could not end the member's download";
-  // Their background goes with their last mailbox
+  // Their background and theme go with their last mailbox
   if (!drop_orphan_backgrounds()) return "could not delete their background";
+  if (!drop_orphan_themes()) return "could not delete their theme";
   return "";
 }
 
