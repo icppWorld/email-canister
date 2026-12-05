@@ -990,6 +990,8 @@ test("on a phone, a deployment's picture that is an SVG without a size of its ow
         contentType: 'image/svg+xml',
         body:
           '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
+          // In dark mode, which a picture can follow, a light mark
+          '<style>@media (prefers-color-scheme: dark) { rect { fill: #f4f0ff } }</style>' +
           '<rect width="32" height="32" rx="8" fill="#1d1640"/>' +
           '<circle cx="16" cy="16" r="7" fill="none" stroke="#f4f0ff" stroke-width="3"/>' +
           '</svg>',
@@ -1007,6 +1009,9 @@ test("on a phone, a deployment's picture that is an SVG without a size of its ow
         .locator('.app-head .appbar')
         .evaluate((e) => getComputedStyle(e).color)
     ).toBe('rgb(255, 255, 255)')
+    // The same picture in dark mode is light, measured again in that mode
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
   } finally {
     await context.close()
   }

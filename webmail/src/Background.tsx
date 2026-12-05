@@ -74,10 +74,16 @@ const RASTER = 512
 
 // A copy of the whole picture, drawn at its own shape with its longest side
 // at most RASTER, once per picture: a phone's window resizes as its address
-// bar shows and hides. Null when it cannot be drawn.
-const copies = new WeakMap<HTMLImageElement, HTMLCanvasElement | null>()
+// bar shows and hides. Drawn again in the other colour scheme, which an SVG
+// can follow. Null when it cannot be drawn.
+const copies = new WeakMap<
+  HTMLImageElement,
+  { dark: boolean; copy: HTMLCanvasElement | null }
+>()
 function wholeCopy(image: HTMLImageElement): HTMLCanvasElement | null {
-  if (copies.has(image)) return copies.get(image) ?? null
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches
+  const kept = copies.get(image)
+  if (kept && kept.dark === dark) return kept.copy
   const { naturalWidth: w, naturalHeight: h } = image
   const k = Math.min(1, RASTER / Math.max(w, h))
   const copy = document.createElement('canvas')
@@ -85,7 +91,7 @@ function wholeCopy(image: HTMLImageElement): HTMLCanvasElement | null {
   copy.height = Math.max(1, Math.round(h * k))
   const context = copy.getContext('2d')
   context?.drawImage(image, 0, 0, copy.width, copy.height)
-  copies.set(image, context ? copy : null)
+  copies.set(image, { dark, copy: context ? copy : null })
   return context ? copy : null
 }
 
