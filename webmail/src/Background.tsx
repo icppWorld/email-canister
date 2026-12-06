@@ -248,15 +248,43 @@ export const UPLOAD_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const MAX_BYTES = 1024 * 1024
 // The longest side kept: enough for a large screen
 const MAX_SIDE = 2560
+// The shortest longest side tried, when a picture does not fit at a larger one
+const MIN_SIDE = 320
 // A file larger than this is not even decoded
 const MAX_FILE = 40 * 1024 * 1024
+
+// The type a picture's first bytes say it is, of those a person can upload,
+// for a file whose browser gives it none of them: the canister checks the
+// same bytes
+function sniffedType(head: Uint8Array): string {
+  const starts = (bytes: number[], at = 0) =>
+    bytes.every((b, i) => head[at + i] === b)
+  if (starts([0xff, 0xd8, 0xff])) return 'image/jpeg'
+  if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    return 'image/png'
+  // "RIFF", a length, then "WEBP"
+  if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8))
+    return 'image/webp'
+  return ''
+}
 
 // The picture as it is stored: scaled to at most MAX_SIDE on its longest
 // side and encoded again as JPEG, which also leaves out what the file says
 // besides its pixels, such as where a photo was taken. Lower qualities are
-// tried until it fits in MAX_BYTES.
+// tried until it fits in MAX_BYTES, then smaller sizes, each three quarters
+// of the one before, at the lower qualities.
 export async function prepareImage(file: File): Promise<Blob> {
-  if (!UPLOAD_TYPES.includes(file.type))
+  // A file whose browser gives no type, or a general one such as
+  // application/octet-stream, is known by its first bytes
+  let type = file.type
+  if (!UPLOAD_TYPES.includes(type)) {
+    try {
+      type = sniffedType(new Uint8Array(await file.slice(0, 12).arrayBuffer()))
+    } catch {
+      throw new Error('This file could not be read as a picture.')
+    }
+  }
+  if (!UPLOAD_TYPES.includes(type))
     throw new Error('Choose a JPEG, PNG or WebP picture.')
   if (file.size > MAX_FILE)
     throw new Error('This picture is too large: choose one under 40 MB.')
@@ -266,24 +294,35 @@ export async function prepareImage(file: File): Promise<Blob> {
   } catch {
     throw new Error('This file could not be read as a picture.')
   }
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-  const context = canvas.getContext('2d')
-  if (!context) throw new Error('This browser cannot prepare the picture.')
-  // A transparent picture lies on white, as JPEG has no transparency
-  context.fillStyle = '#fff'
-  context.fillRect(0, 0, canvas.width, canvas.height)
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-  bitmap.close()
-  for (const quality of [0.85, 0.75, 0.6, 0.45]) {
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/jpeg', quality)
-    )
-    if (blob && blob.size <= MAX_BYTES) return blob
+  try {
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('This browser cannot prepare the picture.')
+    let scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
+    // At a smaller size, only the qualities below what fitted no larger one
+    let qualities = [0.85, 0.75, 0.6, 0.45]
+    for (;;) {
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+      // A transparent picture lies on white, as JPEG has no transparency
+      context.fillStyle = '#fff'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+      for (const quality of qualities) {
+        const blob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob(resolve, 'image/jpeg', quality)
+        )
+        if (blob && blob.size <= MAX_BYTES) return blob
+      }
+      // A picture this small always fits, unless the browser cannot encode
+      if (Math.max(canvas.width, canvas.height) <= MIN_SIDE)
+        throw new Error('This picture could not be made small enough to keep.')
+      scale *= 0.75
+      qualities = [0.6, 0.45]
+    }
+  } finally {
+    bitmap.close()
   }
-  throw new Error('This picture could not be made small enough to keep.')
 }
 
 // What a choice saves: a picture of their own is the prepared image

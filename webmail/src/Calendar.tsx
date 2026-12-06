@@ -14,7 +14,7 @@ import {
 } from 'react'
 
 import { errorText, type CalendarEvent, type Mailbox } from './api'
-import { usePhone } from './AppBar'
+import { mediaQueryHook, usePhone } from './AppBar'
 import { attempt } from './batch'
 import { IconButton } from './Buttons'
 import { shown } from './format'
@@ -103,6 +103,43 @@ function anchorFor(view: View, d: Date): Date {
 
 // Midnight today
 const today = () => dayAfter(new Date(), 0)
+
+// Today's date, as dayKey gives it, which moves on at midnight, also when a
+// device that slept through it wakes
+function useToday(): string {
+  const [key, setKey] = useState(() => dayKey(new Date()))
+  useEffect(() => {
+    const check = () => setKey(dayKey(new Date()))
+    let timer = 0
+    const arm = () => {
+      const now = new Date()
+      timer = window.setTimeout(
+        () => {
+          check()
+          arm()
+        },
+        dayAfter(now, 1).getTime() - now.getTime() + 1_000
+      )
+    }
+    arm()
+    // A timer can wait through a computer's sleep, and a tab left in front
+    // is not shown again: the window's focus and a page shown from the
+    // back-forward cache check too
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('focus', check)
+    window.addEventListener('pageshow', check)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('focus', check)
+      window.removeEventListener('pageshow', check)
+    }
+  }, [])
+  return key
+}
+
+// Whether the page is used by touch, where a target is at least 44 pixels
+const useCoarse = mediaQueryHook('(pointer: coarse)')
 
 const monthTitle = (d: Date) =>
   d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
@@ -291,7 +328,7 @@ export function Calendar({
     return { items, byDay: days, cut }
   }, [events, range])
 
-  const todayKey = dayKey(new Date())
+  const todayKey = useToday()
   const inRange = (d: Date) => d >= range.start && d < range.end
   // Moves to the view's range of the day; the same range again loads nothing
   const goTo = (d: Date, next = view) =>
@@ -299,6 +336,14 @@ export function Calendar({
       const to = anchorFor(next, d)
       return to.getTime() === a.getTime() ? a : to
     })
+  // A view of today follows it to the next day at midnight: a month of
+  // today, not one whose grid only shows it among the next month's days
+  const [shownToday, setShownToday] = useState(todayKey)
+  if (shownToday !== todayKey) {
+    setShownToday(todayKey)
+    if (anchorFor(view, localDate(shownToday)).getTime() === anchor.getTime())
+      goTo(localDate(todayKey))
+  }
   // From the anchor as it is then, so clicks before a render each move
   const shift = (n: number) =>
     setAnchor((a) =>
@@ -350,10 +395,27 @@ export function Calendar({
   )
   const title = titleOf(view, anchor, range)
   const { unit, current } = VIEWS[view]
+  const heading = (
+    <h2 aria-live="polite" title={title}>
+      {title}
+    </h2>
+  )
+  const share = (
+    <IconButton
+      className="calendar-share"
+      label="Show in a calendar app"
+      icon="share"
+      onClick={() => setSharing(true)}
+    />
+  )
 
   return (
     <section className="calendar" aria-label="Calendar">
       <div className="toolbar calendar-bar">
+        {/* At phone width the title and the share button come first, on a
+            line of their own, in the tab order as on the screen */}
+        {phone && heading}
+        {phone && share}
         <IconButton
           label={`Previous ${unit}`}
           icon="chevronLeft"
@@ -369,9 +431,7 @@ export function Calendar({
           icon="chevronRight"
           onClick={() => shift(1)}
         />
-        <h2 aria-live="polite" title={title}>
-          {title}
-        </h2>
+        {!phone && heading}
         <div className="view-switch" role="group" aria-label="View">
           {(Object.keys(VIEWS) as View[]).map((v) => (
             <IconButton
@@ -391,12 +451,7 @@ export function Calendar({
           icon="plus"
           onClick={() => create(dayKey(focus()))}
         />
-        <IconButton
-          className="calendar-share"
-          label="Show in a calendar app"
-          icon="share"
-          onClick={() => setSharing(true)}
-        />
+        {!phone && share}
       </div>
       {error && (
         <div className="toolbar">
@@ -430,9 +485,12 @@ export function Calendar({
                 className={classes.join(' ')}
                 role="gridcell"
                 // A click on the day, but not on or beside one of its
-                // events, opens a new event on it; its number is the
-                // keyboard's way
+                // events, nor on the scrollbar of a crowded day, opens a new
+                // event on it; its number is the keyboard's way
                 onClick={(e) => {
+                  const day = e.currentTarget
+                  const x = e.clientX - day.getBoundingClientRect().left
+                  if (x >= day.clientLeft + day.clientWidth) return
                   if (!(e.target as Element).closest('button, li, ul'))
                     create(key)
                 }}
@@ -443,7 +501,7 @@ export function Calendar({
                   title="New event"
                   onClick={() => create(key)}
                 >
-                  {d.getDate()}
+                  <span className="day-number-text">{d.getDate()}</span>
                 </button>
                 {chips(key)}
               </div>
@@ -455,6 +513,7 @@ export function Calendar({
           view={view}
           label={title}
           days={range.days}
+          todayKey={todayKey}
           items={items}
           stale={stale}
           allDayChips={(key) => chips(key, acrossDays)}
@@ -506,6 +565,8 @@ export function Calendar({
 // takes there, in minutes, so that a short one can still be clicked
 const HOUR_PX = 48
 const MIN_MINUTES = 20
+// On a touch screen, 44 pixels
+const TOUCH_MINUTES = Math.ceil((44 / HOUR_PX) * 60)
 // The hour a week or a day opens at, or with today in it, the hour before now
 const FIRST_HOUR = 8
 const firstHour = (todayShown: boolean) =>
@@ -527,7 +588,7 @@ function segmentOf(o: Occurrence, day: Date): Segment | null {
 }
 
 // Events that overlap share their time's width, each in a lane of its own
-function lanesOf(segments: Segment[]): Placed[] {
+function lanesOf(segments: Segment[], least: number): Placed[] {
   const sorted = [...segments].sort((a, b) => a.from - b.from || b.to - a.to)
   const out: Placed[] = []
   let cluster: Placed[] = []
@@ -540,7 +601,7 @@ function lanesOf(segments: Segment[]): Placed[] {
     clusterEnd = -1
   }
   for (const s of sorted) {
-    const to = Math.max(s.to, s.from + MIN_MINUTES)
+    const to = Math.max(s.to, s.from + least)
     if (s.from >= clusterEnd) close()
     let lane = laneEnds.findIndex((end) => end <= s.from)
     if (lane < 0) {
@@ -597,6 +658,7 @@ function TimeGrid({
   view,
   label,
   days,
+  todayKey,
   items,
   stale,
   allDayChips,
@@ -607,6 +669,7 @@ function TimeGrid({
   view: View
   label: string
   days: Date[]
+  todayKey: string
   items: Occurrence[]
   stale: boolean
   allDayChips: (key: string) => ReactNode
@@ -614,16 +677,21 @@ function TimeGrid({
   onCreate: (date: string, hour?: number, allDay?: boolean) => void
   onShowDay: (d: Date) => void
 }) {
-  const todayKey = dayKey(new Date())
   const scroller = useRef<HTMLDivElement>(null)
   // Opens at the morning, or at the hour now on today, also after a move to
-  // another week or day
+  // another week or day; not at midnight, as today comes into the days shown
+  // or they follow it, which would scroll away from where the person is
   const first = dayKey(days[0])
   const todayShown = days.some((d) => dayKey(d) === todayKey)
+  const lastToday = useRef(todayKey)
   useLayoutEffect(() => {
-    if (scroller.current)
+    const midnight = lastToday.current !== todayKey
+    lastToday.current = todayKey
+    if (!midnight && scroller.current)
       scroller.current.scrollTop = firstHour(todayShown) * HOUR_PX
-  }, [first, view, todayShown])
+  }, [first, view, todayKey, todayShown])
+  // The least an event takes, in minutes
+  const least = useCoarse() ? TOUCH_MINUTES : MIN_MINUTES
 
   const placed = useMemo(() => {
     const timed = items.filter((o) => !acrossDays(o))
@@ -632,9 +700,13 @@ function TimeGrid({
         timed
           .map((o) => segmentOf(o, d))
           .filter((s): s is Segment => s !== null)
+          // Drawn at least `least` long, and so earlier at the end of the
+          // day, which it would otherwise run past
+          .map((s) => ({ ...s, from: Math.min(s.from, 24 * 60 - least) })),
+        least
       )
     )
-  }, [days, items])
+  }, [days, items, least])
   // The grid's sizes, for its style sheet
   const columns = {
     '--days': days.length,
@@ -715,7 +787,7 @@ function TimeGrid({
                 }}
               >
                 {placed[i].map((p, n) => {
-                  const height = Math.max(p.to - p.from, MIN_MINUTES)
+                  const height = Math.max(p.to - p.from, least)
                   const style = {
                     top: (p.from / 60) * HOUR_PX,
                     height: (height / 60) * HOUR_PX,

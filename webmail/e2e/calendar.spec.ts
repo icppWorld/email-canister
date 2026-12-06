@@ -4,7 +4,7 @@
 // fetched through the local HTTP gateway.
 // Each spec file runs on a backend of its own (freshBackend in support.ts).
 
-import { expect, type Page, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 import ICAL from 'ical.js'
 
 import { env } from './local'
@@ -19,6 +19,7 @@ import {
   refreshList,
   sentMessage,
   signedIn,
+  signedInPhone,
   USER_A,
   waitDrained,
 } from './support'
@@ -193,7 +194,9 @@ test('a week and a day show events by the hour, and the view is kept', async ({
 }) => {
   const { context, page } = await signedIn(browser, USER_A)
   await openCalendar(page)
-  const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  // Today as the test runs, not as the suite began
+  const today = new Date()
+  const day = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
   const timed = (start: string, end: string) => async (p: Page) => {
     await dialog(p).getByLabel('Start date').fill(day)
     await dialog(p).getByLabel('Start time').fill(start)
@@ -289,6 +292,18 @@ test("a phone opens on today's hours, with a header that fits and New event floa
   expect(height).toBeLessThan(lineHeight * 1.5)
   const bar = page.locator('.calendar-bar')
   expect(await bar.evaluate((b) => b.scrollWidth <= b.clientWidth)).toBe(true)
+  // The tab order is the screen's: the title and Show in a calendar app,
+  // on the first line, before the moves
+  const order = await bar.evaluate((b) =>
+    [...b.querySelectorAll('h2, button')].map(
+      (e) => e.getAttribute('aria-label') ?? e.tagName
+    )
+  )
+  expect(order.slice(0, 3)).toEqual([
+    'H2',
+    'Show in a calendar app',
+    'Previous day',
+  ])
   // New event floats at the bottom right, and opens on today
   const add = page.getByRole('button', { name: 'New event', exact: true })
   expect(await add.evaluate((b) => getComputedStyle(b).position)).toBe('fixed')
@@ -378,6 +393,236 @@ test('a click on a day, or on a day of a week, opens New event there', async ({
   await page.setViewportSize({ width: 390, height: 844 })
   await cell.first().click({ position: { x: 10, y: 40 } })
   await expect(dialog(page).getByLabel('Start date')).toHaveValue(twelfth)
+  await context.close()
+})
+
+test('on a touch screen the days, their names and the events are large enough to tap', async ({
+  browser,
+}) => {
+  const { context, page } = await signedInPhone(browser, USER_A, {
+    hasTouch: true,
+    isMobile: true,
+  })
+  await drawerItem(page, 'Calendar')
+  const today = new Date()
+  const day = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
+  const timed = (start: string, end: string) => async (p: Page) => {
+    await dialog(p).getByLabel('Start date').fill(day)
+    await dialog(p).getByLabel('Start time').fill(start)
+    await dialog(p).getByLabel('End time').fill(end)
+  }
+  await addEvent(page, 'Tap short', timed('10:00', '10:15'))
+  await addEvent(page, 'Tap next', timed('10:15', '10:30'))
+  await addEvent(page, 'Tap late', timed('23:40', '23:50'))
+  await addEvent(page, 'Tap holiday', async (p) => {
+    await dialog(p).getByLabel('Start date').fill(day)
+    await dialog(p).getByLabel('All day').check()
+  })
+  const tall = async (target: Locator, wide = false) => {
+    const box = await target.boundingBox()
+    if (!box) throw new Error('no target')
+    expect(box.height).toBeGreaterThanOrEqual(44)
+    if (wide) expect(box.width).toBeGreaterThanOrEqual(44)
+  }
+  const view = (name: string) => page.getByRole('button', { name, exact: true })
+  // A day: its all-day event, and its short events, each drawn 44px tall
+  // and so side by side, as they would overlap
+  await expect(view('Day')).toHaveAttribute('aria-pressed', 'true')
+  const grid = page.locator('.timegrid')
+  const short = grid.getByRole('button', { name: /Tap short/ })
+  const next = grid.getByRole('button', { name: /Tap next/ })
+  await tall(short)
+  await tall(next)
+  const [a, b] = [await short.boundingBox(), await next.boundingBox()]
+  expect(a && b && b.x >= a.x + a.width - 1).toBe(true)
+  // A short event at the end of the day is drawn up from its end, inside it
+  const late = await grid
+    .getByRole('button', { name: /Tap late/ })
+    .boundingBox()
+  const column = await grid.locator('.tg-column').boundingBox()
+  if (!late || !column) throw new Error('no late event or column')
+  expect(late.height).toBeGreaterThanOrEqual(44)
+  expect(late.y + late.height).toBeLessThanOrEqual(column.y + column.height + 1)
+  await tall(
+    grid.locator('.tg-all-day').getByRole('button', { name: /Tap holiday/ })
+  )
+  // A week: the days' names, which show a day
+  await view('Week').click()
+  await tall(grid.locator('.tg-day-head.today button'), true)
+  // On a phone narrower than seven of them, each no wider than its day: at
+  // 360 pixels a day is about 42 wide (at 320 the names' own text is wider)
+  await page.setViewportSize({ width: 360, height: 640 })
+  for (const head of await grid.locator('.tg-day-head').all()) {
+    const [cell, name] = [
+      await head.boundingBox(),
+      await head.locator('button').boundingBox(),
+    ]
+    if (!cell || !name) throw new Error('no day head')
+    expect(name.width).toBeLessThanOrEqual(cell.width + 0.5)
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  // A month: the days' numbers, and the events in the grid and below it
+  await view('Month').click()
+  await tall(month(page).locator('.day.today .day-number'), true)
+  // Today marked at the number's size, not the button's
+  const mark = await month(page)
+    .locator('.day.today .day-number-text')
+    .boundingBox()
+  expect(mark?.height).toBeLessThan(30)
+  // and at 320 pixels the days' numbers fit inside their days
+  await page.setViewportSize({ width: 320, height: 640 })
+  for (const day of await month(page).locator('.day').all()) {
+    const fits = await day.evaluate((d: HTMLElement) => {
+      const number = d.querySelector('.day-number') as HTMLElement
+      return number.offsetWidth <= d.clientWidth
+    })
+    expect(fits).toBe(true)
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await tall(month(page).getByRole('button', { name: /Tap holiday/ }))
+  await tall(
+    page
+      .getByLabel('Events this month')
+      .getByRole('button', { name: /Tap short/ })
+  )
+  await context.close()
+})
+
+test('a view of today follows it past midnight, and a day shown keeps where it is scrolled', async ({
+  browser,
+}) => {
+  const { context, page } = await signedInPhone(browser, USER_A)
+  // The page's clock, which the test moves on to midnight, from now
+  await page.clock.install()
+  await page.reload()
+  await drawerItem(page, 'Calendar')
+  const view = (name: string) => page.getByRole('button', { name, exact: true })
+  await expect(view('Day')).toHaveAttribute('aria-pressed', 'true')
+  const head = page.locator('.timegrid.day .tg-day-head')
+  await expect(head).toHaveClass(/today/)
+  // Tomorrow, scrolled to the afternoon
+  await page.getByRole('button', { name: 'Next day', exact: true }).click()
+  await expect(head).not.toHaveClass(/today/)
+  const scroller = page.locator('.tg-scroll')
+  // 10:00, within what a phone's day can scroll
+  const scrolled = await scroller.evaluate((s) => {
+    s.scrollTop = 10 * 48
+    return s.scrollTop
+  })
+  expect(scrolled).toBe(10 * 48)
+  // The replica refuses calls from a clock this far ahead: the loads after
+  // the move fail, which this test does not need
+  await page.route(/\/api\/v\d\/canister\//, (route) => route.abort())
+  const toMidnight = () =>
+    page.evaluate(() => {
+      const n = new Date()
+      return (
+        new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1).getTime() -
+        n.getTime()
+      )
+    })
+  const title = page.locator('.calendar-bar h2')
+  const shownDay = () =>
+    page.evaluate(() =>
+      new Date().toLocaleDateString(undefined, {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      })
+    )
+  // Midnight: the day shown is today now, and stays where it was scrolled
+  await page.clock.fastForward((await toMidnight()) + 5_000)
+  await expect(head).toHaveClass(/today/)
+  await expect(title).toHaveText(await shownDay())
+  expect(await scroller.evaluate((s) => s.scrollTop)).toBe(scrolled)
+  // The next midnight: the view of today moves on to the new day, and still
+  // keeps where it was scrolled
+  await page.clock.fastForward((await toMidnight()) + 5_000)
+  await expect(title).toHaveText(await shownDay())
+  await expect(head).toHaveClass(/today/)
+  expect(await scroller.evaluate((s) => s.scrollTop)).toBe(scrolled)
+  await context.close()
+})
+
+test("at midnight a month stays, whose grid only shows today among the month before's days", async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A)
+  await page.clock.install()
+  await page.reload()
+  await openCalendar(page)
+  const view = (name: string) => page.getByRole('button', { name, exact: true })
+  await expect(view('Month')).toHaveAttribute('aria-pressed', 'true')
+  // The replica refuses calls from a clock this far ahead
+  await page.route(/\/api\/v\d\/canister\//, (route) => route.abort())
+  // A month whose grid starts with at least two days of the month before:
+  // the clock goes to 10 seconds before the first of them ends
+  const { wait, month: next } = await page.evaluate(() => {
+    const now = new Date()
+    for (let m = 1; ; m++) {
+      const first = new Date(now.getFullYear(), now.getMonth() + m, 1)
+      const before = (first.getDay() + 6) % 7
+      if (before < 2) continue
+      const at = new Date(first.getFullYear(), first.getMonth(), 1 - before)
+      at.setHours(23, 59, 50)
+      // Not one already past, as in a month's last days
+      if (at.getTime() <= now.getTime()) continue
+      return {
+        wait: at.getTime() - now.getTime(),
+        month: first.toLocaleDateString(undefined, {
+          month: 'long',
+          year: 'numeric',
+        }),
+      }
+    }
+  })
+  // There, the month of today shows, and the next one is chosen
+  await page.clock.fastForward(wait)
+  await page.getByRole('button', { name: 'Next month', exact: true }).click()
+  const title = page.locator('.calendar-bar h2')
+  await expect(title).toHaveText(next)
+  // At midnight it stays: it is not the month of today
+  await page.clock.fastForward(20_000)
+  await page.waitForTimeout(500)
+  await expect(title).toHaveText(next)
+  await context.close()
+})
+
+test("a click on a crowded day's scrollbar opens nothing", async ({
+  browser,
+}) => {
+  const today = new Date()
+  const twelfth = new Date(today.getFullYear(), today.getMonth(), 12)
+  const date = `${twelfth.getFullYear()}${pad(twelfth.getMonth() + 1)}${pad(12)}`
+  for (let i = 0; i < 10; i++)
+    await putRaw(
+      `crowded-${i}`,
+      [
+        'DTSTAMP:20260101T000000Z',
+        `DTSTART;VALUE=DATE:${date}`,
+        `SUMMARY:Crowd ${i}`,
+      ],
+      twelfth,
+      new Date(today.getFullYear(), today.getMonth(), 13)
+    )
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  const cell = month(page).locator('.day', {
+    has: page.getByRole('button', { name: /Crowd 0/ }),
+  })
+  await expect(cell.getByRole('button', { name: /Crowd/ })).toHaveCount(10)
+  // The strip right of the day's content, where its scrollbar is drawn. The
+  // tests' Chrome draws none, so a wide right border stands in for it: a
+  // click there reaches the day itself, as one on its scrollbar does
+  const strip = await cell.evaluate((d: HTMLElement) => {
+    d.style.borderRightWidth = '16px'
+    const r = d.getBoundingClientRect()
+    return { x: r.left + d.clientLeft + d.clientWidth + 8, y: r.top + 40 }
+  })
+  await page.mouse.click(strip.x, strip.y)
+  await page.waitForTimeout(500)
+  await expect(dialog(page)).toHaveCount(0)
   await context.close()
 })
 

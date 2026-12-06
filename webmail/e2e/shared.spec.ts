@@ -949,6 +949,73 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
   await context.close()
 })
 
+test('a picture too detailed to fit at full size is kept smaller, and a file with no type is read by its bytes', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A)
+  const alice = await asUser(USER_A, env.url, env.backend)
+  await accountItem(page, 'Background…')
+  const dialog = backgroundDialog(page)
+  // Noise, which even the lowest quality leaves well over 1 MiB at 2560
+  // pixels: a smaller size is tried until it fits
+  const noise = (x: number, y: number): [number, number, number] => {
+    const h = Math.imul((x * 73_856_093) ^ (y * 19_349_663), 0x9e3779b1) >>> 0
+    return [h & 255, (h >>> 8) & 255, (h >>> 16) & 255]
+  }
+  await pick(page, {
+    name: 'static.png',
+    mimeType: 'image/png',
+    buffer: png(2560, 1440, noise),
+  })
+  await expect(
+    dialog.getByRole('button', { name: 'Your picture', exact: true })
+  ).toHaveAttribute('aria-pressed', 'true')
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  const kept = await alice.mail_background()
+  expect(kept.kind).toBe(2n)
+  expect(kept.mime).toBe('image/jpeg')
+  expect(kept.data.length).toBeGreaterThan(0)
+  expect(kept.data.length).toBeLessThanOrEqual(1024 * 1024)
+  // A file the browser gives no type, as one without a known extension:
+  // set on the field as the page sees it, as Playwright would give it a
+  // general type
+  const untyped = png(40, 30, [10, 20, 40])
+  await dialog.locator('input[type=file]').evaluate(
+    (input: HTMLInputElement, bytes: number[]) => {
+      const files = new DataTransfer()
+      files.items.add(new File([new Uint8Array(bytes)], 'night', { type: '' }))
+      input.files = files.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    },
+    [...untyped]
+  )
+  await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  // or a general one, as some file pickers give
+  await pick(page, {
+    name: 'picture',
+    mimeType: 'application/octet-stream',
+    buffer: png(40, 30, [240, 240, 230]),
+  })
+  await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  // and one whose bytes are no picture is still refused
+  await pick(page, {
+    name: 'notes',
+    mimeType: '',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+  })
+  await expect(dialog.getByRole('alert')).toHaveText(
+    'Choose a JPEG, PNG or WebP picture.'
+  )
+  await dialog
+    .getByRole('button', { name: 'Remove your picture', exact: true })
+    .click()
+  await expect(app(page)).not.toHaveClass(/wallpaper/)
+  expect((await alice.mail_background()).kind).toBe(0n)
+  await context.close()
+})
+
 // The theme the page shows: the member's choice, or the system's
 const rootTheme = (page: Page) =>
   page.evaluate(() => document.documentElement.dataset.theme ?? 'system')
