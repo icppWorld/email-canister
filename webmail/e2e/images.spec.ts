@@ -22,18 +22,22 @@ test.beforeAll(() => freshBackend())
 
 const ENGINES = { tag: '@engines' }
 
-// The images the test's sender serves, which the context answers and records
-async function imagesServed(context: BrowserContext): Promise<string[]> {
+// The images the test's sender serves, which the context answers, recording
+// each request and its referrer. On the context, which sees the sandboxed
+// frame's requests too.
+async function imagesServed(context: BrowserContext) {
   const requested: string[] = []
+  const referrers: (string | undefined)[] = []
   await context.route(/^https?:\/\/images\.example\.test\//, (route) => {
     requested.push(route.request().url())
+    referrers.push(route.request().headers()['referer'])
     return route.fulfill({
       contentType: 'image/png',
       headers: { 'Cache-Control': 'no-store' },
       body: Buffer.from(PIXEL, 'base64'),
     })
   })
-  return requested
+  return { requested, referrers }
 }
 
 // Images from the sender's servers tell the sender when the message was read:
@@ -73,18 +77,7 @@ test(
     deliver({ subject: 'Local murrelet', body: '<p>murrelet</p>' })
     await waitDrained()
     const { context, page } = await signedIn(browser, USER_A)
-    // On the context, which sees the sandboxed frame's requests too
-    const requested: string[] = []
-    const referrers: (string | undefined)[] = []
-    await context.route(/^https?:\/\/images\.example\.test\//, (route) => {
-      requested.push(route.request().url())
-      referrers.push(route.request().headers()['referer'])
-      return route.fulfill({
-        contentType: 'image/png',
-        headers: { 'Cache-Control': 'no-store' },
-        body: Buffer.from(PIXEL, 'base64'),
-      })
-    })
+    const { requested, referrers } = await imagesServed(context)
     const showImages = reader(page).getByRole('button', { name: 'Show images' })
     const picture = bodyOf(page).getByAltText('Remote pic')
     const local = bodyOf(page).getByAltText('Local pic')
@@ -174,6 +167,11 @@ for (const [word, body] of [
       '--i:\\75rl(https://images.example.test/linnet.png);background-image:var(--i)"></div>',
   ],
   [
+    'brambling',
+    `<p>brambling</p><div style='width:10px;height:10px;` +
+      `--i:${later('"', 'https://images.example.test/brambling.png')};background-image:var(--i)'></div>`,
+  ],
+  [
     'twite',
     `<p>twite</p><div style='width:10px;height:10px;background-image:${later('"', 'https://images.example.test/twite.png')}'></div>`,
   ],
@@ -190,7 +188,7 @@ for (const [word, body] of [
       deliver({ subject: `Parsed ${word}`, body })
       await waitDrained()
       const { context, page } = await signedIn(browser, USER_A)
-      const requested = await imagesServed(context)
+      const { requested } = await imagesServed(context)
       const showImages = reader(page).getByRole('button', {
         name: 'Show images',
       })
@@ -208,7 +206,7 @@ for (const [word, body] of [
 }
 
 // A message may name one of its own images many times: each is encoded once,
-// and only up to 8 MiB of data: addresses are made, so the tab does not
+// and only up to 32 MiB of data: addresses are made, so the tab does not
 // freeze. The references past that stay cid: addresses, which show nothing.
 test('an inline image named many times is shown without holding the reader up', async ({
   browser,
@@ -220,7 +218,7 @@ test('an inline image named many times is shown without holding the reader up', 
   ]).toString('base64')
   const references = 3000
   const embedded = Math.floor(
-    (8 * 1024 * 1024) / `data:image/png;base64,${image}`.length
+    (32 * 1024 * 1024) / `data:image/png;base64,${image}`.length
   )
   deliver({
     subject: 'Repeated wagtail',

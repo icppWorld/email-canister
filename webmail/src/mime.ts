@@ -77,11 +77,12 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 // At most this much of a message's inline images, as the data: addresses
-// they become, counted once for every reference. A message is under 2 MB, so
-// this takes each of its images four times over; past it, a reference stays a
+// they become, counted once for every reference, those the list then drops
+// among them, such as one in a comment. A message is under 2 MB, so this takes
+// each of its images about twelve times over; past it, a reference stays a
 // cid: address, which the frame does not load. Without a cap a message naming
 // one image many times would build a text too long for the tab.
-const MAX_INLINE_IMAGE_CHARS = 8 * 1024 * 1024
+const MAX_INLINE_IMAGE_CHARS = 32 * 1024 * 1024
 
 // Images the message carries itself, each encoded once however often it is
 // named. SVG is left out: it is a document format.
@@ -311,12 +312,16 @@ const REMOTE_URL = /^[\x00-\x20]*(https?:)?\/\//i
 // eslint-disable-next-line no-control-regex
 const REMOTE_SRCSET = /(^|,)[\x00-\x20]*(https?:)?\/\//i
 // The second run of spaces only after a quote: two runs side by side would
-// take time with the square of a long run's length, on a message's own text
-const REMOTE_CSS = /url\(\s*(['"]\s*)?(https?:)?\/\//i
-// An image-set()'s candidates, up to the end of its declaration, and one of
-// them that is remote: a string or a url()
-const IMAGE_SET = /image-set\(([^;}]*)/gi
-const REMOTE_CANDIDATE = /['"(]\s*(https?:)?\/\//i
+// take time with the square of a long run's length, on a message's own text.
+// A browser skips control characters too, which an escape can write.
+// eslint-disable-next-line no-control-regex
+const REMOTE_CSS = /url\([\x00-\x20]*(['"][\x00-\x20]*)?(https?:)?\/\//i
+// An image-set()'s candidates, its strings and url()s read whole, as a data:
+// address in one has a ";", and one of them that is remote
+const IMAGE_SET =
+  /image-set\(((?:"[^"]*"|'[^']*'|[^'"()]|\((?:"[^"]*"|'[^']*'|[^'"()])*\))*)/gi
+// eslint-disable-next-line no-control-regex
+const REMOTE_CANDIDATE = /['"(][\x00-\x20]*(https?:)?\/\//i
 // A CSS escape: up to six hex digits and one white space after them, a line
 // break, which a string drops, or any other character as itself
 const CSS_ESCAPE =
