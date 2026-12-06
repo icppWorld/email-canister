@@ -642,3 +642,28 @@ def test__a_member_s_add_fetches_a_key_not_known() -> None:
     assert "(true)" in add(uid)
     assert 'opt ""' in call("dev_dkim_cached", known)
     only_event()
+
+
+def test__a_member_s_add_of_a_cancel_fetches_no_key() -> None:
+    """It is refused whatever the signature says. It came while its sender
+    was blocked, so that its parse fetched no key either."""
+    mail("mail_block", "alice", f'("{ORGANIZER}")', USER_A)
+    cancel = ics("gone@sender.example", "Gone", method="CANCEL", sequence=1)
+    raw = invitation(cancel, "Called off")
+    deliver_raw(
+        dkim.sign(
+            raw,
+            b"cancel-unknown",
+            b"sender.example",
+            new_key()[0],
+            include_headers=SIGNED,
+        )
+        + raw,
+        "relay.example",
+    )
+    mail("mail_unblock", "alice", f'("{ORGANIZER}")', USER_A)
+    (uid,) = uids(found(USER_A, "Called off", folder=2))
+    move(uid, 0)
+    assert "no invitation the calendar can read" in add(uid)
+    known = '("sender.example", "cancel-unknown")'
+    assert "null" in call("dev_dkim_cached", known)

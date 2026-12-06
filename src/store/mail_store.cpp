@@ -553,11 +553,14 @@ std::optional<bool> add_invitation(const Mailbox &box, int64_t uid,
     invitation = calendar_in(summary, message.envelope_from).invitation;
     mime_summary_free(&summary);
   }
+  if (!invitation || invitation->cancel) {
+    refused = "the message has no invitation the calendar can read";
+    return false;
+  }
   // By its From domain when its signature vouched for it (docs/protocols.md,
   // D34): as the parse stored it, so that later updates find it, or by a
   // known key when the parse stored none
-  if (invitation &&
-      !ingest::delivered_by_own(invitation->sender, invitation->domain)) {
+  if (!ingest::delivered_by_own(invitation->sender, invitation->domain)) {
     const std::optional<std::string> brought = brought_invitation(box, uid);
     if (!brought) return std::nullopt;
     ingest::Invitation vouched = *invitation;
@@ -570,10 +573,6 @@ std::optional<bool> add_invitation(const Mailbox &box, int64_t uid,
             : stored_as(vouched, *brought))
       invitation = std::move(vouched);
     else if (wanted != nullptr && wanted->has_value()) return false;
-  }
-  if (!invitation || invitation->cancel) {
-    refused = "the message has no invitation the calendar can read";
-    return false;
   }
   const std::optional<bool> twin = signed_before(box.file, *invitation);
   if (!twin) return std::nullopt;
