@@ -271,11 +271,16 @@ function sniffedType(head: Uint8Array): string {
 // side and encoded again as JPEG, which also leaves out what the file says
 // besides its pixels, such as where a photo was taken. Lower qualities are
 // tried until it fits in MAX_BYTES, then smaller sizes, each three quarters
-// of the one before.
+// of the one before, at the lower qualities.
 export async function prepareImage(file: File): Promise<Blob> {
-  const type =
-    file.type ||
-    sniffedType(new Uint8Array(await file.slice(0, 12).arrayBuffer()))
+  let type = file.type
+  if (!type) {
+    try {
+      type = sniffedType(new Uint8Array(await file.slice(0, 12).arrayBuffer()))
+    } catch {
+      throw new Error('This file could not be read as a picture.')
+    }
+  }
   if (!UPLOAD_TYPES.includes(type))
     throw new Error('Choose a JPEG, PNG or WebP picture.')
   if (file.size > MAX_FILE)
@@ -291,6 +296,8 @@ export async function prepareImage(file: File): Promise<Blob> {
     const context = canvas.getContext('2d')
     if (!context) throw new Error('This browser cannot prepare the picture.')
     let scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
+    // At a smaller size, only the qualities below what fitted no larger one
+    let qualities = [0.85, 0.75, 0.6, 0.45]
     for (;;) {
       canvas.width = Math.max(1, Math.round(bitmap.width * scale))
       canvas.height = Math.max(1, Math.round(bitmap.height * scale))
@@ -298,7 +305,7 @@ export async function prepareImage(file: File): Promise<Blob> {
       context.fillStyle = '#fff'
       context.fillRect(0, 0, canvas.width, canvas.height)
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-      for (const quality of [0.85, 0.75, 0.6, 0.45]) {
+      for (const quality of qualities) {
         const blob = await new Promise<Blob | null>((resolve) =>
           canvas.toBlob(resolve, 'image/jpeg', quality)
         )
@@ -308,6 +315,7 @@ export async function prepareImage(file: File): Promise<Blob> {
       if (Math.max(canvas.width, canvas.height) <= MIN_SIDE)
         throw new Error('This picture could not be made small enough to keep.')
       scale *= 0.75
+      qualities = [0.6, 0.45]
     }
   } finally {
     bitmap.close()

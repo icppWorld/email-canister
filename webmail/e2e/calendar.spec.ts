@@ -419,6 +419,7 @@ test('on a touch screen the days, their names and the events are large enough to
   }
   await addEvent(page, 'Tap short', timed('10:00', '10:15'))
   await addEvent(page, 'Tap next', timed('10:15', '10:30'))
+  await addEvent(page, 'Tap late', timed('23:40', '23:50'))
   await addEvent(page, 'Tap holiday', async (p) => {
     await dialog(p).getByLabel('Start date').fill(day)
     await dialog(p).getByLabel('All day').check()
@@ -440,6 +441,14 @@ test('on a touch screen the days, their names and the events are large enough to
   await tall(next)
   const [a, b] = [await short.boundingBox(), await next.boundingBox()]
   expect(a && b && b.x >= a.x + a.width - 1).toBe(true)
+  // A short event at the end of the day is drawn up from its end, inside it
+  const late = await grid
+    .getByRole('button', { name: /Tap late/ })
+    .boundingBox()
+  const column = await grid.locator('.tg-column').boundingBox()
+  if (!late || !column) throw new Error('no late event or column')
+  expect(late.height).toBeGreaterThanOrEqual(44)
+  expect(late.y + late.height).toBeLessThanOrEqual(column.y + column.height + 1)
   await tall(
     grid.locator('.tg-all-day').getByRole('button', { name: /Tap holiday/ })
   )
@@ -501,19 +510,58 @@ test('a view of today follows it past midnight, and a day shown keeps where it i
   await expect(head).toHaveClass(/today/)
   await expect(title).toHaveText(await shownDay())
   expect(await scroller.evaluate((s) => s.scrollTop)).toBe(15 * 48)
-  // The next midnight: the view of today moves on to the new day
+  // The next midnight: the view of today moves on to the new day, and still
+  // keeps where it was scrolled
   await page.clock.fastForward((await toMidnight()) + 5_000)
   await expect(title).toHaveText(await shownDay())
   await expect(head).toHaveClass(/today/)
+  expect(await scroller.evaluate((s) => s.scrollTop)).toBe(15 * 48)
+  await context.close()
+})
+
+test("at midnight a month stays, whose grid only shows today among the month before's days", async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A)
+  await page.clock.install()
+  await page.reload()
+  await openCalendar(page)
+  const view = (name: string) => page.getByRole('button', { name, exact: true })
+  await expect(view('Month')).toHaveAttribute('aria-pressed', 'true')
+  // The replica refuses calls from a clock this far ahead
+  await page.route(/\/api\/v\d\/canister\//, (route) => route.abort())
+  // A month whose grid starts with at least two days of the month before:
+  // the clock goes to 10 seconds before the first of them ends
+  const { wait, month: next } = await page.evaluate(() => {
+    const now = new Date()
+    for (let m = 1; ; m++) {
+      const first = new Date(now.getFullYear(), now.getMonth() + m, 1)
+      const before = (first.getDay() + 6) % 7
+      if (before < 2) continue
+      const at = new Date(first.getFullYear(), first.getMonth(), 1 - before)
+      at.setHours(23, 59, 50)
+      return {
+        wait: at.getTime() - now.getTime(),
+        month: first.toLocaleDateString(undefined, {
+          month: 'long',
+          year: 'numeric',
+        }),
+      }
+    }
+  })
+  // There, the month of today shows, and the next one is chosen
+  await page.clock.fastForward(wait)
+  await page.getByRole('button', { name: 'Next month', exact: true }).click()
+  const title = page.locator('.calendar-bar h2')
+  await expect(title).toHaveText(next)
+  // At midnight it stays: it is not the month of today
+  await page.clock.fastForward(20_000)
+  await page.waitForTimeout(500)
+  await expect(title).toHaveText(next)
   await context.close()
 })
 
 test("a click on a crowded day's scrollbar opens nothing", async () => {
-  // A browser that draws scrollbars, which the tests' own hides
-  const drawn = await chromium.launch({
-    channel: 'chrome',
-    ignoreDefaultArgs: ['--hide-scrollbars'],
-  })
   const today = new Date()
   const twelfth = new Date(today.getFullYear(), today.getMonth(), 12)
   const date = `${twelfth.getFullYear()}${pad(twelfth.getMonth() + 1)}${pad(12)}`
@@ -528,29 +576,37 @@ test("a click on a crowded day's scrollbar opens nothing", async () => {
       twelfth,
       new Date(today.getFullYear(), today.getMonth(), 13)
     )
-  const { context, page } = await signedIn(drawn, USER_A, {
-    viewport: { width: 1280, height: 800 },
+  // A browser that draws scrollbars, which the tests' own hides; closed
+  // also when a step fails
+  const drawn = await chromium.launch({
+    channel: 'chrome',
+    ignoreDefaultArgs: ['--hide-scrollbars'],
   })
-  await openCalendar(page)
-  const cell = month(page).locator('.day', {
-    has: page.getByRole('button', { name: /Crowd 0/ }),
-  })
-  await expect(cell.getByRole('button', { name: /Crowd/ })).toHaveCount(10)
-  // Where its scrollbar is, right of its content
-  const bar = await cell.evaluate((d: HTMLElement) => {
-    const r = d.getBoundingClientRect()
-    return {
-      width: d.offsetWidth - d.clientLeft * 2 - d.clientWidth,
-      x: r.left + d.clientLeft + d.clientWidth + 2,
-      y: r.top + r.height / 2,
-    }
-  })
-  expect(bar.width).toBeGreaterThan(4)
-  await cell.dispatchEvent('click', { clientX: bar.x, clientY: bar.y })
-  await page.waitForTimeout(500)
-  await expect(dialog(page)).toHaveCount(0)
-  await context.close()
-  await drawn.close()
+  try {
+    const { page } = await signedIn(drawn, USER_A, {
+      viewport: { width: 1280, height: 800 },
+    })
+    await openCalendar(page)
+    const cell = month(page).locator('.day', {
+      has: page.getByRole('button', { name: /Crowd 0/ }),
+    })
+    await expect(cell.getByRole('button', { name: /Crowd/ })).toHaveCount(10)
+    // Where its scrollbar is, right of its content
+    const bar = await cell.evaluate((d: HTMLElement) => {
+      const r = d.getBoundingClientRect()
+      return {
+        width: d.offsetWidth - d.clientLeft * 2 - d.clientWidth,
+        x: r.left + d.clientLeft + d.clientWidth + 2,
+        y: r.top + r.height / 2,
+      }
+    })
+    expect(bar.width).toBeGreaterThan(4)
+    await cell.dispatchEvent('click', { clientX: bar.x, clientY: bar.y })
+    await page.waitForTimeout(500)
+    await expect(dialog(page)).toHaveCount(0)
+  } finally {
+    await drawn.close()
+  }
 })
 
 test('a calendar app subscribes at the private link', async ({ browser }) => {

@@ -104,7 +104,7 @@ function anchorFor(view: View, d: Date): Date {
 const today = () => dayAfter(new Date(), 0)
 
 // Today's date, as dayKey gives it, which moves on at midnight, also when a
-// phone that slept through it wakes
+// device that slept through it wakes
 function useToday(): string {
   const [key, setKey] = useState(() => dayKey(new Date()))
   useEffect(() => {
@@ -121,10 +121,17 @@ function useToday(): string {
       )
     }
     arm()
+    // A timer can wait through a computer's sleep, and a tab left in front
+    // is not shown again: the window's focus and a page shown from the
+    // back-forward cache check too
     document.addEventListener('visibilitychange', check)
+    window.addEventListener('focus', check)
+    window.addEventListener('pageshow', check)
     return () => {
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('focus', check)
+      window.removeEventListener('pageshow', check)
     }
   }, [])
   return key
@@ -328,11 +335,13 @@ export function Calendar({
       const to = anchorFor(next, d)
       return to.getTime() === a.getTime() ? a : to
     })
-  // A view that showed today follows it to the next day at midnight
+  // A view of today follows it to the next day at midnight: a month of
+  // today, not one whose grid only shows it among the next month's days
   const [shownToday, setShownToday] = useState(todayKey)
   if (shownToday !== todayKey) {
     setShownToday(todayKey)
-    if (inRange(localDate(shownToday))) goTo(localDate(todayKey))
+    if (anchorFor(view, localDate(shownToday)).getTime() === anchor.getTime())
+      goTo(localDate(todayKey))
   }
   // From the anchor as it is then, so clicks before a render each move
   const shift = (n: number) =>
@@ -669,15 +678,17 @@ function TimeGrid({
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   // Opens at the morning, or at the hour now on today, also after a move to
-  // another week or day; not again when today comes into the days shown at
-  // midnight, which would scroll away from where the person is
+  // another week or day; not at midnight, as today comes into the days shown
+  // or they follow it, which would scroll away from where the person is
   const first = dayKey(days[0])
   const todayShown = days.some((d) => dayKey(d) === todayKey)
+  const lastToday = useRef(todayKey)
   useLayoutEffect(() => {
-    if (scroller.current)
+    const midnight = lastToday.current !== todayKey
+    lastToday.current = todayKey
+    if (!midnight && scroller.current)
       scroller.current.scrollTop = firstHour(todayShown) * HOUR_PX
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [first, view])
+  }, [first, view, todayKey, todayShown])
   // The least an event takes, in minutes
   const least = useCoarse() ? TOUCH_MINUTES : MIN_MINUTES
 
@@ -687,7 +698,10 @@ function TimeGrid({
       lanesOf(
         timed
           .map((o) => segmentOf(o, d))
-          .filter((s): s is Segment => s !== null),
+          .filter((s): s is Segment => s !== null)
+          // Drawn at least `least` long, and so earlier at the end of the
+          // day, which it would otherwise run past
+          .map((s) => ({ ...s, from: Math.min(s.from, 24 * 60 - least) })),
         least
       )
     )
