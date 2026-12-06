@@ -171,6 +171,19 @@ for (const [word, body] of [
     `<p>brambling</p><div style='width:10px;height:10px;` +
       `--i:${later('"', 'https://images.example.test/brambling.png')};background-image:var(--i)'></div>`,
   ],
+  // A control character, as an escape writes it, before the address
+  [
+    'chaffinch',
+    `<p>chaffinch</p><div style="width:10px;height:10px;background:url('\\1 https://images.example.test/chaffinch.png')"></div>`,
+  ],
+  // A style sheet with an @import, which never loads in the parsed copy the
+  // reader checks
+  [
+    'redpoll',
+    '<style>@import url(https://ahead.example.test/fonts.css);' +
+      'div.r{background:url(https://images.example.test/redpoll.png)}</style>' +
+      '<p>redpoll</p><div class="r" style="width:10px;height:10px"></div>',
+  ],
   [
     'twite',
     `<p>twite</p><div style='width:10px;height:10px;background-image:${later('"', 'https://images.example.test/twite.png')}'></div>`,

@@ -316,10 +316,7 @@ const REMOTE_SRCSET = /(^|,)[\x00-\x20]*(https?:)?\/\//i
 // A browser skips control characters too, which an escape can write.
 // eslint-disable-next-line no-control-regex
 const REMOTE_CSS = /url\([\x00-\x20]*(['"][\x00-\x20]*)?(https?:)?\/\//i
-// An image-set()'s candidates, its strings and url()s read whole, as a data:
-// address in one has a ";", and one of them that is remote
-const IMAGE_SET =
-  /image-set\(((?:"[^"]*"|'[^']*'|[^'"()]|\((?:"[^"]*"|'[^']*'|[^'"()])*\))*)/gi
+// A remote image-set() candidate: a string or a url()
 // eslint-disable-next-line no-control-regex
 const REMOTE_CANDIDATE = /['"(][\x00-\x20]*(https?:)?\/\//i
 // A CSS escape: up to six hex digits and one white space after them, a line
@@ -345,22 +342,53 @@ function unescapeCss(css: string): string {
   )
 }
 
+// The candidates of each image-set(), read as CSS reads them: strings and
+// comments whole, an escaped character as no quote or bracket, and brackets
+// to any depth. Each character is read once.
+function imageSetCandidates(css: string): string[] {
+  const found: string[] = []
+  const start = /image-set\(/gi
+  for (let match = start.exec(css); match; match = start.exec(css)) {
+    let i = start.lastIndex
+    let depth = 1
+    let quote = ''
+    for (; i < css.length && depth > 0; i++) {
+      const c = css[i]
+      if (c === '\\') i++
+      else if (quote) quote = c === quote ? '' : quote
+      else if (c === '"' || c === "'") quote = c
+      else if (c === '/' && css[i + 1] === '*') {
+        const end = css.indexOf('*/', i + 2)
+        i = end < 0 ? css.length : end + 1
+      } else if (c === '(') depth++
+      else if (c === ')') depth--
+    }
+    found.push(css.slice(start.lastIndex, i))
+    start.lastIndex = i
+  }
+  return found
+}
+
 function remoteCss(css: string): boolean {
-  const text = unescapeCss(css)
   return (
-    REMOTE_CSS.test(text) ||
-    Array.from(text.matchAll(IMAGE_SET)).some(([, candidates]) =>
-      REMOTE_CANDIDATE.test(candidates)
+    REMOTE_CSS.test(unescapeCss(css)) ||
+    imageSetCandidates(css).some((candidates) =>
+      REMOTE_CANDIDATE.test(unescapeCss(candidates))
     )
   )
 }
 
-// A style sheet as the browser parsed it, or as written if it did not
+// A style sheet as the browser parsed it, or as written if it did not. One
+// engine refuses to list the rules of a sheet whose @import has not loaded,
+// which in a parsed document it never does.
 function styleSheetText(style: HTMLStyleElement): string {
-  const rules = style.sheet?.cssRules
-  return rules
-    ? Array.from(rules, (rule) => rule.cssText).join('\n')
-    : (style.textContent ?? '')
+  try {
+    const rules = style.sheet?.cssRules
+    if (rules) return Array.from(rules, (rule) => rule.cssText).join('\n')
+  } catch {
+    // read as written
+  }
+  return style.textContent ?? ''
 }
 
 function hasRemoteImages(doc: Document): boolean {
