@@ -150,6 +150,12 @@ def test__empty_summary(live: ModuleType, ics: str, empty: bool) -> None:
         ),
         ("ATTENDEE;PARTSTAT=DECLINED:mailto:one@b.example", "two@b.example", None),
         ("ATTENDEE:mailto:two@b.example", "two@b.example", None),
+        # A colon and a semicolon inside a quoted value (RFC 5545 3.1)
+        (
+            'ATTENDEE;CN="Doe: J; x";PARTSTAT=TENTATIVE:mailto:two@b.example',
+            "two@b.example",
+            "TENTATIVE",
+        ),
         ("ORGANIZER;PARTSTAT=ACCEPTED:mailto:two@b.example", "two@b.example", None),
     ],
 )
@@ -301,6 +307,7 @@ class FakeIcp:  # pylint: disable=too-few-public-methods
         self.fails = fails
         self.calendars: Dict[str, List[Dict[str, Any]]] = {}
         self.calls: List[Tuple[str, str]] = []
+        self.sent: List[Dict[str, Any]] = []
 
     def call(self, dep: Any, method: str, args: str, query: bool = False) -> Any:
         del query
@@ -314,6 +321,15 @@ class FakeIcp:  # pylint: disable=too-few-public-methods
             uid = self.live.parse_candid(args)[1]
             self.calendars[dep.name] = [i for i in items if i["uid"] != uid]
             return True
+        if method == "mail_send":
+            request = self.live.parse_candid(args)[1]
+            self.sent.append(request)
+            return len(self.sent)
+        if method == "mail_list":
+            return {
+                "items": [{"subject": m["subject"], "state": 1} for m in self.sent],
+                "cursor": None,
+            }
         if method == "mail_cal_put":
             request = self.live.parse_candid(args)[1]
             items.append(
@@ -429,3 +445,17 @@ def test__each_run_starts_its_events_in_a_minute_of_its_own(
         starts.append(c.starts)
         assert all(start % 60 == live.MARK for start in c.starts.values())
     assert not set(starts[0].values()) & set(starts[1].values())
+
+
+def test__each_message_sent_has_a_client_id_of_its_own(
+    live: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The canister sends one message per client_id: a second send under the
+    first's would never leave"""
+    monkeypatch.setattr(live, "SETTLE_S", 0)
+    icp = FakeIcp(live)
+    c = checks(live, icp)
+    for what in ("D30 cancel", "D7 later version"):
+        c.send(c.guest, c.test, what, live.calendar("REPLY", "BEGIN:VEVENT"))
+    ids = [m["client_id"] for m in icp.sent]
+    assert len(set(ids)) == 2

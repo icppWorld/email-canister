@@ -186,7 +186,7 @@ function newFields(date: string, hour = 9, allDay = false): EventFields {
 function invitationText({ invitation }: EventFields): string | undefined {
   if (!invitation) return undefined
   const { sender, state } = invitation
-  return `Invitation from ${shown(sender)}, ${state === 'accepted' ? 'accepted' : 'not answered'}.`
+  return `Invitation from ${sender}, ${state === 'accepted' ? 'accepted' : 'not answered'}.`
 }
 
 function chipClass({ allDay, invitation }: EventFields): string {

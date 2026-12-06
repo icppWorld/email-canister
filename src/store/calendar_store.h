@@ -138,8 +138,8 @@ bool may_apply_reply(sqlite3 *file, const ingest::Reply &reply,
                      const std::string &organizer);
 
 // Records a guest's answer to the member's event it is about, and writes it
-// into the event's block, in the caller's write: the answer's ORGANIZER and the
-// event's must be `organizer`, the mailbox's own address, and the event must
+// into the event's block, in the caller's write: the event's ORGANIZER, and the
+// answer's when it names one, must be `organizer`, the mailbox's own address, and the event must
 // name the guest as an
 // ATTENDEE. An answer no later than the last one recorded, by SEQUENCE and
 // then DTSTAMP, changes nothing. A block the answers would make too large

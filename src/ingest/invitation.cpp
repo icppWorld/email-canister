@@ -877,7 +877,6 @@ reply_of(const Component &calendar, const std::string &sender,
   // The organizer it answers (RFC 5546 3.2.3), which must be the mailbox: a
   // signed answer sent on to another mailbox changes nothing there
   out.organizer = address_of(event->line("ORGANIZER"));
-  if (out.organizer.empty()) return std::nullopt;
   out.stamp = at->seconds;
   // The version answered, which orders a guest's answers before their DTSTAMP
   // does (RFC 5546 2.1.5)
@@ -899,8 +898,11 @@ reply_of(const Component &calendar, const std::string &sender,
       return std::nullopt;
   }
   if (out.answer.empty()) return std::nullopt;
-  // The originator (RFC 6047 3) last: a signature may need its key fetched
-  if (!delivered_by_own(sender, domain) && !signed_by_own(out))
+  // The originator (RFC 6047 3) last: a signature may need its key fetched.
+  // A signed answer names its organizer, so that one sent on to another
+  // mailbox cannot count there (docs/protocols.md, D11).
+  if (!delivered_by_own(sender, domain) &&
+      (out.organizer.empty() || !signed_by_own(out)))
     return std::nullopt;
   return out;
 }

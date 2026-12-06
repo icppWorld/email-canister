@@ -53,6 +53,10 @@ from .test_invitation import clean  # pylint: disable=unused-import
 from .test_mailbox import USER_A, principal_of
 
 GUEST = "guest@guest.example"
+# The fields a signature must cover besides From: those that say how the body
+# is read, signed even where absent, as a signer may
+BODY_FIELDS = [b"mime-version", b"content-type", b"content-transfer-encoding"]
+SIGNED = [b"from", b"to", b"subject", b"date", b"message-id", *BODY_FIELDS]
 MESSAGES = itertools.count(1)
 
 
@@ -133,6 +137,7 @@ def signed(
     domain: str = "guest.example",
     selector: str = "s1",
     how: Tuple[bytes, bytes] = (b"relaxed", b"relaxed"),
+    fields: Optional[List[bytes]] = None,
 ) -> bytes:
     signature: bytes = dkim.sign(
         raw,
@@ -140,7 +145,7 @@ def signed(
         domain.encode(),
         key_of(domain, selector),
         canonicalize=how,
-        include_headers=[b"from", b"to", b"subject", b"date", b"message-id"],
+        include_headers=SIGNED if fields is None else fields,
     )
     return signature + raw
 
@@ -203,6 +208,10 @@ def test__an_answer_without_an_aligned_valid_signature_changes_nothing() -> None
         signed(message()).replace(b"Accepted: Party", b"Accepted: Parti"),
         # A second From, above the one signed
         b"From: guest@guest.example\r\n" + signed(message()),
+        # Without its Content-Type or MIME-Version signed, which could be
+        # replaced to read the same body as other parts
+        signed(message(), fields=[f for f in SIGNED if f != b"content-type"]),
+        signed(message(), fields=[f for f in SIGNED if f != b"mime-version"]),
         # Its key revoked, or none at its name
         revoked,
         gone,
@@ -224,7 +233,7 @@ def test__a_signature_with_utf_8_in_it_is_read() -> None:
         b"guest.example",
         key_of("guest.example", "s1"),
         identity="jürgen@guest.example".encode(),
-        include_headers=[b"from"],
+        include_headers=[b"from", *BODY_FIELDS],
     )
     deliver_raw(signature + raw)
     assert accepted()
@@ -235,7 +244,11 @@ def test__a_key_not_known_is_fetched_and_kept() -> None:
     private, _ = new_key()
     raw = message()
     signature: bytes = dkim.sign(
-        raw, b"unknown", b"guest.example", private, include_headers=[b"from"]
+        raw,
+        b"unknown",
+        b"guest.example",
+        private,
+        include_headers=[b"from", *BODY_FIELDS],
     )
     assert "null" in call("dev_dkim_cached", '("guest.example", "unknown")')
     # The parse waits for the fetch, which finds no such name on the internet
@@ -308,7 +321,7 @@ def test__only_the_first_signature_s_key_is_fetched() -> None:
                 f"{selector}-unknown".encode(),
                 b"guest.example",
                 new_key()[0],
-                include_headers=[b"from"],
+                include_headers=[b"from", *BODY_FIELDS],
             )
             + raw
         )
@@ -329,7 +342,7 @@ def test__a_key_is_fetched_only_for_an_answer_that_would_count() -> None:
                 selector.encode(),
                 b"guest.example",
                 new_key()[0],
-                include_headers=[b"from"],
+                include_headers=[b"from", *BODY_FIELDS],
             )
             + raw
         )

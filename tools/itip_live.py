@@ -19,7 +19,7 @@ domain come from its deploy.env, and its mailboxes.txt must list the mailbox.
 $ python tools/itip_live.py <under test> <guest> [--identity claude-mail-test]
 
 Every wait has a limit (--wait, 180 s), and all of them together another
-(--total, 900 s). Exit 0 when every check passed, 1 when one failed or could
+(--total, 1200 s). Exit 0 when every check passed, 1 when one failed or could
 not finish, 2 on a usage error.
 """
 
@@ -282,12 +282,19 @@ def has_empty_summary(ics: str) -> bool:
 def partstat_of(event: str, guest: str) -> Optional[str]:
     """The PARTSTAT of the guest's ATTENDEE line, in upper case, or None"""
     for line in unfolded_lines(event):
-        name, _, value = line.partition(":")
-        if not name.upper().startswith("ATTENDEE") or (
+        # The name and parameters end at the first colon outside quotes, and
+        # each parameter at a semicolon outside them (RFC 5545 3.1)
+        parts = re.findall(r'(?:"[^"]*"|[^";:])+|[;:]', line)
+        if ":" not in parts:
+            continue
+        colon = parts.index(":")
+        value = "".join(parts[colon + 1 :])
+        params = [p for p in parts[:colon] if p != ";"]
+        if params[0].upper() != "ATTENDEE" or (
             value.lower().removeprefix("mailto:") != guest.lower()
         ):
             continue
-        for param in name.split(";")[1:]:
+        for param in params[1:]:
             key, _, setting = param.partition("=")
             if key.upper() == "PARTSTAT":
                 return setting.upper()
@@ -580,12 +587,13 @@ class Checks:
     def send(self, dep: Deployment, to: Deployment, what: str, ics: str) -> None:
         """Mails the calendar from dep's test mailbox to to's, as an attachment,
         and waits until to's Inbox has it, parsed, and what it changes is done"""
+        # Its own client_id: the canister sends one message per client_id
         subject = f"itip-live {self.run_id} {what}"
         self.icp.call(
             dep,
             "mail_send",
             f"({candid_text(dep.local)}, record {{ "
-            f"client_id = {candid_text(UID_PREFIX + self.run_id)}; "
+            f"client_id = {candid_text(subject)}; "
             f"to = vec {{ {candid_text(to.address)} }}; "
             "cc = vec {}; bcc = vec {}; "
             f"subject = {candid_text(subject)}; "
@@ -740,9 +748,21 @@ class Checks:
         self.send(guest, test, "D7 earlier version", calendar("REPLY", earlier))
         kept = self.answer_of(test, uid, guest.address) == "DECLINED"
         self.result(
-            "PASS" if declined and kept else "FAIL",
+            "PASS" if declined and kept and self.control("D7") else "FAIL",
             "D7 answers are ordered by SEQUENCE, then DTSTAMP",
         )
+
+    def control(self, what: str) -> bool:
+        """Whether a later answer to the D22 event, sent after an answer that
+        should change nothing, changes it: that one was read, not dropped"""
+        start, uid = self.starts["D22"], f"{UID_PREFIX}{self.run_id}-d22"
+        test, guest = self.test, self.guest
+        before = self.answer_of(test, uid, guest.address)
+        answer = "ACCEPTED" if before != "ACCEPTED" else "DECLINED"
+        stamped = int(time.time()) + 120
+        later = reply_event(uid, test.address, guest.address, answer, 1, stamped, start)
+        self.send(guest, test, f"{what} control", calendar("REPLY", later))
+        return self.answer_of(test, uid, guest.address) == answer
 
     def d12(self) -> None:
         """The guest answers an event of the deployment under test that names
@@ -761,12 +781,9 @@ class Checks:
             uid, test.address, guest.address, "ACCEPTED", 0, dtstamp, start
         )
         self.send(guest, test, "D12 answer", calendar("REPLY", answer))
+        unchanged = self.answer_of(test, uid, guest.address) == "NEEDS-ACTION"
         self.result(
-            (
-                "PASS"
-                if self.answer_of(test, uid, guest.address) == "NEEDS-ACTION"
-                else "FAIL"
-            ),
+            "PASS" if unchanged and self.control("D12") else "FAIL",
             "D12 an answer to an event the mailbox does not organize changes nothing",
         )
 
@@ -796,7 +813,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--identity", default="claude-mail-test")
     p.add_argument("--mailbox", default="claude", help="the test mailbox's local part")
     p.add_argument("--wait", type=float, default=180, help="seconds, for each wait")
-    p.add_argument("--total", type=float, default=900, help="seconds, for all waits")
+    p.add_argument("--total", type=float, default=1200, help="seconds, for all waits")
     p.add_argument("--deployments", type=Path, default=DEPLOYMENTS)
     p.add_argument(
         "--repos", type=Path, help="the folder of the deployment repositories"

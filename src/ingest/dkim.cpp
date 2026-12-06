@@ -749,6 +749,12 @@ Result verify(std::string_view message, const std::string &from_domain,
     if (!std::equal(body_hash.begin(), body_hash.end(),
                     signature->body_hash.begin()))
       continue;
+    // Each field that says how the body is read is signed: one added or
+    // replaced after signing could read the same body as other parts
+    for (const char *name :
+         {"mime-version", "content-type", "content-transfer-encoding"})
+      if (count(name) > 0 && !has(signature->headers, name))
+        return Result::Fail;
     // The first such signature decides: one key at most to fetch, so that
     // fetching one never pushes another out of the cache before it is read
     const std::optional<std::string> record = lookup(signature->key);
