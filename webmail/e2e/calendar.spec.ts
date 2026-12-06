@@ -317,11 +317,34 @@ test('a click on a day, or on a day of a week, opens New event there', async ({
   await openCalendar(page)
   const ymd = (d: Date) =>
     `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-  // A month's day, away from its number
-  const cell = month(page).getByRole('gridcell').filter({ hasText: /^12$/ })
+  // Today as the test runs, not as the suite began
+  const today = new Date()
+  const monday = new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate()
+  )
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7))
+  const wednesday = ymd(
+    new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 2)
+  )
+  // An all-day event on this week's Wednesday, whose chip is clicked beside
+  await addEvent(page, 'Chip beside', async (p) => {
+    await dialog(p).getByLabel('Start date').fill(wednesday)
+    await dialog(p).getByLabel('All day').check()
+    await dialog(p).getByLabel('End date').fill(wednesday)
+  })
+  // A click on an event's row, beside its button, opens nothing
+  await month(page).locator('li').first().dispatchEvent('click')
+  await expect(dialog(page)).toHaveCount(0)
+  // A month's day with no event, away from its number
+  const date = wednesday.endsWith('-12') ? 13 : 12
+  const cell = month(page)
+    .getByRole('gridcell')
+    .filter({ hasText: new RegExp(`^${date}$`) })
   const box = await cell.first().boundingBox()
   await cell.first().click({ position: { x: 20, y: (box?.height ?? 60) - 10 } })
-  const twelfth = ymd(new Date(now.getFullYear(), now.getMonth(), 12))
+  const twelfth = ymd(new Date(today.getFullYear(), today.getMonth(), date))
   await expect(dialog(page).getByLabel('Start date')).toHaveValue(twelfth)
   await expect(dialog(page).getByLabel('Start time')).toHaveValue('09:00')
   await expect(dialog(page).getByLabel('All day')).not.toBeChecked()
@@ -330,12 +353,15 @@ test('a click on a day, or on a day of a week, opens New event there', async ({
   // A week's all-day row opens an all-day event on its day
   const view = (name: string) => page.getByRole('button', { name, exact: true })
   await view('Week').click()
-  await page.locator('.tg-all-day .tg-cell').nth(2).click()
-  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7))
-  const wednesday = ymd(
-    new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 2)
-  )
+  // Beside its event's button, nothing
+  await page.locator('.tg-all-day li').first().dispatchEvent('click')
+  await expect(dialog(page)).toHaveCount(0)
+  // Away from it, a new all-day event on the day
+  const wednesdayCell = page.locator('.tg-all-day .tg-cell').nth(2)
+  const cellBox = await wednesdayCell.boundingBox()
+  await wednesdayCell.click({
+    position: { x: 4, y: (cellBox?.height ?? 24) - 2 },
+  })
   await expect(dialog(page).getByLabel('Start date')).toHaveValue(wednesday)
   await expect(dialog(page).getByLabel('All day')).toBeChecked()
   await expect(dialog(page).getByLabel('End date')).toHaveValue(wednesday)

@@ -681,7 +681,7 @@ function TimeGrid({
                 // An empty part of it opens a new all-day event on the day;
                 // the keyboard's way is New event, with All day ticked
                 onClick={(e) => {
-                  if (!(e.target as Element).closest('button'))
+                  if (!(e.target as Element).closest('button, li'))
                     onCreate(dayKey(d), undefined, true)
                 }}
               >

@@ -1199,6 +1199,24 @@ test('at phone width Compose floats at the bottom right, opens compose, and give
   await context.close()
 })
 
+test("at phone width the calendar's New event floats above a minimised message", async ({
+  browser,
+}) => {
+  const { context, page } = await signedInPhone(browser, USER_A)
+  await page.getByRole('button', { name: 'Compose' }).click()
+  const window = page.getByRole('dialog', { name: 'New message' })
+  await window.getByRole('button', { name: 'Minimise' }).click()
+  await drawerItem(page, 'Calendar')
+  const add = page.getByRole('button', { name: 'New event', exact: true })
+  await expect(add).toBeVisible()
+  const [a, w] = [await add.boundingBox(), await window.boundingBox()]
+  if (!a || !w) throw new Error('no New event or no minimised window')
+  expect(a.y + a.height).toBeLessThanOrEqual(w.y)
+  await add.click()
+  await expect(page.getByRole('dialog', { name: 'New event' })).toBeVisible()
+  await context.close()
+})
+
 const THRIFT = '59'.repeat(32)
 
 test("at phone width Sent has the bar, selection mode deletes the mail ticked, and a message's toolbar is the bar", async ({

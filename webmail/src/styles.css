@@ -1746,6 +1746,10 @@ dialog.event-dialog::backdrop {
   .calendar-bar .calendar-share {
     order: -1;
   }
+  /* New event above a minimised message's bar along the foot */
+  body:has(.dialog.compose.minimised) .calendar button.fab {
+    bottom: 64px;
+  }
   .calendar-bar .view-switch {
     margin-left: auto;
   }
