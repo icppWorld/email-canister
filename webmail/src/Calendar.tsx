@@ -1066,7 +1066,7 @@ function EventDialog({
               ' Accepting it puts it in the calendar’s secret address too.' +
                 (answering ? '' : ' The sender is told nothing.')}
             {answering &&
-              ` ${f.invitation.state === 'unanswered' ? 'Accept and Decline send' : 'Decline sends'} your answer to ${shown(f.invitation.organizer)}, from this mailbox; Decline deletes the event. Delete tells no one.`}
+              ` ${f.invitation.state === 'unanswered' ? 'Accept and Decline send' : 'Decline sends'} your answer to ${shown(f.invitation.organizer ?? '')}, from this mailbox; Decline deletes the event. Delete tells no one.`}
             {f.invitation.repeats &&
               ` It repeats: Accept${answering ? ', Decline' : ''} and Delete are for all its dates.`}
           </p>
