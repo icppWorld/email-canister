@@ -26,11 +26,12 @@ void want(const KeyName &name);
 std::optional<KeyName> take_wanted();
 
 // The ingest pump fetches a few keys an hour for all mailboxes, in a window
-// that starts with the first fetch: each holds the pump up for every mailbox,
-// and any sender can ask for one with a key name of their own. Past that, the
-// pump's parse takes a key it does not know as none, and stores nothing, so
-// the key is fetched once the hour's fetches are back. A member's add of an
-// invitation fetches its key apart from these.
+// of an hour that starts when one is asked for after the last window ended:
+// each fetch holds the pump up for every mailbox, and any sender can ask for
+// one with a key name of their own. Past that, the pump's parse takes a key it
+// does not know as none, for good for that message, and stores nothing, so
+// that later mail gets the key once the hour's fetches are back. A member's
+// add of an invitation fetches its key apart from these.
 // Whether the pump may fetch a key now
 bool may_fetch(int64_t now_ns);
 // Counts the pump's fetch now, when it may fetch one

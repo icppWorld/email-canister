@@ -715,9 +715,15 @@ def test__a_member_s_add_fetches_a_key_not_known() -> None:
     mail("mail_unblock", "alice", f'("{ORGANIZER}")', USER_A)
     (uid,) = uids(found(USER_A, "Blocked", folder=2))
     move(uid, 0)
-    # The fetch finds no such name on the internet: the envelope keys it
-    assert "(true)" in add(uid)
-    assert 'opt ""' in call("dev_dkim_cached", known)
+    # Even when the pump may fetch no more keys this hour, and not counted
+    assert fetches("(opt 0)") == 0
+    try:
+        # The fetch finds no such name on the internet: the envelope keys it
+        assert "(true)" in add(uid)
+        assert 'opt ""' in call("dev_dkim_cached", known)
+        assert fetches("(null)") == 0
+    finally:
+        call("dev_dkim_budget", "(opt 12)")  # g_fetch_budget in dkim_keys.cpp
     only_event()
 
 
