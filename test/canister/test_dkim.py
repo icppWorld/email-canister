@@ -51,12 +51,13 @@ from .test_invitation import (
     guest_line,
     ics,
     message_uid,
+    move,
     only_event,
     put_with_guests,
     reply,
 )
 from .test_invitation import clean  # pylint: disable=unused-import
-from .test_mailbox import USER_A, principal_of
+from .test_mailbox import USER_A, found, principal_of, uids
 
 GUEST = "guest@guest.example"
 # The fields a signature must cover besides From: those that say how the body
@@ -535,6 +536,11 @@ def test__a_signed_answer_to_another_organizer_changes_nothing() -> None:
     # Nor one without an ORGANIZER, which a REPLY has (RFC 5546 3.2.3)
     ics = reply().replace(f"ORGANIZER:mailto:alice@{DOMAIN}\r\n", "")
     deliver_raw(signed(message(ics=ics)))
+    # Nor one whose ORGANIZER is too long to read, by the guest's own domain
+    ics = reply().replace(
+        f"ORGANIZER:mailto:alice@{DOMAIN}", f"ORGANIZER:mailto:{'x' * 330}@y.example"
+    )
+    deliver_raw(message(ics=ics), "guest.example")
     assert not accepted()
     deliver_raw(signed(message()))
     assert accepted()
@@ -609,3 +615,30 @@ def test__an_invitation_added_again_keeps_the_key_its_parse_chose() -> None:
     deliver_raw(by_organizer(invitation(moved)), "other-relay.example")
     only_event()
     assert "SUMMARY:Moved" in events()
+
+
+def test__a_member_s_add_fetches_a_key_not_known() -> None:
+    """A signed invitation that came while its sender was blocked, so that its
+    parse fetched no key, then moved to the Inbox"""
+    mail("mail_block", "alice", f'("{ORGANIZER}")', USER_A)
+    raw = invitation(ics("blocked@sender.example", "Blocked"), "Blocked")
+    deliver_raw(
+        dkim.sign(
+            raw,
+            b"add-unknown",
+            b"sender.example",
+            new_key()[0],
+            include_headers=SIGNED,
+        )
+        + raw,
+        "relay.example",
+    )
+    known = '("sender.example", "add-unknown")'
+    assert "null" in call("dev_dkim_cached", known)
+    mail("mail_unblock", "alice", f'("{ORGANIZER}")', USER_A)
+    (uid,) = uids(found(USER_A, "Blocked", folder=2))
+    move(uid, 0)
+    # The fetch finds no such name on the internet: the envelope keys it
+    assert "(true)" in add(uid)
+    assert 'opt ""' in call("dev_dkim_cached", known)
+    only_event()

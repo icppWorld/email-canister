@@ -13,6 +13,7 @@
 #include "ic_api.h"
 #include "ic_async.h"
 #include "ic_management.h"
+#include "ingest.h"
 #include "mail_store.h"
 #include "owner.h"
 #include "sha256.h"
@@ -190,6 +191,35 @@ IC_Async feed_reset_async() {
   ic_api.to_wire(CandidTypeText{token});
 }
 
+// mail_cal_add. A message whose signature needs a key not known yet, as after
+// an upgrade emptied the keys, waits for it to be fetched once
+// (docs/protocols.md, D34).
+IC_Async add_async() {
+  IC_API ic_api(CanisterUpdate{"mail_cal_add"}, false);
+  std::string local;
+  uint64_t uid = 0;
+  CandidArgs args;
+  args.append(CandidTypeText{&local});
+  args.append(CandidTypeNat64{&uid});
+  ic_api.from_wire(args);
+  std::optional<bool> added;
+  std::string refused;
+  for (int round = 0; round < 2; ++round) {
+    // Read again after the fetch, which let other calls run
+    const store::Mailbox box =
+        require_writable_file(require_mailbox(ic_api, local));
+    std::optional<dkim::KeyName> wanted;
+    added = store::add_invitation(box, static_cast<int64_t>(uid),
+                                  static_cast<int64_t>(IC_API::time()), refused,
+                                  round == 0 ? &wanted : nullptr);
+    if (!wanted) break;
+    co_await ingest::fetch_dkim_key(*wanted);
+  }
+  if (!added) IC_API::trap("the invitation could not be added");
+  if (!refused.empty()) IC_API::trap(refused);
+  ic_api.to_wire(CandidTypeBool{*added});
+}
+
 } // namespace
 
 // The events overlapping a window, in UTC seconds: [from, to)
@@ -330,19 +360,7 @@ void mail_cal_uninvite() { send_to_guests(__func__, true); }
 
 // Adds the invitation in a message, also one a member deleted. Replies
 // whether the calendar changed: false when it had it already.
-void mail_cal_add() {
-  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  uint64_t uid = 0;
-  const store::Mailbox box =
-      require_writable_file(read_mailbox(ic_api, {CandidTypeNat64{&uid}}));
-  std::string refused;
-  const std::optional<bool> added =
-      store::add_invitation(box, static_cast<int64_t>(uid),
-                            static_cast<int64_t>(IC_API::time()), refused);
-  if (!added) IC_API::trap("the invitation could not be added");
-  if (!refused.empty()) IC_API::trap(refused);
-  ic_api.to_wire(CandidTypeBool{*added});
-}
+void mail_cal_add() { add_async(); }
 
 // The token of the calendar's secret address, or null while it is not shared
 void mail_cal_feed() {

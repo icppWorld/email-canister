@@ -388,7 +388,8 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
   bool parsed = false;
   ingest::CalendarPart calendar;
   std::optional<dkim::KeyName> wanted;
-  { // the read ends here, with the pointers into its row
+  bool unread = false; // whether the blocked senders could not be read
+  {                    // the read ends here, with the pointers into its row
     db::Stmt body(box.file, "SELECT raw FROM bodies WHERE id = ?");
     if (!body || !body.integer(1, id).row()) return false;
     const char *raw = static_cast<const char *>(body.column_blob(0));
@@ -406,7 +407,10 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
     // Only mail in the Inbox adds to the calendar. Mail from a blocked sender
     // goes to Spam, where it counts for nothing.
     const auto in_spam = [&](const std::string &address) {
-      return !put_back && is_blocked(box.file, address) != false;
+      if (put_back) return false;
+      const std::optional<bool> blocked = is_blocked(box.file, address);
+      unread = unread || !blocked;
+      return blocked != false;
     };
     if (parsed && folder == Inbox)
       calendar = calendar_in(
@@ -425,6 +429,12 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
   }
   if (!parsed) {
     return quarantine(box, id, attempts, "the message cannot be parsed");
+  }
+  if (unread) {
+    // The parse comes again, rather than read the mail as from a blocked
+    // sender, which would key an invitation by its envelope domain
+    mime_summary_free(&summary);
+    return false;
   }
   if (wanted) {
     // The parse waits, without counting this attempt, for the pump to fetch
@@ -520,7 +530,8 @@ static std::optional<std::string> brought_invitation(const Mailbox &box,
 }
 
 std::optional<bool> add_invitation(const Mailbox &box, int64_t uid,
-                                   int64_t now_ns, std::string &refused) {
+                                   int64_t now_ns, std::string &refused,
+                                   std::optional<dkim::KeyName> *wanted) {
   Summary message;
   std::vector<uint8_t> raw;
   if (!get_message(box, uid, message, raw)) {
@@ -555,9 +566,10 @@ std::optional<bool> add_invitation(const Mailbox &box, int64_t uid,
             ? signed_by(
                   std::string_view(reinterpret_cast<const char *>(raw.data()),
                                    raw.size()),
-                  vouched.domain, nullptr)
+                  vouched.domain, wanted)
             : stored_as(vouched, *brought))
       invitation = std::move(vouched);
+    else if (wanted != nullptr && wanted->has_value()) return false;
   }
   if (!invitation || invitation->cancel) {
     refused = "the message has no invitation the calendar can read";
