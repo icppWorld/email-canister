@@ -35,6 +35,9 @@ export const FLAG_FLAGGED = 2n
 export const FOLDER_INBOX = 0n
 export const FOLDER_TRASH = 1n
 export const FOLDER_SPAM = 2n
+// A 1x1 PNG, base64
+export const PIXEL =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 export const principalOf = (seed: string) =>
   identityOf(seed).getPrincipal().toText()
 

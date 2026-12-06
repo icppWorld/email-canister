@@ -342,6 +342,33 @@ jobs:
           path: ~/.local/share/icp-cli/pkg
           key: ${{ steps.replica.outputs.icp-pkg-key }}
 
+  # The tests tagged @engines, of what a message may load, in WebKit and
+  # Firefox, beside the shards. Their system libraries come from the Ubuntu
+  # mirrors. Not when called: a toolchain does not change how an engine reads
+  # a message.
+  webmail-engines:
+    needs: [changes, build]
+    if: needs.changes.outputs.webmail == 'true' && !inputs.tests && !inputs.icpp-pro-ref
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    name: webmail tests (WebKit and Firefox)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ env.CHECKOUT_REPOSITORY }}
+          ref: ${{ needs.changes.outputs.ref }}
+          persist-credentials: ${{ env.CHECKOUT_CREDENTIALS }}
+      - uses: ./.github/actions/replica
+      - name: install the webmail and the engines
+        run: |
+          cd webmail
+          npm ci
+          node node_modules/@playwright/test/cli.js install --with-deps webkit firefox
+      - name: webmail tests
+        run: make test-e2e
+        env:
+          E2E_ENGINES: "1"
+
   # The relay bridge in a Caffeine-style app on PocketIC, in its own container
   bridge:
     needs: changes
@@ -368,7 +395,7 @@ jobs:
       ${{ !cancelled() && github.event_name == 'pull_request' && !inputs.icpp-pro-ref
       && needs.neutral.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
       && (needs.changes.outputs.reused == 'true' || !contains(needs.*.result, 'skipped')) }}
-    needs: [changes, neutral, static, build, native, replica-tests, webmail-tests, bridge]
+    needs: [changes, neutral, static, build, native, replica-tests, webmail-tests, webmail-engines, bridge]
     runs-on: ubuntu-22.04
     steps:
       - name: the tree this run passed

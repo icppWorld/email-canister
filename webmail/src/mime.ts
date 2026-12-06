@@ -76,19 +76,40 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
-// Images the message carries itself. SVG is left out: it is a document format.
+// At most this much of a message's inline images, as the data: addresses
+// they become, counted once for every reference. A message is under 2 MB, so
+// this takes each of its images four times over; past it, a reference stays a
+// cid: address, which the frame does not load. Without a cap a message naming
+// one image many times would build a text too long for the tab.
+const MAX_INLINE_IMAGE_CHARS = 8 * 1024 * 1024
+
+// Images the message carries itself, each encoded once however often it is
+// named. SVG is left out: it is a document format.
 function embedInlineImages(
   html: string,
   attachments: ParsedAttachment[]
 ): string {
+  const encoded = new Map<string, string | undefined>()
+  const dataUrl = (id: string) => {
+    if (!encoded.has(id)) {
+      const image = attachments.find(
+        (a) =>
+          a.contentId === id &&
+          /^image\/(png|jpe?g|gif|webp)$/i.test(a.mimeType)
+      )
+      encoded.set(
+        id,
+        image && `data:${image.mimeType};base64,${toBase64(image.content)}`
+      )
+    }
+    return encoded.get(id)
+  }
+  let left = MAX_INLINE_IMAGE_CHARS
   return html.replace(/cid:([^"'\s)>]+)/gi, (match, id: string) => {
-    const image = attachments.find(
-      (a) =>
-        a.contentId === id && /^image\/(png|jpe?g|gif|webp)$/i.test(a.mimeType)
-    )
-    return image
-      ? `data:${image.mimeType};base64,${toBase64(image.content)}`
-      : match
+    const url = dataUrl(id)
+    if (url === undefined || url.length > left) return match
+    left -= url.length
+    return url
   })
 }
 
@@ -278,23 +299,64 @@ function pageStyleSheet(paper: boolean, page: PageStyle): string {
 // Images the message would load from the network, which the frame blocks until
 // Show images: loading them tells the sender when the message was read, and
 // from where. An <img>, <picture> or <input type=image> source, a video's
-// poster, a background attribute, or a CSS url() or image-set() in a style
-// attribute or a <style> element. A URL without a scheme
-// takes the page's. Styles in an attribute are read as the browser parsed
-// them, a <style> element as written: an escape there can hide a URL, which
-// only leaves the button out, as the frame's policy is what blocks it.
+// poster, a background attribute, or a CSS url() or any candidate of an
+// image-set() in a style attribute or a <style> element. A URL without a
+// scheme takes the page's. Styles are read as the browser parsed them, as the
+// frame does, so comments hide nothing. A custom property keeps its escapes
+// as written in one engine, and a <style> element whose sheet the browser did
+// not parse is read as written, so escapes are decoded here. What is missed
+// only leaves the button out: the frame's policy is what blocks an image.
 // eslint-disable-next-line no-control-regex
 const REMOTE_URL = /^[\x00-\x20]*(https?:)?\/\//i
 // eslint-disable-next-line no-control-regex
 const REMOTE_SRCSET = /(^|,)[\x00-\x20]*(https?:)?\/\//i
 // The second run of spaces only after a quote: two runs side by side would
 // take time with the square of a long run's length, on a message's own text
-const REMOTE_CSS = /(url|image-set)\(\s*(['"]\s*)?(https?:)?\/\//i
+const REMOTE_CSS = /url\(\s*(['"]\s*)?(https?:)?\/\//i
+// An image-set()'s candidates, up to the end of its declaration, and one of
+// them that is remote: a string or a url()
+const IMAGE_SET = /image-set\(([^;}]*)/gi
+const REMOTE_CANDIDATE = /['"(]\s*(https?:)?\/\//i
+// A CSS escape: up to six hex digits and one white space after them, a line
+// break, which a string drops, or any other character as itself
+const CSS_ESCAPE =
+  /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\n\r\f])?|(\r\n|[\n\r\f])|([\s\S]))/gi
 const SOURCES: [selector: string, attribute: string][] = [
   ['img', 'src'],
   ['input[type=image i]', 'src'],
   ['video', 'poster'],
 ]
+
+function unescapeCss(css: string): string {
+  return css.replace(
+    CSS_ESCAPE,
+    (_, hex?: string, lineBreak?: string, character?: string) => {
+      if (hex === undefined) return lineBreak ? '' : (character ?? '')
+      const code = parseInt(hex, 16)
+      return code === 0 || code > 0x10ffff || (code >= 0xd800 && code < 0xe000)
+        ? '\uFFFD'
+        : String.fromCodePoint(code)
+    }
+  )
+}
+
+function remoteCss(css: string): boolean {
+  const text = unescapeCss(css)
+  return (
+    REMOTE_CSS.test(text) ||
+    Array.from(text.matchAll(IMAGE_SET)).some(([, candidates]) =>
+      REMOTE_CANDIDATE.test(candidates)
+    )
+  )
+}
+
+// A style sheet as the browser parsed it, or as written if it did not
+function styleSheetText(style: HTMLStyleElement): string {
+  const rules = style.sheet?.cssRules
+  return rules
+    ? Array.from(rules, (rule) => rule.cssText).join('\n')
+    : (style.textContent ?? '')
+}
 
 function hasRemoteImages(doc: Document): boolean {
   const remote = (element: Element, name: string) =>
@@ -306,9 +368,9 @@ function hasRemoteImages(doc: Document): boolean {
       ) ||
       REMOTE_SRCSET.test(attributeUrl(element, 'srcset')) ||
       remote(element, 'background') ||
-      REMOTE_CSS.test((element as HTMLElement).style?.cssText ?? '') ||
+      remoteCss((element as HTMLElement).style?.cssText ?? '') ||
       (element.localName === 'style' &&
-        REMOTE_CSS.test(element.textContent ?? ''))
+        remoteCss(styleSheetText(element as HTMLStyleElement)))
   )
 }
 
