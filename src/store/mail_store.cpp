@@ -433,6 +433,7 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
             if (!invitation.cancel) return true;
             const std::optional<std::string> own =
                 own_address(mailbox, mail_domain);
+            unread = unread || !own;
             return own && !own->empty() && ingest::meant_for(invitation, *own);
           });
   }
@@ -441,7 +442,8 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
   }
   if (unread) {
     // The parse comes again, rather than read the mail as from a blocked
-    // sender, which would key an invitation by its envelope domain
+    // sender, or a CANCEL as meant for another mailbox, which would key an
+    // invitation by its envelope domain
     mime_summary_free(&summary);
     return false;
   }

@@ -89,10 +89,10 @@ bool delivered_by_own(const std::string &address, const std::string &domain);
 void vouched_by(Invitation &invitation, const std::string &domain);
 
 // Whether the invitation is meant for the mailbox at `own`: anything but a
-// CANCEL, or a CANCEL that calls the event, or a date of it, off for every
-// guest, or names `own` as a guest (RFC 5546 3.2.5). A signature does not name
-// the receiver, so a guest could pass on a CANCEL that uninvites them
-// (docs/protocols.md, D39).
+// CANCEL, or a CANCEL each of whose events, the whole one and each date, calls
+// it off for every guest or names `own` as a guest (RFC 5546 3.2.5). A
+// signature does not name the receiver, so a guest could pass on a CANCEL that
+// uninvites them (docs/protocols.md, D39).
 bool meant_for(const Invitation &invitation, const std::string &own);
 
 // With a to z in upper case

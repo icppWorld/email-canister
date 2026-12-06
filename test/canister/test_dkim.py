@@ -613,8 +613,27 @@ def test__a_signed_cancel_counts_only_where_it_is_meant_to() -> None:
     deliver_raw(by_organizer(invitation(ics("meant@sender.example"))))
     deliver_raw(cancel("meant@sender.example", 1), "guest.example")
     only_event()
-    # Called off for every guest, it counts wherever it comes from
-    deliver_raw(cancel("meant@sender.example", 2, ["STATUS:CANCELLED"]))
+    # Nor does one date of it, called off for all, vouch for the rest
+    text = ics("meant@sender.example", method="CANCEL", sequence=2)
+    head, event = text.split("BEGIN:VEVENT\r\n", 1)
+    event = event.split("END:VEVENT", 1)[0]
+    date = [
+        line
+        for line in event.split("\r\n")
+        if line.startswith(("UID", "DTSTAMP", "ORGANIZER", "SEQUENCE"))
+    ]
+    both = (
+        f"{head}BEGIN:VEVENT\r\n{event.replace(alice, removed)}END:VEVENT\r\n"
+        "BEGIN:VEVENT\r\n"
+        + "\r\n".join([*date, "RECURRENCE-ID:20261203T210000Z", "STATUS:CANCELLED"])
+        + "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    )
+    deliver_raw(by_organizer(invitation(both)), "guest.example")
+    only_event()
+    # Called off for every guest, it counts wherever it comes from, however
+    # many guests it names
+    guests = [f"ATTENDEE:mailto:guest{n}@guest.example" for n in range(60)]
+    deliver_raw(cancel("meant@sender.example", 3, ["STATUS:CANCELLED", *guests]))
     assert uids_in(events()) == []
     # So does one that names the mailbox
     deliver_raw(by_organizer(invitation(ics("named@sender.example"))))
