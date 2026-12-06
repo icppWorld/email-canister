@@ -42,10 +42,16 @@ from .support import (
     raw_request,
     wait_until_drained,
 )
+from .test_calendar import uids_in
 from .test_invitation import (
     CALENDAR_HEADERS,
+    add,
     calendar_body,
+    events,
     guest_line,
+    ics,
+    message_uid,
+    only_event,
     put_with_guests,
     reply,
 )
@@ -529,3 +535,63 @@ def test__a_signed_answer_to_another_organizer_changes_nothing() -> None:
     assert not accepted()
     deliver_raw(signed(message()))
     assert accepted()
+
+
+# An organizer's invitations (RFC 5546 REQUEST and CANCEL) that their envelope
+# domain does not vouch for, signed by the organizer's domain
+
+
+ORGANIZER = "org@sender.example"
+SUBJECTS = itertools.count(1)
+
+
+def invitation(text: str, subject: str = "") -> bytes:
+    """The organizer's invitation as mail, before it is signed"""
+    raw = message(ORGANIZER, ics=text)
+    title = subject or f"Invitation {next(SUBJECTS)}"
+    return raw.replace(b"Subject: Accepted: Party", f"Subject: {title}".encode())
+
+
+def by_organizer(raw: bytes) -> bytes:
+    return signed(raw, "sender.example")
+
+
+def test__a_signed_invitation_goes_by_its_from_domain_through_any_relay() -> None:
+    """docs/protocols.md, D34: the relay's envelope does not key it"""
+    first = ics("relayed@sender.example", "First")
+    deliver_raw(by_organizer(invitation(first)), "relay.example")
+    moved = ics("relayed@sender.example", "Moved", sequence=1)
+    deliver_raw(by_organizer(invitation(moved)), "other-relay.example")
+    only_event()
+    assert "SUMMARY:Moved" in events()
+
+
+def test__an_unsigned_invitation_does_not_touch_a_signed_one() -> None:
+    """Through the same relay, as anyone using it could send"""
+    first = ics("kept@sender.example", "First")
+    deliver_raw(by_organizer(invitation(first)), "relay.example")
+    cancel = ics("kept@sender.example", "First", method="CANCEL", sequence=1)
+    deliver_raw(invitation(cancel), "relay.example")
+    assert "SUMMARY:First" in events()
+    # An unsigned one is still taken, as an event of its own
+    forged = ics("kept@sender.example", "Forged", sequence=2)
+    deliver_raw(invitation(forged), "relay.example")
+    assert len(uids_in(events())) == 2
+    assert "SUMMARY:First" in events() and "SUMMARY:Forged" in events()
+
+
+def test__an_invitation_added_again_keeps_the_key_its_parse_chose() -> None:
+    """A member adds a deleted signed invitation from its message once its key
+    has left the cache: the organizer's next update still finds it"""
+    first = ics("again@sender.example", "Again")
+    deliver_raw(by_organizer(invitation(first, "Again")), "relay.example")
+    assert "(true)" in mail("mail_cal_delete", "alice", f'("{only_event()}")', USER_A)
+    set_key("sender.example", "s1", None)
+    try:
+        assert "(true)" in add(message_uid("Again"))
+    finally:
+        set_key("sender.example", "s1", KEYS[("sender.example", "s1")][1])
+    moved = ics("again@sender.example", "Moved", sequence=1)
+    deliver_raw(by_organizer(invitation(moved)), "other-relay.example")
+    only_event()
+    assert "SUMMARY:Moved" in events()

@@ -803,15 +803,18 @@ std::string address_of(const std::string &value) {
   return out;
 }
 
-namespace {
-
-// Whether `domain` is the address's own domain, in any case: the originator
-// check of RFC 6047 3, by the domain that delivered the mail. A domain under
-// it is not: it may be run by someone else (docs/protocols.md, D22).
 bool delivered_by_own(const std::string &address, const std::string &domain) {
   return lower_ascii(address.substr(address.rfind('@') + 1)) ==
          lower_ascii(domain);
 }
+
+void vouched_by(Invitation &invitation, const std::string &domain) {
+  invitation.domain = lower_ascii(domain);
+  for (Invitation &date : invitation.dates)
+    date.domain = invitation.domain;
+}
+
+namespace {
 
 // The event of a REQUEST or a CANCEL: all its VEVENTs share one UID and
 // ORGANIZER (RFC 5546 3.2.2, 3.2.5), each date of it by its RECURRENCE-ID

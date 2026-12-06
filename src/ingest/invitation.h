@@ -22,10 +22,11 @@ struct InvitationZone {
 };
 
 struct Invitation {
-  bool cancel{false};    // METHOD:CANCEL, whose event has no more than its ids
-  std::string sender;    // the From address, in lower case
-  std::string domain;    // that delivered it, in lower case, or empty
-  std::string uid;       // the sender's own
+  bool cancel{false}; // METHOD:CANCEL, whose event has no more than its ids
+  std::string sender; // the From address, in lower case
+  std::string domain; // that vouches for it, in lower case: the envelope's, or
+                      // the From domain when it signs it (vouched_by)
+  std::string uid;    // the sender's own
   std::string organizer; // the address, in lower case, or empty
   int64_t sequence{0};
   int64_t stamp{0}; // DTSTAMP, in UTC seconds
@@ -70,6 +71,15 @@ CalendarPart
 read_calendar(const std::string &ics, const std::string &sender,
               const std::string &domain,
               const std::function<bool(const Reply &)> &signed_by_own);
+
+// Whether `domain`, which delivered the mail, is the address's own domain, in
+// any case: the originator check of RFC 6047 3 by the envelope. A domain under
+// it is not: it may be run by someone else (docs/protocols.md, D22).
+bool delivered_by_own(const std::string &address, const std::string &domain);
+
+// The invitation, and each date of it, as from `domain`, the From domain that
+// a valid DKIM signature vouches for (docs/protocols.md, D34)
+void vouched_by(Invitation &invitation, const std::string &domain);
 
 // With a to z in upper case
 std::string upper_ascii(std::string s);

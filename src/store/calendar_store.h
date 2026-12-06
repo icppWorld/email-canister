@@ -128,6 +128,10 @@ enum class Applied {
   Unchanged, // the calendar has it, or a later one
   Changed,
 };
+// Whether `uid`, as a message remembers the invitation it brought, is the one
+// `invitation` is stored under
+bool stored_as(const ingest::Invitation &invitation, const std::string &uid);
+
 Applied apply_invitation(sqlite3 *file, int64_t message_uid,
                          const ingest::Invitation &invitation, int64_t now_ns,
                          bool by_member);

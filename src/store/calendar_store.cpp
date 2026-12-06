@@ -388,9 +388,10 @@ std::string digest(const std::string &text) {
                     text.size());
 }
 
-// The uid of an invitation's event: only the same sender, delivered by the same
-// domain and naming the same organizer and event, gets to it. Nothing verifies
-// the sender, but the gateway checks that domain's SPF. Its key is the UID,
+// The uid of an invitation's event: only the same sender, vouched for by the
+// same domain and naming the same organizer and event, gets to it. That domain
+// is the envelope's, whose SPF the gateway checks, or the From domain when its
+// DKIM signature verifies (docs/protocols.md, D34). Its key is the UID,
 // and RECURRENCE-ID for one date (RFC 5546 2.1.5 rule 1); only the organizer
 // changes it (RFC 5546 6.1, RFC 6047 2.2.1).
 std::string invitation_uid(const ingest::Invitation &invitation,
@@ -1032,6 +1033,11 @@ answered_event(sqlite3 *file, const ingest::Reply &reply,
   }
   if (!organized || !invited) return Applied::Unchanged;
   return Answered{std::move(block), sequence};
+}
+
+bool stored_as(const ingest::Invitation &invitation, const std::string &uid) {
+  return uid == invitation_uid(invitation, "") ||
+         uid == invitation_uid(invitation, invitation.date);
 }
 
 bool may_apply_reply(sqlite3 *file, const ingest::Reply &reply,
