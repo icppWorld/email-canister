@@ -947,10 +947,10 @@ test('at phone width the ☰ drawer goes to each folder and switches mailbox, an
     )
     await page.keyboard.press('Escape')
   }
-  // The calendar keeps its own month controls
+  // The calendar keeps its own controls, on today's hours at phone width
   await drawerItem(page, 'Calendar')
   await expect(
-    page.getByRole('button', { name: 'Next month', exact: true })
+    page.getByRole('button', { name: 'Next day', exact: true })
   ).toBeVisible()
   await context.close()
 })
