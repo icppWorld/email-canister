@@ -7,7 +7,7 @@ mailbox file to its schema, 11. The mail, its folders and flags, and the blocks 
 the pump cleans out expired mail with the upgraded registry, the mailbox
 gains a calendar, and a member can set a background and a theme.
 
-From v0.22.0, the last final release with a backend of its own, the mailbox
+From v0.23.0, the last final release with a backend of its own, the mailbox
 files are at this build's schema, 11, and control.db at its version, 6,
 already. The mail, the calendar and its secret address stay, and so do an
 accepted invitation and the organizer an answer goes to, which its sender's
@@ -16,6 +16,11 @@ guest's answer, which an answer to a later version follows, a member's
 background and theme, the windows a member set and the mail a member keeps for
 ever, which the first cleanup after the upgrade leaves in the Inbox while it
 moves the rest of the old Inbox mail to Trash.
+
+v0.23.0 adds no stored state of its own: an invitation that an aligned DKIM
+signature keys by its From domain stores that domain where an envelope's
+goes. Such an invitation is not made or checked here, as the release's wasm
+has no hook to give it a key and a local replica fetches none.
 
 v0.5.0 exports over 2000 items. A replica with the IC's limit of 1100 exports
 refuses it, and its test then fails.
@@ -85,8 +90,8 @@ SCHEMA_RELEASE = (
 # The last final release with a backend of its own, moved to each such
 # release once it is published
 LAST_RELEASE = (
-    "v0.22.0",
-    "d478da3c52e559077205bfb83167ce3ff7243abf9409e83eae9df69b7b59e93c",
+    "v0.23.0",
+    "16c7890b407db7fcb96d583675c9a91e267cb146ee0a113522654e9caf86d67c",
 )
 REPO = "icppWorld/email-canister"
 
