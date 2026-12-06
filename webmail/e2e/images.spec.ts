@@ -131,12 +131,12 @@ test(
           ...(upgraded ? [`https://${plain}`] : []),
         ])
       )
+    // Once the browser is done with the image, loaded or refused
+    const plainPic = bodyOf(page).getByAltText('Plain pic')
+    await expect(plainPic).toHaveJSProperty('complete', true)
+    await expect(plainPic).toHaveJSProperty('naturalWidth', upgraded ? 1 : 0)
     if (!upgraded)
       expect(requested.filter((url) => url.endsWith(plain))).toEqual([])
-    await expect(bodyOf(page).getByAltText('Plain pic')).toHaveJSProperty(
-      'naturalWidth',
-      upgraded ? 1 : 0
-    )
     await expect(hidden).toHaveCount(0)
     expect(referrers.filter(Boolean)).toEqual([])
     await expect(showImages).toHaveCount(0)
@@ -253,6 +253,23 @@ for (const [word, body] of [
     }
   )
 }
+
+// A function's name is read from the style as written, escapes and all: a
+// custom property, which keeps them, of many escapes before many brackets is
+// read in time
+test('a style of many escaped names does not hold the reader up', async ({
+  browser,
+}) => {
+  deliver({
+    subject: 'Escaped pipit',
+    body: `<p style="--x:${('\\aaaaaa'.repeat(9) + ',()').repeat(300)}">pipit</p>`,
+  })
+  await waitDrained()
+  const { context, page } = await signedIn(browser, USER_A)
+  await openMail(page, 'pipit')
+  await expect(bodyOf(page).getByText('pipit')).toBeVisible()
+  await context.close()
+})
 
 // A message may name one of its own images many times: each is encoded once,
 // and only up to 32 MiB of data: addresses are made, so the tab does not

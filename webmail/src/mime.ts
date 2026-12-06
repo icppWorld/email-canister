@@ -342,39 +342,47 @@ function unescapeCss(css: string): string {
   )
 }
 
-// The name of a function, as written: the identifier that ends at its "(",
-// escapes and all, read from at most the 64 characters before it
-const NAME_BEFORE = /(?:[\w-]|\\[0-9a-f]{1,6}[ \t\n\r\f]?|\\[^\n\r\f0-9a-f])+$/i
 const IMAGE_SET = /^(-webkit-)?image-set$/i
 
 // The candidates of each image-set(), read as CSS reads them, in one pass:
-// strings and comments whole, a string ended by a line break, an escaped
-// character as no quote or bracket, and brackets to any depth. A name in a
-// string or a comment is no function.
+// strings and comments whole, a string ended by a line break, an escape as
+// part of a name and never a quote or a bracket, and brackets to any depth.
+// A function's name is the identifier that ends at its "(", decoded, so a
+// name in a string or a comment, or one longer than the function's, is none.
 function imageSetCandidates(css: string): string[] {
   const found: string[] = []
   let quote = ''
   let depth = 0
   let from = 0
+  let name = -1 // where the identifier being read began
   for (let i = 0; i < css.length; i++) {
     const c = css[i]
-    if (c === '\\') i++
-    else if (quote) quote = c === quote || /[\n\r\f]/.test(c) ? '' : quote
-    else if (c === '"' || c === "'") quote = c
-    else if (c === '/' && css[i + 1] === '*') {
-      const end = css.indexOf('*/', i + 2)
-      i = end < 0 ? css.length : end + 1
-    } else if (c === '(') {
-      if (depth) depth++
-      else {
-        const name = NAME_BEFORE.exec(css.slice(Math.max(0, i - 64), i))
-        if (name && IMAGE_SET.test(unescapeCss(name[0]))) {
+    if (c === '\\') {
+      if (!quote && name < 0) name = i
+      // Up to six hex digits and one white space after them, or one character
+      let end = i + 1
+      while (end < i + 7 && /[0-9a-f]/i.test(css[end] ?? '')) end++
+      if (end === i + 1) end++
+      else if (/[ \t\n\r\f]/.test(css[end] ?? '')) end++
+      i = end - 1
+    } else if (quote) quote = c === quote || /[\n\r\f]/.test(c) ? '' : quote
+    else if (/[\w\u0080-\uffff-]/.test(c)) {
+      if (name < 0) name = i
+    } else {
+      if (c === '"' || c === "'") quote = c
+      else if (c === '/' && css[i + 1] === '*') {
+        const end = css.indexOf('*/', i + 2)
+        i = end < 0 ? css.length : end + 1
+      } else if (c === '(') {
+        if (depth) depth++
+        else if (name >= 0 && IMAGE_SET.test(unescapeCss(css.slice(name, i)))) {
           depth = 1
           from = i + 1
         }
-      }
-    } else if (c === ')' && depth && --depth === 0)
-      found.push(css.slice(from, i))
+      } else if (c === ')' && depth && --depth === 0)
+        found.push(css.slice(from, i))
+      name = -1
+    }
   }
   if (depth) found.push(css.slice(from))
   return found
