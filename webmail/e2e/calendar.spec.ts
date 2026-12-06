@@ -366,7 +366,7 @@ test('a click on a day, or on a day of a week, opens New event there', async ({
   const wednesdayCell = page.locator('.tg-all-day .tg-cell').nth(2)
   const cellBox = await wednesdayCell.boundingBox()
   await wednesdayCell.click({
-    position: { x: 4, y: (cellBox?.height ?? 24) - 2 },
+    position: { x: 4, y: (cellBox?.height ?? 24) - 1 },
   })
   await expect(dialog(page).getByLabel('Start date')).toHaveValue(wednesday)
   await expect(dialog(page).getByLabel('All day')).toBeChecked()

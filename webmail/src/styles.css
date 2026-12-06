@@ -1751,7 +1751,11 @@ dialog.event-dialog::backdrop {
   .calendar-bar .calendar-share {
     order: -1;
   }
-  /* New event above a minimised message's bar along the foot */
+  /* New event above the hours' sticky head, which comes later in the page */
+  .calendar button.fab {
+    z-index: 3;
+  }
+  /* and above a minimised message's bar along the foot */
   body:has(.dialog.compose.minimised) .calendar button.fab {
     bottom: 64px;
   }
