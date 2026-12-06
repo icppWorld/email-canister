@@ -7,7 +7,7 @@ mailbox file to its schema, 11. The mail, its folders and flags, and the blocks 
 the pump cleans out expired mail with the upgraded registry, the mailbox
 gains a calendar, and a member can set a background and a theme.
 
-From v0.22.0, the last final release with a backend of its own, the mailbox
+From v0.23.0, the last final release with a backend of its own, the mailbox
 files are at this build's schema, 11, and control.db at its version, 6,
 already. The mail, the calendar and its secret address stay, and so do an
 accepted invitation and the organizer an answer goes to, which its sender's
@@ -85,8 +85,8 @@ SCHEMA_RELEASE = (
 # The last final release with a backend of its own, moved to each such
 # release once it is published
 LAST_RELEASE = (
-    "v0.22.0",
-    "d478da3c52e559077205bfb83167ce3ff7243abf9409e83eae9df69b7b59e93c",
+    "v0.23.0",
+    "16c7890b407db7fcb96d583675c9a91e267cb146ee0a113522654e9caf86d67c",
 )
 REPO = "icppWorld/email-canister"
 
