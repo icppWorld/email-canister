@@ -1383,14 +1383,10 @@ button.fab {
   flex-wrap: wrap;
 }
 .calendar-bar h2 {
-  flex: 1;
-  min-width: 0;
+  /* As wide as its words, so that the bar wraps before it breaks them */
+  flex: 1 1 auto;
   margin: 0 8px;
-  /* One line, cut short rather than broken up */
   overflow-wrap: normal;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .month {
   flex: 1;
@@ -1593,8 +1589,10 @@ button.fab {
   left: 0;
   right: 0;
   height: 2px;
-  /* Not the events' colour, so that it shows where it crosses one */
+  /* Not the events' colour, and with a halo of the surface's, so that it
+     shows where it crosses one whatever the brand's colours */
   background: var(--danger);
+  box-shadow: 0 0 0 1px var(--surface);
   pointer-events: none;
   z-index: 1;
 }
@@ -1737,8 +1735,13 @@ dialog.event-dialog::backdrop {
     order: -2;
     /* With room beside it for the share button and the gaps */
     flex: 1 1 calc(100% - 64px);
+    min-width: 0;
     margin: 0 4px;
     font-size: 18px;
+    /* One line, cut short rather than broken up */
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .calendar-bar .calendar-share {
     order: -1;

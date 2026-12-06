@@ -339,12 +339,10 @@ export function Calendar({
         .map((o, i) => chip(o, `${o.fields.uid}/${i}`))}
     </ul>
   )
-  // Where a new event or another view starts: today when it is shown
-  const focus = inRange(today())
-    ? today()
-    : view === 'month'
-      ? anchor
-      : range.start
+  // Where a new event or another view starts: today when it is shown, as
+  // the click finds it, also after midnight since the last render
+  const focus = () =>
+    inRange(today()) ? today() : view === 'month' ? anchor : range.start
   // At phone width, the month's days that have events, as a list below it
   const agendaDays = range.days.filter(
     (d) => d.getMonth() === anchor.getMonth() && byDay.has(dayKey(d))
@@ -380,7 +378,7 @@ export function Calendar({
               label={VIEWS[v].label}
               icon={VIEWS[v].icon}
               aria-pressed={view === v}
-              onClick={() => show(v, focus)}
+              onClick={() => show(v, focus())}
             />
           ))}
         </div>
@@ -390,7 +388,7 @@ export function Calendar({
           variant="primary"
           label="New event"
           icon="plus"
-          onClick={() => create(dayKey(focus))}
+          onClick={() => create(dayKey(focus()))}
         />
         <IconButton
           className="calendar-share"
@@ -430,10 +428,11 @@ export function Calendar({
                 key={key}
                 className={classes.join(' ')}
                 role="gridcell"
-                // A click on the day, but not on one of its events, opens a
-                // new event on it; its number is the keyboard's way
+                // A click on the day, but not on or beside one of its
+                // events, opens a new event on it; its number is the
+                // keyboard's way
                 onClick={(e) => {
-                  if (!(e.target as Element).closest('button')) create(key)
+                  if (!(e.target as Element).closest('button, li')) create(key)
                 }}
               >
                 <button
