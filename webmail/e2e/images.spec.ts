@@ -16,8 +16,6 @@ import {
   waitDrained,
 } from './support'
 
-test.describe.configure({ mode: 'serial' })
-
 test.beforeAll(() => freshBackend())
 
 const ENGINES = { tag: '@engines' }
@@ -121,13 +119,23 @@ test(
 
     await showImages.click()
     await expect(picture).toHaveJSProperty('naturalWidth', 1)
+    // Firefox does not ask for an http: image over https:, so the frame's
+    // policy blocks it there
+    const upgraded = browserName !== 'firefox'
     await expect
       .poll(() => requested)
-      .toEqual(expect.arrayContaining([pic, bg, `https://${plain}`]))
-    await expect(bodyOf(page).getByAltText('Plain pic')).toHaveJSProperty(
-      'naturalWidth',
-      1
-    )
+      .toEqual(
+        expect.arrayContaining([
+          pic,
+          bg,
+          ...(upgraded ? [`https://${plain}`] : []),
+        ])
+      )
+    if (upgraded)
+      await expect(bodyOf(page).getByAltText('Plain pic')).toHaveJSProperty(
+        'naturalWidth',
+        1
+      )
     await expect(hidden).toHaveCount(0)
     expect(referrers.filter(Boolean)).toEqual([])
     await expect(showImages).toHaveCount(0)
