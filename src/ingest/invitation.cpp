@@ -803,9 +803,12 @@ std::string address_of(const std::string &value) {
   return out;
 }
 
+std::string domain_of(const std::string &address) {
+  return lower_ascii(address.substr(address.rfind('@') + 1));
+}
+
 bool delivered_by_own(const std::string &address, const std::string &domain) {
-  return lower_ascii(address.substr(address.rfind('@') + 1)) ==
-         lower_ascii(domain);
+  return domain_of(address) == lower_ascii(domain);
 }
 
 void vouched_by(Invitation &invitation, const std::string &domain) {

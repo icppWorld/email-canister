@@ -266,10 +266,6 @@ Claim claim_parse(int64_t max_attempts, int64_t now_ns, int64_t defer_ns,
                                 : claim;
 }
 
-// The invitation or the answer in a message from an address a reply can go
-// to, delivered by a named domain, whose SPF the gateway checks: an empty
-// envelope sender is anyone's. It stands in for the originator check of RFC
-// 6047 3, which has no S/MIME here.
 // Whether `raw` has a valid DKIM signature aligned with `from_domain`, by a
 // known key. `wanted`, when given, is set to the key it needs when that is not
 // known yet.
@@ -285,38 +281,37 @@ static bool signed_by(std::string_view raw, const std::string &from_domain,
   return result == dkim::Result::Pass;
 }
 
-// The domain of an address, in lower case
-static std::string domain_of(const std::string &address) {
-  return ingest::lower_ascii(address.substr(address.rfind('@') + 1));
-}
-
+// The invitation or the answer in a message from an address a reply can go
+// to, delivered by a named domain, whose SPF the gateway checks: an empty
+// envelope sender is anyone's. It stands in for the originator check of RFC
+// 6047 3, which has no S/MIME here.
 // A REPLY that its envelope domain does not vouch for counts when the message,
 // `raw`, has a DKIM signature aligned with its From domain, and a REQUEST or a
 // CANCEL then goes by the From domain (docs/protocols.md, D34). `wanted` is
 // the key the signature needs, when it is not known yet: nothing is read then.
-// A signature is read only when
-// `worth_checking` says the answer would count, or `check_invitation` the
-// invitation: its key may cost a fetch.
+// A signature is read only when `worth_checking` says the answer would count,
+// or `check_invitation` the invitation: its key may cost a fetch.
 static ingest::CalendarPart calendar_in(
     const MimeSummary &summary, const std::string &envelope_from,
     std::string_view raw = {}, std::optional<dkim::KeyName> *wanted = nullptr,
     const std::function<bool(const ingest::Reply &)> &worth_checking = {},
-    bool check_invitation = false) {
+    const std::function<bool()> &check_invitation = {}) {
   if (summary.calendar == nullptr || summary.sender_address == nullptr ||
       !valid_address(summary.sender_address) || !valid_address(envelope_from))
     return {};
   const std::string sender = summary.sender_address;
-  const std::string envelope_domain = domain_of(envelope_from);
+  const std::string sender_domain = ingest::domain_of(sender);
+  const std::string envelope_domain = ingest::domain_of(envelope_from);
   const auto signed_by_own = [&](const ingest::Reply &reply) {
     return wanted != nullptr && worth_checking && worth_checking(reply) &&
-           signed_by(raw, domain_of(sender), wanted);
+           signed_by(raw, sender_domain, wanted);
   };
   ingest::CalendarPart out = ingest::read_calendar(
       summary.calendar, sender, envelope_domain, signed_by_own);
   if (out.invitation && wanted != nullptr && check_invitation &&
       !ingest::delivered_by_own(sender, envelope_domain) &&
-      signed_by(raw, domain_of(sender), wanted))
-    ingest::vouched_by(*out.invitation, domain_of(sender));
+      check_invitation() && signed_by(raw, sender_domain, wanted))
+    ingest::vouched_by(*out.invitation, sender_domain);
   return wanted != nullptr && wanted->has_value() ? ingest::CalendarPart{}
                                                   : out;
 }
@@ -426,8 +421,7 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
             return own && !own->empty() &&
                    may_apply_reply(box.file, reply, *own);
           },
-          summary.sender_address != nullptr &&
-              !in_spam(summary.sender_address));
+          [&] { return !in_spam(summary.sender_address); });
   }
   if (!parsed) {
     return quarantine(box, id, attempts, "the message cannot be parsed");
@@ -550,7 +544,7 @@ std::optional<bool> add_invitation(const Mailbox &box, int64_t uid,
     const std::optional<std::string> brought = brought_invitation(box, uid);
     if (!brought) return std::nullopt;
     ingest::Invitation vouched = *invitation;
-    ingest::vouched_by(vouched, domain_of(invitation->sender));
+    ingest::vouched_by(vouched, ingest::domain_of(invitation->sender));
     if (brought->empty()
             ? signed_by(
                   std::string_view(reinterpret_cast<const char *>(raw.data()),

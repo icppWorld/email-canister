@@ -143,10 +143,9 @@ bool may_apply_reply(sqlite3 *file, const ingest::Reply &reply,
 
 // Records a guest's answer to the member's event it is about, and writes it
 // into the event's block, in the caller's write: the event's ORGANIZER, and the
-// answer's when it names one, must be `organizer`, the mailbox's own address, and the event must
-// name the guest as an
-// ATTENDEE. An answer no later than the last one recorded, by SEQUENCE and
-// then DTSTAMP, changes nothing. A block the answers would make too large
+// answer's when it names one, must be `organizer`, the mailbox's own address,
+// and the event must name the guest as an ATTENDEE. An answer no later than
+// the last one recorded, by SEQUENCE and then DTSTAMP, changes nothing. A block the answers would make too large
 // stays as it is (Refused), and so does a member's save of it: the answers
 // stay recorded.
 Applied apply_reply(sqlite3 *file, const ingest::Reply &reply,

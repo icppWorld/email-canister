@@ -123,13 +123,16 @@ def set_key(domain: str, selector: str, record: Optional[str]) -> None:
 
 
 def message(
-    sender: str = GUEST, extra: Optional[List[str]] = None, ics: str = ""
+    sender: str = GUEST,
+    extra: Optional[List[str]] = None,
+    ics: str = "",
+    subject: str = "Accepted: Party",
 ) -> bytes:
     """A guest's answer as mail, before it is signed"""
     head = [
         f"From: A Guest <{sender}>",
         f"To: alice@{DOMAIN}",
-        "Subject: Accepted: Party",
+        f"Subject: {subject}",
         "Date: Thu, 03 Dec 2026 12:00:00 +0000",
         f"Message-ID: <answer{next(MESSAGES)}@guest.example>",
         *(f"{name}: {value}" for name, value in CALENDAR_HEADERS),
@@ -547,9 +550,8 @@ SUBJECTS = itertools.count(1)
 
 def invitation(text: str, subject: str = "") -> bytes:
     """The organizer's invitation as mail, before it is signed"""
-    raw = message(ORGANIZER, ics=text)
     title = subject or f"Invitation {next(SUBJECTS)}"
-    return raw.replace(b"Subject: Accepted: Party", f"Subject: {title}".encode())
+    return message(ORGANIZER, ics=text, subject=title)
 
 
 def by_organizer(raw: bytes) -> bytes:

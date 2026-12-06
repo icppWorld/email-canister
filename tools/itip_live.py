@@ -626,10 +626,14 @@ class Checks:
             m["subject"] == subject and int(m["state"]) == 1 for m in page["items"]
         )
 
+    def event_of(self, name: str) -> Tuple[int, str]:
+        """The start and the uid of this run's event for check `name`"""
+        return self.starts[name], f"{UID_PREFIX}{self.run_id}-{name.lower()}"
+
     def d31(self) -> None:
         """The deployment under test invites the guest to an event without
         SUMMARY"""
-        start, uid = self.starts["D31"], f"{UID_PREFIX}{self.run_id}-d31"
+        start, uid = self.event_of("D31")
         test, guest = self.test, self.guest
         self.put(
             test,
@@ -659,7 +663,7 @@ class Checks:
 
     def d30(self) -> None:
         """The deployment under test is a guest of the guest deployment's event"""
-        start, uid = self.starts["D30"], f"{UID_PREFIX}{self.run_id}-d30"
+        start, uid = self.event_of("D30")
         test, guest = self.test, self.guest
         dtstamp = int(time.time())
         summary = "D30 equal-version cancel"
@@ -702,7 +706,7 @@ class Checks:
     def d22_d7(self) -> None:
         """The guest answers the deployment under test's invitation, from
         another deployment, then sends answers of its own making"""
-        start, uid = self.starts["D22"], f"{UID_PREFIX}{self.run_id}-d22"
+        start, uid = self.event_of("D22")
         test, guest = self.test, self.guest
         dtstamp = int(time.time())
         self.put(
@@ -755,7 +759,7 @@ class Checks:
     def control(self, what: str) -> bool:
         """Whether a later answer to the D22 event, sent after an answer that
         should change nothing, changes it: that one was read, not dropped"""
-        start, uid = self.starts["D22"], f"{UID_PREFIX}{self.run_id}-d22"
+        start, uid = self.event_of("D22")
         test, guest = self.test, self.guest
         before = self.answer_of(test, uid, guest.address)
         answer = "ACCEPTED" if before != "ACCEPTED" else "DECLINED"
@@ -767,7 +771,7 @@ class Checks:
     def d12(self) -> None:
         """The guest answers an event of the deployment under test that names
         another organizer"""
-        start, uid = self.starts["D12"], f"{UID_PREFIX}{self.run_id}-d12"
+        start, uid = self.event_of("D12")
         test, guest = self.test, self.guest
         other = "organizer@" + test.address.split("@", 1)[1]
         dtstamp = int(time.time())

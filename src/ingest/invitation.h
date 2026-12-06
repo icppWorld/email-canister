@@ -72,6 +72,9 @@ read_calendar(const std::string &ics, const std::string &sender,
               const std::string &domain,
               const std::function<bool(const Reply &)> &signed_by_own);
 
+// The domain of an address, in lower case
+std::string domain_of(const std::string &address);
+
 // Whether `domain`, which delivered the mail, is the address's own domain, in
 // any case: the originator check of RFC 6047 3 by the envelope. A domain under
 // it is not: it may be run by someone else (docs/protocols.md, D22).
