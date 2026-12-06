@@ -284,7 +284,7 @@ def partstat_of(event: str, guest: str) -> Optional[str]:
     for line in unfolded_lines(event):
         # The name and parameters end at the first colon outside quotes, and
         # each parameter at a semicolon outside them (RFC 5545 3.1)
-        parts = re.findall(r'(?:"[^"]*"|[^";:])+|[;:]', line)
+        parts: List[str] = re.findall(r'(?:"[^"]*"|[^";:])+|[;:]', line)
         if ":" not in parts:
             continue
         colon = parts.index(":")

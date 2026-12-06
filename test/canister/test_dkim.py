@@ -667,9 +667,11 @@ def test__a_member_s_add_fetches_a_key_not_known() -> None:
     only_event()
 
 
-def test__a_member_s_add_of_a_cancel_fetches_no_key() -> None:
-    """It is refused whatever the signature says. It came while its sender
-    was blocked, so that its parse fetched no key either."""
+def test__a_member_s_add_of_a_cancel_is_refused() -> None:
+    """Whatever the signature says, before its key is fetched. It came while
+    its sender was blocked, so that its parse fetched no key either. That the
+    add fetches none shows only in its cost: a refusal traps, which would take
+    a fetched key out of the cache again."""
     mail("mail_block", "alice", f'("{ORGANIZER}")', USER_A)
     cancel = ics("gone@sender.example", "Gone", method="CANCEL", sequence=1)
     raw = invitation(cancel, "Called off")
@@ -688,5 +690,3 @@ def test__a_member_s_add_of_a_cancel_fetches_no_key() -> None:
     (uid,) = uids(found(USER_A, "Called off", folder=2))
     move(uid, 0)
     assert "no invitation the calendar can read" in add(uid)
-    known = '("sender.example", "cancel-unknown")'
-    assert "null" in call("dev_dkim_cached", known)
