@@ -1593,7 +1593,8 @@ button.fab {
   left: 0;
   right: 0;
   height: 2px;
-  background: var(--action);
+  /* Not the events' colour, so that it shows where it crosses one */
+  background: var(--danger);
   pointer-events: none;
   z-index: 1;
 }
@@ -1768,11 +1769,9 @@ dialog.event-dialog::backdrop {
   .tg-row {
     grid-template-columns: 44px repeat(var(--days), minmax(0, 1fr));
   }
+  /* A label too long for it wraps, rather than run into the first day */
   .tg-gutter {
     padding: 2px 4px;
-    white-space: nowrap;
-  }
-  .tg-all-day .tg-gutter {
     font-size: 10px;
   }
   .tg-day-name {

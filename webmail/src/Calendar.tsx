@@ -213,6 +213,9 @@ export function Calendar({
   const phone = usePhone()
   // The view the calendar opened with, at the width it opened at
   const [view, setView] = useState(() => storedView(phone))
+  // Where a view chosen here is kept: the width's it opened at, also if the
+  // window is resized across the breakpoint later
+  const [viewStore] = useState(() => viewKey(phone))
   const [anchor, setAnchor] = useState(() => anchorFor(view, today()))
   // The events, with the range and the change they were loaded for: a range
   // just left shows nothing rather than its events read against the new one
@@ -303,7 +306,7 @@ export function Calendar({
         : dayAfter(a, view === 'week' ? 7 * n : n)
     )
   const show = (next: View, d: Date) => {
-    store(viewKey(phone), next)
+    store(viewStore, next)
     setView(next)
     goTo(d, next)
   }
@@ -676,7 +679,8 @@ function TimeGrid({
               <div
                 key={dayKey(d)}
                 className="tg-cell"
-                // An empty part of it opens a new all-day event on the day
+                // An empty part of it opens a new all-day event on the day;
+                // the keyboard's way is New event, with All day ticked
                 onClick={(e) => {
                   if (!(e.target as Element).closest('button'))
                     onCreate(dayKey(d), undefined, true)

@@ -286,8 +286,10 @@ test("a phone opens on today's hours, with a header that fits and New event floa
   // New event floats at the bottom right, and opens on today
   const add = page.getByRole('button', { name: 'New event', exact: true })
   expect(await add.evaluate((b) => getComputedStyle(b).position)).toBe('fixed')
+  // Today as the click sees it, also after midnight since the suite began
+  const today = new Date()
+  const day = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
   await add.click()
-  const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
   await expect(dialog(page).getByLabel('Start date')).toHaveValue(day)
   await dialog(page).getByRole('button', { name: 'Close' }).click()
 
