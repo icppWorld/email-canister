@@ -507,9 +507,14 @@ def test__another_sender_organizer_or_domain_changes_nothing(
     text = ics("owned@sender.example", "Forged", sequence=9, organizer=organizer)
     send(text, sender=sender, domain=domain)
     output = events()
-    # A separate one, not answered
-    assert len(uids_in(output)) == 2 and uid in uids_in(output)
-    assert "SUMMARY:Owned" in output and "accepted = false" in output
+    if sender == "org@sender.example" and organizer == ORGANIZER:
+        # Its sender's own: nothing, while the one its own domain delivered is
+        # kept (docs/protocols.md, D34)
+        assert uids_in(output) == [uid] and "SUMMARY:Forged" not in output
+    else:
+        # A separate one, not answered
+        assert len(uids_in(output)) == 2 and uid in uids_in(output)
+        assert "SUMMARY:Owned" in output and "accepted = false" in output
     send(
         ics("owned@sender.example", method="CANCEL", sequence=10, organizer=organizer),
         sender=sender,
