@@ -403,4 +403,5 @@ service : () -> {
     "dev_retention_since" : (nat64) -> (); // when the Inbox and sent windows started
     "dev_dkim_key" : (text, text, opt text) -> (); // domain, selector, the key record or none
     "dev_dkim_cached" : (text, text) -> (opt text) query; // domain, selector
+    "dev_dkim_budget" : (opt nat64) -> (nat64); // fetches allowed an hour, when given; replies those counted this hour
 }

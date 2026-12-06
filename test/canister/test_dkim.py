@@ -574,6 +574,39 @@ def test__a_signed_invitation_goes_by_its_from_domain_through_any_relay() -> Non
     assert "SUMMARY:Moved" in events()
 
 
+def fetches(budget: str) -> int:
+    """The key fetches counted this hour, after setting the budget if given"""
+    found = re.search(r"\(([\d_]+)", call("dev_dkim_budget", budget))
+    assert found
+    return int(found.group(1).replace("_", ""))
+
+
+def test__the_pump_fetches_few_keys_an_hour_for_all_senders() -> None:
+    """Any sender can ask for a fetch with a new selector, and each holds the
+    pump up for every mailbox: past the hour's fetches, a key is none"""
+    assert fetches("(opt 1)") == 0
+    try:
+        for n in (1, 2):
+            selector = f"budget{n}"
+            raw = invitation(ics(f"budget{n}@sender.example", f"Budget {n}"))
+            signature: bytes = dkim.sign(
+                raw,
+                selector.encode(),
+                b"sender.example",
+                new_key()[0],
+                include_headers=SIGNED,
+            )
+            deliver_raw(signature + raw, "relay.example")
+            found_key = call("dev_dkim_cached", f'("sender.example", "{selector}")')
+            assert 'opt ""' in found_key
+        # The first was fetched; the second is none without a fetch
+        assert fetches("(null)") == 1
+        # Both still arrive, keyed by their envelope
+        assert len(uids_in(events())) == 2
+    finally:
+        call("dev_dkim_budget", "(opt 12)")
+
+
 def test__an_unsigned_invitation_does_not_touch_a_signed_one() -> None:
     """Through the same relay, as anyone using it could send, or signed by a
     key that could not be fetched: it changes nothing, and adds no copy"""
