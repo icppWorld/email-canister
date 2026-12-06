@@ -1327,8 +1327,11 @@ button.fab {
    before, and a wider divider */
 @media (pointer: coarse) {
   /* Fields and text buttons too, whatever the brand's control height. A
-     rule more specific than these keeps its own min-height: a checkbox's, a
-     list row's, and the navigation's and menus' items, which stay 32px */
+     rule more specific than these keeps its own min-height: a checkbox's
+     and a list row's (min-height: 0), and the navigation's and menus'
+     items, which stay 32px. Buttons drawn bare, below, and the calendar's
+     events, after the calendar's rules, have their own min-height: 0 and
+     are made 44px. */
   button,
   input,
   select,
@@ -1363,6 +1366,12 @@ button.fab {
   }
   .splitter {
     width: 16px;
+  }
+  /* Buttons drawn bare: an icon in a line, and the calendar's day numbers
+     and days' names */
+  button.bare {
+    min-width: 44px;
+    min-height: 44px;
   }
   /* The compose window's bar keeps its height for its larger buttons */
   .compose-bar {
@@ -1607,6 +1616,17 @@ button.fab {
   border-radius: 50%;
   background: inherit;
 }
+/* On a touch screen the calendar's events are at least 44px tall, as the
+   other targets are; a timed one is drawn at least as tall (Calendar.tsx,
+   TOUCH_MINUTES) */
+@media (pointer: coarse) {
+  .calendar button.event {
+    min-height: 44px;
+  }
+  .calendar ul button.event {
+    align-items: center;
+  }
+}
 /* Asked before a mailbox is exported (Download.tsx): in the middle of the
    page, as the browser places a modal dialog */
 dialog.export-dialog {
@@ -1732,12 +1752,11 @@ dialog.event-dialog::backdrop {
     padding-bottom: 72px;
   }
   /* The title and Show in a calendar app on the first line, the moves and
-     the views on the second */
+     the views on the second (Calendar.tsx puts them first) */
   .calendar-bar {
     gap: 4px;
   }
   .calendar-bar h2 {
-    order: -2;
     /* With room beside it for the share button and the gaps */
     flex: 1 1 calc(100% - 64px);
     min-width: 0;
@@ -1747,9 +1766,6 @@ dialog.event-dialog::backdrop {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .calendar-bar .calendar-share {
-    order: -1;
   }
   /* New event above the hours' sticky head, which comes later in the page */
   .calendar button.fab {
