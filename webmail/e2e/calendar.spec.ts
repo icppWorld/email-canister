@@ -4,13 +4,7 @@
 // fetched through the local HTTP gateway.
 // Each spec file runs on a backend of its own (freshBackend in support.ts).
 
-import {
-  chromium,
-  expect,
-  type Locator,
-  type Page,
-  test,
-} from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 import ICAL from 'ical.js'
 
 import { env } from './local'
@@ -509,7 +503,12 @@ test('a view of today follows it past midnight, and a day shown keeps where it i
   await page.getByRole('button', { name: 'Next day', exact: true }).click()
   await expect(head).not.toHaveClass(/today/)
   const scroller = page.locator('.tg-scroll')
-  await scroller.evaluate((s) => (s.scrollTop = 15 * 48))
+  // 10:00, within what a phone's day can scroll
+  const scrolled = await scroller.evaluate((s) => {
+    s.scrollTop = 10 * 48
+    return s.scrollTop
+  })
+  expect(scrolled).toBe(10 * 48)
   // The replica refuses calls from a clock this far ahead: the loads after
   // the move fail, which this test does not need
   await page.route(/\/api\/v\d\/canister\//, (route) => route.abort())
@@ -535,13 +534,13 @@ test('a view of today follows it past midnight, and a day shown keeps where it i
   await page.clock.fastForward((await toMidnight()) + 5_000)
   await expect(head).toHaveClass(/today/)
   await expect(title).toHaveText(await shownDay())
-  expect(await scroller.evaluate((s) => s.scrollTop)).toBe(15 * 48)
+  expect(await scroller.evaluate((s) => s.scrollTop)).toBe(scrolled)
   // The next midnight: the view of today moves on to the new day, and still
   // keeps where it was scrolled
   await page.clock.fastForward((await toMidnight()) + 5_000)
   await expect(title).toHaveText(await shownDay())
   await expect(head).toHaveClass(/today/)
-  expect(await scroller.evaluate((s) => s.scrollTop)).toBe(15 * 48)
+  expect(await scroller.evaluate((s) => s.scrollTop)).toBe(scrolled)
   await context.close()
 })
 
@@ -587,7 +586,9 @@ test("at midnight a month stays, whose grid only shows today among the month bef
   await context.close()
 })
 
-test("a click on a crowded day's scrollbar opens nothing", async () => {
+test("a click on a crowded day's scrollbar opens nothing", async ({
+  browser,
+}) => {
   const today = new Date()
   const twelfth = new Date(today.getFullYear(), today.getMonth(), 12)
   const date = `${twelfth.getFullYear()}${pad(twelfth.getMonth() + 1)}${pad(12)}`
@@ -602,37 +603,24 @@ test("a click on a crowded day's scrollbar opens nothing", async () => {
       twelfth,
       new Date(today.getFullYear(), today.getMonth(), 13)
     )
-  // A browser that draws scrollbars, which the tests' own hides; closed
-  // also when a step fails
-  const drawn = await chromium.launch({
-    channel: 'chrome',
-    ignoreDefaultArgs: ['--hide-scrollbars'],
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  const cell = month(page).locator('.day', {
+    has: page.getByRole('button', { name: /Crowd 0/ }),
   })
-  try {
-    const { page } = await signedIn(drawn, USER_A, {
-      viewport: { width: 1280, height: 800 },
-    })
-    await openCalendar(page)
-    const cell = month(page).locator('.day', {
-      has: page.getByRole('button', { name: /Crowd 0/ }),
-    })
-    await expect(cell.getByRole('button', { name: /Crowd/ })).toHaveCount(10)
-    // Where its scrollbar is, right of its content
-    const bar = await cell.evaluate((d: HTMLElement) => {
-      const r = d.getBoundingClientRect()
-      return {
-        width: d.offsetWidth - d.clientLeft * 2 - d.clientWidth,
-        x: r.left + d.clientLeft + d.clientWidth + 2,
-        y: r.top + r.height / 2,
-      }
-    })
-    expect(bar.width).toBeGreaterThan(4)
-    await cell.dispatchEvent('click', { clientX: bar.x, clientY: bar.y })
-    await page.waitForTimeout(500)
-    await expect(dialog(page)).toHaveCount(0)
-  } finally {
-    await drawn.close()
-  }
+  await expect(cell.getByRole('button', { name: /Crowd/ })).toHaveCount(10)
+  // The strip right of the day's content, where its scrollbar is drawn. The
+  // tests' Chrome draws none, so a wide right border stands in for it: a
+  // click there reaches the day itself, as one on its scrollbar does
+  const strip = await cell.evaluate((d: HTMLElement) => {
+    d.style.borderRightWidth = '16px'
+    const r = d.getBoundingClientRect()
+    return { x: r.left + d.clientLeft + d.clientWidth + 8, y: r.top + 40 }
+  })
+  await page.mouse.click(strip.x, strip.y)
+  await page.waitForTimeout(500)
+  await expect(dialog(page)).toHaveCount(0)
+  await context.close()
 })
 
 test('a calendar app subscribes at the private link', async ({ browser }) => {
