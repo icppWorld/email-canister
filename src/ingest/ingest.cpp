@@ -453,6 +453,10 @@ void sweep() {
 
 void arm() { arm_after(0); }
 
+IC_Task<void> fetch_dkim_key(dkim::KeyName name) {
+  co_await fetch_key(std::move(name));
+}
+
 #ifdef EMAIL_CANISTER_TEST_HOOKS
 void set_paused(bool paused) {
   g_paused = paused;

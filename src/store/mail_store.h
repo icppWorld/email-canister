@@ -10,6 +10,7 @@
 
 #include "allowlist.h"
 #include "claim.h"
+#include "dkim.h"
 #include "outbox_store.h"
 
 namespace store {
@@ -41,9 +42,12 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain);
 // Adds the invitation in a message to the calendar on a member's request, as
 // for mail that arrived before invitations were added, or was in Spam.
 // Whether the calendar changed: false when it has the invitation, and with a
-// reason in `refused` when it cannot be added. nullopt on failure.
+// reason in `refused` when it cannot be added. nullopt on failure. When the
+// message's signature needs a key that is not known yet, `wanted`, if given,
+// is set to it and nothing is added: fetch it and ask again.
 std::optional<bool> add_invitation(const Mailbox &box, int64_t uid,
-                                   int64_t now_ns, std::string &refused);
+                                   int64_t now_ns, std::string &refused,
+                                   std::optional<dkim::KeyName> *wanted);
 
 // Whether the mailbox's index is due a merge: one every `every` messages
 bool merge_due(int64_t mailbox, int64_t every);

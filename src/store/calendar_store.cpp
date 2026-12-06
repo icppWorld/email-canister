@@ -388,9 +388,10 @@ std::string digest(const std::string &text) {
                     text.size());
 }
 
-// The uid of an invitation's event: only the same sender, delivered by the same
-// domain and naming the same organizer and event, gets to it. Nothing verifies
-// the sender, but the gateway checks that domain's SPF. Its key is the UID,
+// The uid of an invitation's event: only the same sender, vouched for by the
+// same domain and naming the same organizer and event, gets to it. That domain
+// is the envelope's, whose SPF the gateway checks, or the From domain when its
+// DKIM signature verifies (docs/protocols.md, D34). Its key is the UID,
 // and RECURRENCE-ID for one date (RFC 5546 2.1.5 rule 1); only the organizer
 // changes it (RFC 5546 6.1, RFC 6047 2.2.1).
 std::string invitation_uid(const ingest::Invitation &invitation,
@@ -990,9 +991,10 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
 // A guest's REPLY (RFC 5546 3.2.3), later than their last by SEQUENCE, then
 // DTSTAMP (2.1.5 rules 2, 4), sets their PARTSTAT in the event that invites
 // them, which `organizer`, the mailbox's own address, organizes
-// The event `reply` answers, when it is a member's event that the mailbox
-// organizes, as invite_of requires, and that invites the guest; Failed when it
-// cannot be read
+// The event `reply` answers, when the answer names the mailbox as its
+// organizer, or none, and it is a member's event that the mailbox organizes, as
+// invite_of requires, and that invites the guest; Failed when it cannot be
+// read
 struct Answered {
   std::string block;
   int64_t sequence{0}; // the event's
@@ -1000,7 +1002,12 @@ struct Answered {
 static std::variant<Applied, Answered>
 answered_event(sqlite3 *file, const ingest::Reply &reply,
                const std::string &organizer) {
-  if (is_invitation(reply.uid)) return Applied::Unchanged;
+  const std::string own = ingest::lower_ascii(organizer);
+  // An answer to someone else's event of the same UID, as a signed one sent
+  // on to this mailbox, changes nothing
+  if (is_invitation(reply.uid) ||
+      (!reply.organizer.empty() && reply.organizer != own))
+    return Applied::Unchanged;
   std::string block;
   {
     db::Stmt read(file, "SELECT vevent FROM events WHERE uid = ?");
@@ -1009,7 +1016,6 @@ answered_event(sqlite3 *file, const ingest::Reply &reply,
       return read.failed() ? Applied::Failed : Applied::Unchanged;
     block = read.column_text(0);
   }
-  const std::string own = ingest::lower_ascii(organizer);
   bool organized = false;
   bool invited = false;
   int64_t sequence = 0;
@@ -1027,6 +1033,25 @@ answered_event(sqlite3 *file, const ingest::Reply &reply,
   }
   if (!organized || !invited) return Applied::Unchanged;
   return Answered{std::move(block), sequence};
+}
+
+std::optional<bool> signed_before(sqlite3 *file,
+                                  const ingest::Invitation &invitation) {
+  if (ingest::delivered_by_own(invitation.sender, invitation.domain))
+    return false;
+  ingest::Invitation vouched = invitation;
+  ingest::vouched_by(vouched, ingest::domain_of(invitation.sender));
+  std::optional<Known> whole;
+  std::optional<Known> date;
+  if (!known_invitation(file, invitation_uid(vouched, ""), whole) ||
+      !known_invitation(file, invitation_uid(vouched, vouched.date), date))
+    return std::nullopt;
+  return whole.has_value() || date.has_value();
+}
+
+bool stored_as(const ingest::Invitation &invitation, const std::string &uid) {
+  return uid == invitation_uid(invitation, "") ||
+         uid == invitation_uid(invitation, invitation.date);
 }
 
 bool may_apply_reply(sqlite3 *file, const ingest::Reply &reply,

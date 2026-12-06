@@ -477,7 +477,8 @@ Limbs power(const Limbs &base, const std::vector<uint8_t> &e, const Limbs &n) {
 // Whether rsa_verifies can use the key (n, e): of 1024 to 4096 bits (RFC 8301
 // 3.2), odd, its exponent not too large
 bool usable_key(const std::vector<uint8_t> &n, const std::vector<uint8_t> &e) {
-  // n has no leading zero byte: of 1024 bits, its first byte has its top bit
+  // n has no leading zero byte, as der_unsigned strips them: of 1024 bits,
+  // its first byte has its top bit
   return n.size() >= k_min_key_bytes && n.size() <= k_max_key_bytes &&
          (n.size() > k_min_key_bytes || (n[0] & 0x80) != 0) &&
          (n.back() & 1) != 0 && !e.empty() && e.size() <= k_max_exponent_bytes;
@@ -717,10 +718,15 @@ Result verify(std::string_view message, const std::string &from_domain,
               int64_t now_seconds, const KeyLookup &lookup, KeyName &wanted) {
   std::vector<Field> fields;
   std::string_view body;
-  // One From (RFC 5322 3.6), so that the one signed is the one read
-  if (!split(message, fields, body) ||
-      std::count_if(fields.begin(), fields.end(),
-                    [](const Field &f) { return f.name == "from"; }) != 1)
+  // One From (RFC 5322 3.6), and at most one of each field that says how the
+  // body is read (RFC 2045 4, 5, 6), so that the one signed is the one read
+  const auto count = [&](const char *name) {
+    return std::count_if(fields.begin(), fields.end(),
+                         [&](const Field &f) { return f.name == name; });
+  };
+  if (!split(message, fields, body) || count("from") != 1 ||
+      count("mime-version") > 1 || count("content-type") > 1 ||
+      count("content-transfer-encoding") > 1)
     return Result::Fail;
   const std::string from = lower(from_domain);
   std::map<std::string, std::string> bodies; // canonical, by how
@@ -743,6 +749,12 @@ Result verify(std::string_view message, const std::string &from_domain,
     if (!std::equal(body_hash.begin(), body_hash.end(),
                     signature->body_hash.begin()))
       continue;
+    // Each field that says how the body is read is signed: one added or
+    // replaced after signing could read the same body as other parts
+    for (const char *name :
+         {"mime-version", "content-type", "content-transfer-encoding"})
+      if (count(name) > 0 && !has(signature->headers, name))
+        return Result::Fail;
     // The first such signature decides: one key at most to fetch, so that
     // fetching one never pushes another out of the cache before it is read
     const std::optional<std::string> record = lookup(signature->key);

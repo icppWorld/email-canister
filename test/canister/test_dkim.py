@@ -42,17 +42,28 @@ from .support import (
     raw_request,
     wait_until_drained,
 )
+from .test_calendar import uids_in
 from .test_invitation import (
     CALENDAR_HEADERS,
+    add,
     calendar_body,
+    events,
     guest_line,
+    ics,
+    message_uid,
+    move,
+    only_event,
     put_with_guests,
     reply,
 )
 from .test_invitation import clean  # pylint: disable=unused-import
-from .test_mailbox import USER_A, principal_of
+from .test_mailbox import USER_A, found, principal_of, uids
 
 GUEST = "guest@guest.example"
+# The fields a signature must cover besides From: those that say how the body
+# is read, signed even where absent, as a signer may
+BODY_FIELDS = [b"mime-version", b"content-type", b"content-transfer-encoding"]
+SIGNED = [b"from", b"to", b"subject", b"date", b"message-id", *BODY_FIELDS]
 MESSAGES = itertools.count(1)
 
 
@@ -113,13 +124,16 @@ def set_key(domain: str, selector: str, record: Optional[str]) -> None:
 
 
 def message(
-    sender: str = GUEST, extra: Optional[List[str]] = None, ics: str = ""
+    sender: str = GUEST,
+    extra: Optional[List[str]] = None,
+    ics: str = "",
+    subject: str = "Accepted: Party",
 ) -> bytes:
     """A guest's answer as mail, before it is signed"""
     head = [
         f"From: A Guest <{sender}>",
         f"To: alice@{DOMAIN}",
-        "Subject: Accepted: Party",
+        f"Subject: {subject}",
         "Date: Thu, 03 Dec 2026 12:00:00 +0000",
         f"Message-ID: <answer{next(MESSAGES)}@guest.example>",
         *(f"{name}: {value}" for name, value in CALENDAR_HEADERS),
@@ -133,6 +147,7 @@ def signed(
     domain: str = "guest.example",
     selector: str = "s1",
     how: Tuple[bytes, bytes] = (b"relaxed", b"relaxed"),
+    fields: Optional[List[bytes]] = None,
 ) -> bytes:
     signature: bytes = dkim.sign(
         raw,
@@ -140,7 +155,7 @@ def signed(
         domain.encode(),
         key_of(domain, selector),
         canonicalize=how,
-        include_headers=[b"from", b"to", b"subject", b"date", b"message-id"],
+        include_headers=SIGNED if fields is None else fields,
     )
     return signature + raw
 
@@ -203,6 +218,10 @@ def test__an_answer_without_an_aligned_valid_signature_changes_nothing() -> None
         signed(message()).replace(b"Accepted: Party", b"Accepted: Parti"),
         # A second From, above the one signed
         b"From: guest@guest.example\r\n" + signed(message()),
+        # Without its Content-Type or MIME-Version signed, which could be
+        # replaced to read the same body as other parts
+        signed(message(), fields=[f for f in SIGNED if f != b"content-type"]),
+        signed(message(), fields=[f for f in SIGNED if f != b"mime-version"]),
         # Its key revoked, or none at its name
         revoked,
         gone,
@@ -224,7 +243,7 @@ def test__a_signature_with_utf_8_in_it_is_read() -> None:
         b"guest.example",
         key_of("guest.example", "s1"),
         identity="jürgen@guest.example".encode(),
-        include_headers=[b"from"],
+        include_headers=[b"from", *BODY_FIELDS],
     )
     deliver_raw(signature + raw)
     assert accepted()
@@ -235,7 +254,11 @@ def test__a_key_not_known_is_fetched_and_kept() -> None:
     private, _ = new_key()
     raw = message()
     signature: bytes = dkim.sign(
-        raw, b"unknown", b"guest.example", private, include_headers=[b"from"]
+        raw,
+        b"unknown",
+        b"guest.example",
+        private,
+        include_headers=[b"from", *BODY_FIELDS],
     )
     assert "null" in call("dev_dkim_cached", '("guest.example", "unknown")')
     # The parse waits for the fetch, which finds no such name on the internet
@@ -308,7 +331,7 @@ def test__only_the_first_signature_s_key_is_fetched() -> None:
                 f"{selector}-unknown".encode(),
                 b"guest.example",
                 new_key()[0],
-                include_headers=[b"from"],
+                include_headers=[b"from", *BODY_FIELDS],
             )
             + raw
         )
@@ -329,7 +352,7 @@ def test__a_key_is_fetched_only_for_an_answer_that_would_count() -> None:
                 selector.encode(),
                 b"guest.example",
                 new_key()[0],
-                include_headers=[b"from"],
+                include_headers=[b"from", *BODY_FIELDS],
             )
             + raw
         )
@@ -478,3 +501,211 @@ def test__a_key_record_is_read_as_rfc_6376_writes_it(record: str, kept: bool) ->
     )
     answer = (200, text.replace("\r", " ").replace("\n", " ")) if kept else (404, "")
     assert transformed(200, doh_response([txt(text)])) == answer
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "MIME-Version: 1.0",
+        'Content-Type: multipart/mixed; boundary="mixed"',
+        "Content-Transfer-Encoding: 7bit",
+    ],
+)
+def test__a_second_field_that_says_how_the_body_is_read_counts_for_nothing(
+    field: str,
+) -> None:
+    """Above the signed message, one that the signature need not cover: the
+    MIME parser might read it in place of the one signed"""
+    put_with_guests()
+    extra = [field] if "Transfer" in field else None
+    deliver_raw(field.encode() + b"\r\n" + signed(message(extra=extra)))
+    assert not accepted()
+    # Such a message with one of each counts
+    deliver_raw(signed(message(extra=extra)))
+    assert accepted()
+
+
+def test__a_signed_answer_to_another_organizer_changes_nothing() -> None:
+    """A guest's signed answer to someone else's event of the same UID, sent
+    on to this mailbox (F2 of the scan of the DKIM check)"""
+    put_with_guests()
+    ics = reply().replace(
+        f"ORGANIZER:mailto:alice@{DOMAIN}", "ORGANIZER:mailto:x@y.example"
+    )
+    deliver_raw(signed(message(ics=ics)))
+    # Nor one without an ORGANIZER, which a REPLY has (RFC 5546 3.2.3)
+    ics = reply().replace(f"ORGANIZER:mailto:alice@{DOMAIN}\r\n", "")
+    deliver_raw(signed(message(ics=ics)))
+    # Nor one whose ORGANIZER is too long to read, by the guest's own domain
+    ics = reply().replace(
+        f"ORGANIZER:mailto:alice@{DOMAIN}", f"ORGANIZER:mailto:{'x' * 330}@y.example"
+    )
+    deliver_raw(message(ics=ics), "guest.example")
+    assert not accepted()
+    deliver_raw(signed(message()))
+    assert accepted()
+
+
+# An organizer's invitations (RFC 5546 REQUEST and CANCEL) that their envelope
+# domain does not vouch for, signed by the organizer's domain
+
+
+ORGANIZER = "org@sender.example"
+SUBJECTS = itertools.count(1)
+
+
+def invitation(text: str, subject: str = "") -> bytes:
+    """The organizer's invitation as mail, before it is signed"""
+    title = subject or f"Invitation {next(SUBJECTS)}"
+    return message(ORGANIZER, ics=text, subject=title)
+
+
+def by_organizer(raw: bytes) -> bytes:
+    return signed(raw, "sender.example")
+
+
+def test__a_signed_invitation_goes_by_its_from_domain_through_any_relay() -> None:
+    """docs/protocols.md, D34: the relay's envelope does not key it"""
+    first = ics("relayed@sender.example", "First")
+    deliver_raw(by_organizer(invitation(first)), "relay.example")
+    moved = ics("relayed@sender.example", "Moved", sequence=1)
+    deliver_raw(by_organizer(invitation(moved)), "other-relay.example")
+    only_event()
+    assert "SUMMARY:Moved" in events()
+
+
+def test__an_unsigned_invitation_does_not_touch_a_signed_one() -> None:
+    """Through the same relay, as anyone using it could send, or signed by a
+    key that could not be fetched: it changes nothing, and adds no copy"""
+    first = ics("kept@sender.example", "First")
+    deliver_raw(by_organizer(invitation(first)), "relay.example")
+    cancel = ics("kept@sender.example", "First", method="CANCEL", sequence=1)
+    deliver_raw(invitation(cancel), "relay.example")
+    forged = ics("kept@sender.example", "Forged", sequence=2)
+    deliver_raw(invitation(forged, "Forged"), "relay.example")
+    gone = signed(
+        invitation(ics("kept@sender.example", "Gone", sequence=3)),
+        "sender.example",
+        selector="gone",
+    )
+    set_key("sender.example", "gone", None)
+    deliver_raw(gone, "other-relay.example")
+    only_event()
+    assert "SUMMARY:First" in events()
+    # Nor does a member add it from its message
+    assert "signed this invitation" in add(message_uid("Forged"))
+    # An unsigned invitation of another event is still taken, as its own
+    other = ics("other@sender.example", "Other")
+    deliver_raw(invitation(other), "relay.example")
+    assert len(uids_in(events())) == 2
+
+
+def test__a_signed_cancel_counts_only_where_it_is_meant_to() -> None:
+    """docs/protocols.md, D39: a guest whom it uninvites passes it on, through
+    their own domain; its signature does not name the receiver"""
+    alice = f"ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:alice@{DOMAIN}"
+    removed = "ATTENDEE:mailto:removed@guest.example"
+
+    def cancel(uid: str, sequence: int, extra: Optional[List[str]] = None) -> bytes:
+        text = ics(uid, method="CANCEL", sequence=sequence, extra=extra)
+        return by_organizer(invitation(text.replace(alice, removed)))
+
+    deliver_raw(by_organizer(invitation(ics("meant@sender.example"))))
+    deliver_raw(cancel("meant@sender.example", 1), "guest.example")
+    only_event()
+    # Nor does one date of it, called off for all, vouch for the rest
+    text = ics("meant@sender.example", method="CANCEL", sequence=2)
+    head, event = text.split("BEGIN:VEVENT\r\n", 1)
+    event = event.split("END:VEVENT", 1)[0]
+    date = [
+        line
+        for line in event.split("\r\n")
+        if line.startswith(("UID", "DTSTAMP", "ORGANIZER", "SEQUENCE"))
+    ]
+    both = (
+        f"{head}BEGIN:VEVENT\r\n{event.replace(alice, removed)}END:VEVENT\r\n"
+        "BEGIN:VEVENT\r\n"
+        + "\r\n".join([*date, "RECURRENCE-ID:20261203T210000Z", "STATUS:CANCELLED"])
+        + "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    )
+    deliver_raw(by_organizer(invitation(both)), "guest.example")
+    only_event()
+    # Called off for every guest, it counts wherever it comes from, however
+    # many guests it names
+    guests = [f"ATTENDEE:mailto:guest{n}@guest.example" for n in range(60)]
+    deliver_raw(cancel("meant@sender.example", 3, ["STATUS:CANCELLED", *guests]))
+    assert uids_in(events()) == []
+    # So does one that names the mailbox
+    deliver_raw(by_organizer(invitation(ics("named@sender.example"))))
+    named = ics("named@sender.example", method="CANCEL", sequence=1)
+    deliver_raw(by_organizer(invitation(named)), "other-relay.example")
+    assert uids_in(events()) == []
+
+
+def test__an_invitation_added_again_keeps_the_key_its_parse_chose() -> None:
+    """A member adds a deleted signed invitation from its message once its key
+    has left the cache: the organizer's next update still finds it"""
+    first = ics("again@sender.example", "Again")
+    deliver_raw(by_organizer(invitation(first, "Again")), "relay.example")
+    assert "(true)" in mail("mail_cal_delete", "alice", f'("{only_event()}")', USER_A)
+    set_key("sender.example", "s1", None)
+    try:
+        assert "(true)" in add(message_uid("Again"))
+    finally:
+        set_key("sender.example", "s1", KEYS[("sender.example", "s1")][1])
+    moved = ics("again@sender.example", "Moved", sequence=1)
+    deliver_raw(by_organizer(invitation(moved)), "other-relay.example")
+    only_event()
+    assert "SUMMARY:Moved" in events()
+
+
+def test__a_member_s_add_fetches_a_key_not_known() -> None:
+    """A signed invitation that came while its sender was blocked, so that its
+    parse fetched no key, then moved to the Inbox"""
+    mail("mail_block", "alice", f'("{ORGANIZER}")', USER_A)
+    raw = invitation(ics("blocked@sender.example", "Blocked"), "Blocked")
+    deliver_raw(
+        dkim.sign(
+            raw,
+            b"add-unknown",
+            b"sender.example",
+            new_key()[0],
+            include_headers=SIGNED,
+        )
+        + raw,
+        "relay.example",
+    )
+    known = '("sender.example", "add-unknown")'
+    assert "null" in call("dev_dkim_cached", known)
+    mail("mail_unblock", "alice", f'("{ORGANIZER}")', USER_A)
+    (uid,) = uids(found(USER_A, "Blocked", folder=2))
+    move(uid, 0)
+    # The fetch finds no such name on the internet: the envelope keys it
+    assert "(true)" in add(uid)
+    assert 'opt ""' in call("dev_dkim_cached", known)
+    only_event()
+
+
+def test__a_member_s_add_of_a_cancel_is_refused() -> None:
+    """Whatever the signature says, before its key is fetched. It came while
+    its sender was blocked, so that its parse fetched no key either. That the
+    add fetches none shows only in its cost: a refusal traps, which would take
+    a fetched key out of the cache again."""
+    mail("mail_block", "alice", f'("{ORGANIZER}")', USER_A)
+    cancel = ics("gone@sender.example", "Gone", method="CANCEL", sequence=1)
+    raw = invitation(cancel, "Called off")
+    deliver_raw(
+        dkim.sign(
+            raw,
+            b"cancel-unknown",
+            b"sender.example",
+            new_key()[0],
+            include_headers=SIGNED,
+        )
+        + raw,
+        "relay.example",
+    )
+    mail("mail_unblock", "alice", f'("{ORGANIZER}")', USER_A)
+    (uid,) = uids(found(USER_A, "Called off", folder=2))
+    move(uid, 0)
+    assert "no invitation the calendar can read" in add(uid)

@@ -760,7 +760,17 @@ std::optional<Invitation> read_event(const Component &calendar,
     if (!date) return std::nullopt;
     out.date = time_line("", *date);
   }
-  if (out.cancel) return out;
+  if (out.cancel) {
+    const Line *status = event.line("STATUS");
+    out.for_all =
+        status != nullptr && upper_ascii(status->value) == "CANCELLED";
+    for (const Line &line : event.lines) {
+      if (line.name != "ATTENDEE") continue;
+      const std::string address = address_of(&line);
+      if (!address.empty()) out.attendees.push_back(address);
+    }
+    return out;
+  }
 
   out.lines.push_back("DTSTAMP:" + stamp);
   out.lines.push_back("SEQUENCE:" + std::to_string(out.sequence));
@@ -803,15 +813,32 @@ std::string address_of(const std::string &value) {
   return out;
 }
 
-namespace {
-
-// Whether `domain` is the address's own domain, in any case: the originator
-// check of RFC 6047 3, by the domain that delivered the mail. A domain under
-// it is not: it may be run by someone else (docs/protocols.md, D22).
-bool delivered_by_own(const std::string &address, const std::string &domain) {
-  return lower_ascii(address.substr(address.rfind('@') + 1)) ==
-         lower_ascii(domain);
+std::string domain_of(const std::string &address) {
+  return lower_ascii(address.substr(address.rfind('@') + 1));
 }
+
+bool delivered_by_own(const std::string &address, const std::string &domain) {
+  return domain_of(address) == lower_ascii(domain);
+}
+
+bool meant_for(const Invitation &invitation, const std::string &own) {
+  const auto names_own = [&](const Invitation &event) {
+    return event.for_all ||
+           std::find(event.attendees.begin(), event.attendees.end(),
+                     lower_ascii(own)) != event.attendees.end();
+  };
+  return !invitation.cancel || (names_own(invitation) &&
+                                std::all_of(invitation.dates.begin(),
+                                            invitation.dates.end(), names_own));
+}
+
+void vouched_by(Invitation &invitation, const std::string &domain) {
+  invitation.domain = lower_ascii(domain);
+  for (Invitation &date : invitation.dates)
+    date.domain = invitation.domain;
+}
+
+namespace {
 
 // The event of a REQUEST or a CANCEL: all its VEVENTs share one UID and
 // ORGANIZER (RFC 5546 3.2.2, 3.2.5), each date of it by its RECURRENCE-ID
@@ -874,6 +901,11 @@ reply_of(const Component &calendar, const std::string &sender,
   Reply out;
   out.uid = uid->value;
   out.guest = lower_ascii(sender);
+  // The organizer it answers (RFC 5546 3.2.3), which must be the mailbox: a
+  // signed answer sent on to another mailbox changes nothing there
+  const Line *organizer = event->line("ORGANIZER");
+  out.organizer = address_of(organizer);
+  if (organizer != nullptr && out.organizer.empty()) return std::nullopt;
   out.stamp = at->seconds;
   // The version answered, which orders a guest's answers before their DTSTAMP
   // does (RFC 5546 2.1.5)
@@ -895,8 +927,11 @@ reply_of(const Component &calendar, const std::string &sender,
       return std::nullopt;
   }
   if (out.answer.empty()) return std::nullopt;
-  // The originator (RFC 6047 3) last: a signature may need its key fetched
-  if (!delivered_by_own(sender, domain) && !signed_by_own(out))
+  // The originator (RFC 6047 3) last: a signature may need its key fetched.
+  // A signed answer names its organizer, so that one sent on to another
+  // mailbox cannot count there (docs/protocols.md, D11).
+  if (!delivered_by_own(sender, domain) &&
+      (out.organizer.empty() || !signed_by_own(out)))
     return std::nullopt;
   return out;
 }

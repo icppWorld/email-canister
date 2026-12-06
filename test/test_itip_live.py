@@ -140,6 +140,48 @@ def test__empty_summary(live: ModuleType, ics: str, empty: bool) -> None:
     assert live.has_empty_summary(ics) is empty
 
 
+@pytest.mark.parametrize(
+    "line,guest,answer",
+    [
+        (
+            "ATTENDEE;RSVP=TRUE;PARTSTAT=accepted:mailto:Two@B.example",
+            "two@b.example",
+            "ACCEPTED",
+        ),
+        ("ATTENDEE;PARTSTAT=DECLINED:mailto:one@b.example", "two@b.example", None),
+        ("ATTENDEE:mailto:two@b.example", "two@b.example", None),
+        # A colon and a semicolon inside a quoted value (RFC 5545 3.1)
+        (
+            'ATTENDEE;CN="Doe: J; x";PARTSTAT=TENTATIVE:mailto:two@b.example',
+            "two@b.example",
+            "TENTATIVE",
+        ),
+        ("ORGANIZER;PARTSTAT=ACCEPTED:mailto:two@b.example", "two@b.example", None),
+        # No name before the colon: skipped, not a crash
+        (";:mailto:two@b.example", "two@b.example", None),
+    ],
+)
+def test__a_guest_s_answer_in_an_event(
+    live: ModuleType, line: str, guest: str, answer: Optional[str]
+) -> None:
+    event = "BEGIN:VEVENT\r\nUID:x\r\n" + line[:40] + "\r\n " + line[40:]
+    assert live.partstat_of(event + "\r\nEND:VEVENT", guest) == answer
+
+
+def test__a_reply_names_its_organizer_and_one_guest(live: ModuleType) -> None:
+    ics = live.calendar(
+        "REPLY",
+        live.reply_event("u", "a@one.example", "b@two.example", "DECLINED", 1, 0, 60),
+    )
+    lines = live.unfolded_lines(ics)
+    assert "METHOD:REPLY" in lines and "SEQUENCE:1" in lines
+    assert "ORGANIZER:mailto:a@one.example" in lines
+    assert [l for l in lines if l.startswith("ATTENDEE")] == [
+        "ATTENDEE;PARTSTAT=DECLINED:mailto:b@two.example"
+    ]
+    assert live.partstat_of(ics, "b@two.example") == "DECLINED"
+
+
 def test__which_events_are_ours(live: ModuleType) -> None:
     ours = ["claude@a.example", "claude@b.example"]
     marked = 1_765_000_000 // 60 * 60 + live.MARK
@@ -267,6 +309,7 @@ class FakeIcp:  # pylint: disable=too-few-public-methods
         self.fails = fails
         self.calendars: Dict[str, List[Dict[str, Any]]] = {}
         self.calls: List[Tuple[str, str]] = []
+        self.sent: List[Dict[str, Any]] = []
 
     def call(self, dep: Any, method: str, args: str, query: bool = False) -> Any:
         del query
@@ -280,6 +323,15 @@ class FakeIcp:  # pylint: disable=too-few-public-methods
             uid = self.live.parse_candid(args)[1]
             self.calendars[dep.name] = [i for i in items if i["uid"] != uid]
             return True
+        if method == "mail_send":
+            request = self.live.parse_candid(args)[1]
+            self.sent.append(request)
+            return len(self.sent)
+        if method == "mail_list":
+            return {
+                "items": [{"subject": m["subject"], "state": 1} for m in self.sent],
+                "cursor": None,
+            }
         if method == "mail_cal_put":
             request = self.live.parse_candid(args)[1]
             items.append(
@@ -335,7 +387,8 @@ def test__cleanup_before_and_after_a_failed_check(
     assert icp.calls[-1] == ("two-mail", "mail_cal_list")
     out = capsys.readouterr().out
     assert "FAIL  one-mail mail_cal_invite: refused" in out
-    assert "SKIP  D7, D12, D22: answers between deployments are refused" in out
+    # D7, D12 and D22 run, as answers between deployments count (D34)
+    assert "SKIP" not in out
 
 
 def test__a_wait_ends_at_its_limit(
@@ -394,3 +447,17 @@ def test__each_run_starts_its_events_in_a_minute_of_its_own(
         starts.append(c.starts)
         assert all(start % 60 == live.MARK for start in c.starts.values())
     assert not set(starts[0].values()) & set(starts[1].values())
+
+
+def test__each_message_sent_has_a_client_id_of_its_own(
+    live: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The canister sends one message per client_id: a second send under the
+    first's would never leave"""
+    monkeypatch.setattr(live, "SETTLE_S", 0)
+    icp = FakeIcp(live)
+    c = checks(live, icp)
+    for what in ("D30 cancel", "D7 later version"):
+        c.send(c.guest, c.test, what, live.calendar("REPLY", "BEGIN:VEVENT"))
+    ids = [m["client_id"] for m in icp.sent]
+    assert len(set(ids)) == 2

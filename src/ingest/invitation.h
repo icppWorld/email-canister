@@ -22,10 +22,11 @@ struct InvitationZone {
 };
 
 struct Invitation {
-  bool cancel{false};    // METHOD:CANCEL, whose event has no more than its ids
-  std::string sender;    // the From address, in lower case
-  std::string domain;    // that delivered it, in lower case, or empty
-  std::string uid;       // the sender's own
+  bool cancel{false}; // METHOD:CANCEL, whose event has no more than its ids
+  std::string sender; // the From address, in lower case
+  std::string domain; // that vouches for it, in lower case: the envelope's, or
+                      // the From domain when it signs it (vouched_by)
+  std::string uid;    // the sender's own
   std::string organizer; // the address, in lower case, or empty
   int64_t sequence{0};
   int64_t stamp{0}; // DTSTAMP, in UTC seconds
@@ -38,15 +39,20 @@ struct Invitation {
   // on the line that takes the date out of the repeat, or empty
   std::string date;
   std::vector<Invitation> dates; // of a repeat, the ones that differ
+  // Of a CANCEL: whether it calls the event off for every guest
+  // (STATUS:CANCELLED), and the guests it names, in lower case
+  bool for_all{false};
+  std::vector<std::string> attendees;
 };
 
 // A guest's answer to one of the mailbox's own events (RFC 5546 REPLY)
 struct Reply {
   std::string uid;   // the event's, as the mailbox sent it
   std::string guest; // the sender, in lower case, who is the answering ATTENDEE
-  std::string answer;  // ACCEPTED, DECLINED or TENTATIVE
-  int64_t sequence{0}; // the SEQUENCE of the event it answers
-  int64_t stamp{0};    // DTSTAMP, in UTC seconds
+  std::string organizer; // the ORGANIZER it answers, in lower case, or empty
+  std::string answer;    // ACCEPTED, DECLINED or TENTATIVE
+  int64_t sequence{0};   // the SEQUENCE of the event it answers
+  int64_t stamp{0};      // DTSTAMP, in UTC seconds
 };
 
 // What a calendar part from `sender`, delivered by `domain`, brings, read
@@ -69,6 +75,25 @@ CalendarPart
 read_calendar(const std::string &ics, const std::string &sender,
               const std::string &domain,
               const std::function<bool(const Reply &)> &signed_by_own);
+
+// The domain of an address, in lower case
+std::string domain_of(const std::string &address);
+
+// Whether `domain`, which delivered the mail, is the address's own domain, in
+// any case: the originator check of RFC 6047 3 by the envelope. A domain under
+// it is not: it may be run by someone else (docs/protocols.md, D22).
+bool delivered_by_own(const std::string &address, const std::string &domain);
+
+// The invitation, and each date of it, as from `domain`, the From domain that
+// a valid DKIM signature vouches for (docs/protocols.md, D34)
+void vouched_by(Invitation &invitation, const std::string &domain);
+
+// Whether the invitation is meant for the mailbox at `own`: anything but a
+// CANCEL, or a CANCEL each of whose events, the whole one and each date, calls
+// it off for every guest or names `own` as a guest (RFC 5546 3.2.5). A
+// signature does not name the receiver, so a guest could pass on a CANCEL that
+// uninvites them (docs/protocols.md, D39).
+bool meant_for(const Invitation &invitation, const std::string &own);
 
 // With a to z in upper case
 std::string upper_ascii(std::string s);

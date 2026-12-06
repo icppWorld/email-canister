@@ -266,39 +266,55 @@ Claim claim_parse(int64_t max_attempts, int64_t now_ns, int64_t defer_ns,
                                 : claim;
 }
 
+// Whether `raw` has a valid DKIM signature aligned with `from_domain`, by a
+// known key. `wanted`, when given, is set to the key it needs when that is not
+// known yet.
+static bool signed_by(std::string_view raw, const std::string &from_domain,
+                      std::optional<dkim::KeyName> *wanted) {
+  const auto now_ns = static_cast<int64_t>(IC_API::time());
+  dkim::KeyName missing;
+  const dkim::Result result = dkim::verify(
+      raw, from_domain, now_ns / 1'000'000'000,
+      [&](const dkim::KeyName &name) { return dkim::cached(name, now_ns); },
+      missing);
+  if (result == dkim::Result::NeedKey && wanted != nullptr) *wanted = missing;
+  return result == dkim::Result::Pass;
+}
+
 // The invitation or the answer in a message from an address a reply can go
 // to, delivered by a named domain, whose SPF the gateway checks: an empty
 // envelope sender is anyone's. It stands in for the originator check of RFC
 // 6047 3, which has no S/MIME here.
 // A REPLY that its envelope domain does not vouch for counts when the message,
-// `raw`, has a DKIM signature aligned with its From domain. `wanted` is the
-// key the signature needs, when it is not known yet: nothing is read then.
-// A signature is read only when `worth_checking` says the answer would count:
-// its key may cost a fetch.
+// `raw`, has a DKIM signature aligned with its From domain, and a REQUEST or a
+// CANCEL then goes by the From domain (docs/protocols.md, D34). `wanted` is
+// the key the signature needs, when it is not known yet: nothing is read then.
+// A signature is read only when `worth_checking` says the answer would count,
+// or `check_invitation` the invitation, a CANCEL only when it is meant for the
+// mailbox (D39): its key may cost a fetch.
 static ingest::CalendarPart calendar_in(
     const MimeSummary &summary, const std::string &envelope_from,
     std::string_view raw = {}, std::optional<dkim::KeyName> *wanted = nullptr,
-    const std::function<bool(const ingest::Reply &)> &worth_checking = {}) {
+    const std::function<bool(const ingest::Reply &)> &worth_checking = {},
+    const std::function<bool(const ingest::Invitation &)> &check_invitation =
+        {}) {
   if (summary.calendar == nullptr || summary.sender_address == nullptr ||
       !valid_address(summary.sender_address) || !valid_address(envelope_from))
     return {};
   const std::string sender = summary.sender_address;
+  const std::string sender_domain = ingest::domain_of(sender);
+  const std::string envelope_domain = ingest::domain_of(envelope_from);
   const auto signed_by_own = [&](const ingest::Reply &reply) {
-    if (wanted == nullptr || !worth_checking || !worth_checking(reply))
-      return false;
-    const auto now_ns = static_cast<int64_t>(IC_API::time());
-    dkim::KeyName missing;
-    const dkim::Result result = dkim::verify(
-        raw, ingest::lower_ascii(sender.substr(sender.rfind('@') + 1)),
-        now_ns / 1'000'000'000,
-        [&](const dkim::KeyName &name) { return dkim::cached(name, now_ns); },
-        missing);
-    if (result == dkim::Result::NeedKey) *wanted = missing;
-    return result == dkim::Result::Pass;
+    return wanted != nullptr && worth_checking && worth_checking(reply) &&
+           signed_by(raw, sender_domain, wanted);
   };
   ingest::CalendarPart out = ingest::read_calendar(
-      summary.calendar, sender,
-      envelope_from.substr(envelope_from.rfind('@') + 1), signed_by_own);
+      summary.calendar, sender, envelope_domain, signed_by_own);
+  if (out.invitation && wanted != nullptr && check_invitation &&
+      !ingest::delivered_by_own(sender, envelope_domain) &&
+      check_invitation(*out.invitation) &&
+      signed_by(raw, sender_domain, wanted))
+    ingest::vouched_by(*out.invitation, sender_domain);
   return wanted != nullptr && wanted->has_value() ? ingest::CalendarPart{}
                                                   : out;
 }
@@ -375,7 +391,8 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
   bool parsed = false;
   ingest::CalendarPart calendar;
   std::optional<dkim::KeyName> wanted;
-  { // the read ends here, with the pointers into its row
+  bool unread = false; // whether the blocked senders could not be read
+  {                    // the read ends here, with the pointers into its row
     db::Stmt body(box.file, "SELECT raw FROM bodies WHERE id = ?");
     if (!body || !body.integer(1, id).row()) return false;
     const char *raw = static_cast<const char *>(body.column_blob(0));
@@ -390,25 +407,45 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
 #endif
 
     parsed = mime_extract(raw == nullptr ? "" : raw, raw_size, &summary) == 0;
-    // Only mail in the Inbox adds to the calendar
+    // Only mail in the Inbox adds to the calendar. Mail from a blocked sender
+    // goes to Spam, where it counts for nothing.
+    const auto in_spam = [&](const std::string &address) {
+      if (put_back) return false;
+      const std::optional<bool> blocked = is_blocked(box.file, address);
+      unread = unread || !blocked;
+      return blocked != false;
+    };
     if (parsed && folder == Inbox)
-      calendar = calendar_in(summary, envelope_from,
-                             std::string_view(raw == nullptr ? "" : raw,
-                                              raw == nullptr ? 0 : raw_size),
-                             &wanted, [&](const ingest::Reply &reply) {
-                               // Mail from a blocked sender goes to Spam,
-                               // where an answer counts for nothing
-                               if (!put_back &&
-                                   is_blocked(box.file, reply.guest) != false)
-                                 return false;
-                               const std::optional<std::string> own =
-                                   own_address(mailbox, mail_domain);
-                               return own && !own->empty() &&
-                                      may_apply_reply(box.file, reply, *own);
-                             });
+      calendar = calendar_in(
+          summary, envelope_from,
+          std::string_view(raw == nullptr ? "" : raw,
+                           raw == nullptr ? 0 : raw_size),
+          &wanted,
+          [&](const ingest::Reply &reply) {
+            if (in_spam(reply.guest)) return false;
+            const std::optional<std::string> own =
+                own_address(mailbox, mail_domain);
+            return own && !own->empty() &&
+                   may_apply_reply(box.file, reply, *own);
+          },
+          [&](const ingest::Invitation &invitation) {
+            if (in_spam(summary.sender_address)) return false;
+            if (!invitation.cancel) return true;
+            const std::optional<std::string> own =
+                own_address(mailbox, mail_domain);
+            unread = unread || !own;
+            return own && !own->empty() && ingest::meant_for(invitation, *own);
+          });
   }
   if (!parsed) {
     return quarantine(box, id, attempts, "the message cannot be parsed");
+  }
+  if (unread) {
+    // The parse comes again, rather than read the mail as from a blocked
+    // sender, or a CANCEL as meant for another mailbox, which would key an
+    // invitation by its envelope domain
+    mime_summary_free(&summary);
+    return false;
   }
   if (wanted) {
     // The parse waits, without counting this attempt, for the pump to fetch
@@ -473,10 +510,16 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
   }
   // An invitation in the Inbox goes into the calendar. One that cannot is
   // mail like any other.
-  if (ok && calendar.invitation && !*spam)
-    ok = apply_invitation(box.file, uid, *calendar.invitation,
-                          static_cast<int64_t>(IC_API::time()),
-                          false) != Applied::Failed;
+  // An unsigned one, or one whose signature failed, through a relay leaves
+  // its sender's signed one alone, as when a key could not be fetched
+  if (ok && calendar.invitation && !*spam) {
+    const std::optional<bool> twin =
+        signed_before(box.file, *calendar.invitation);
+    ok =
+        twin && (*twin || apply_invitation(box.file, uid, *calendar.invitation,
+                                           static_cast<int64_t>(IC_API::time()),
+                                           false) != Applied::Failed);
+  }
   // So does a guest's answer to an event the mailbox organizes
   if (ok && calendar.reply && !*spam) {
     const std::optional<std::string> own = own_address(mailbox, mail_domain);
@@ -488,8 +531,18 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
   return ok && write.commit();
 }
 
+// The uid of the invitation that message `uid` brought, empty when none, or
+// nullopt when it cannot be read
+static std::optional<std::string> brought_invitation(const Mailbox &box,
+                                                     int64_t uid) {
+  db::Stmt select(box.file, "SELECT invite FROM messages WHERE uid = ?");
+  if (!select || !select.integer(1, uid).row()) return std::nullopt;
+  return select.column_text(0);
+}
+
 std::optional<bool> add_invitation(const Mailbox &box, int64_t uid,
-                                   int64_t now_ns, std::string &refused) {
+                                   int64_t now_ns, std::string &refused,
+                                   std::optional<dkim::KeyName> *wanted) {
   Summary message;
   std::vector<uint8_t> raw;
   if (!get_message(box, uid, message, raw)) {
@@ -513,6 +566,30 @@ std::optional<bool> add_invitation(const Mailbox &box, int64_t uid,
   }
   if (!invitation || invitation->cancel) {
     refused = "the message has no invitation the calendar can read";
+    return false;
+  }
+  // By its From domain when its signature vouched for it (docs/protocols.md,
+  // D34): as the parse stored it, so that later updates find it, or by a
+  // known key when the parse stored none
+  if (!ingest::delivered_by_own(invitation->sender, invitation->domain)) {
+    const std::optional<std::string> brought = brought_invitation(box, uid);
+    if (!brought) return std::nullopt;
+    ingest::Invitation vouched = *invitation;
+    ingest::vouched_by(vouched, ingest::domain_of(invitation->sender));
+    if (brought->empty()
+            ? signed_by(
+                  std::string_view(reinterpret_cast<const char *>(raw.data()),
+                                   raw.size()),
+                  vouched.domain, wanted)
+            : stored_as(vouched, *brought))
+      invitation = std::move(vouched);
+    else if (wanted != nullptr && wanted->has_value()) return false;
+  }
+  const std::optional<bool> twin = signed_before(box.file, *invitation);
+  if (!twin) return std::nullopt;
+  if (*twin) {
+    refused = "the message's signature cannot be checked now, and its sender "
+              "signed this invitation";
     return false;
   }
   MailboxWrite write(box);

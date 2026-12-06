@@ -10,6 +10,10 @@
 
 #include <string>
 
+#include "dkim.h"
+#include "ic_api.h"
+#include "ic_async.h"
+
 struct IC_CallError;
 
 namespace ingest {
@@ -24,6 +28,10 @@ void arm();
 // Marks every mailbox with a window for a cleanup, and arms the pump: what the
 // daily timer start() sets does
 void sweep();
+
+// Fetches a DKIM key over DNS-over-HTTPS and records it, or none, as the pump
+// does for a parse that waits for it: for a member's request that needs it
+IC_Task<void> fetch_dkim_key(dkim::KeyName name);
 
 // Whether a failed call to this canister may have run, and so counts as an
 // attempt. One that was never sent, that the IC refused before it ran, or
