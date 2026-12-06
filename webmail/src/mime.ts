@@ -342,9 +342,15 @@ function unescapeCss(css: string): string {
   )
 }
 
+// The name of a function, as written: the identifier that ends at its "(",
+// escapes and all, read from at most the 64 characters before it
+const NAME_BEFORE = /(?:[\w-]|\\[0-9a-f]{1,6}[ \t\n\r\f]?|\\[^\n\r\f0-9a-f])+$/i
+const IMAGE_SET = /^(-webkit-)?image-set$/i
+
 // The candidates of each image-set(), read as CSS reads them, in one pass:
-// strings and comments whole, an escaped character as no quote or bracket,
-// and brackets to any depth. A name in a string or a comment is no function.
+// strings and comments whole, a string ended by a line break, an escaped
+// character as no quote or bracket, and brackets to any depth. A name in a
+// string or a comment is no function.
 function imageSetCandidates(css: string): string[] {
   const found: string[] = []
   let quote = ''
@@ -353,16 +359,19 @@ function imageSetCandidates(css: string): string[] {
   for (let i = 0; i < css.length; i++) {
     const c = css[i]
     if (c === '\\') i++
-    else if (quote) quote = c === quote ? '' : quote
+    else if (quote) quote = c === quote || /[\n\r\f]/.test(c) ? '' : quote
     else if (c === '"' || c === "'") quote = c
     else if (c === '/' && css[i + 1] === '*') {
       const end = css.indexOf('*/', i + 2)
       i = end < 0 ? css.length : end + 1
     } else if (c === '(') {
       if (depth) depth++
-      else if (/image-set$/i.test(css.slice(Math.max(0, i - 9), i))) {
-        depth = 1
-        from = i + 1
+      else {
+        const name = NAME_BEFORE.exec(css.slice(Math.max(0, i - 64), i))
+        if (name && IMAGE_SET.test(unescapeCss(name[0]))) {
+          depth = 1
+          from = i + 1
+        }
       }
     } else if (c === ')' && depth && --depth === 0)
       found.push(css.slice(from, i))
@@ -371,15 +380,11 @@ function imageSetCandidates(css: string): string[] {
   return found
 }
 
-// Read as written, for an escaped quote, and decoded, for an escaped name
 function remoteCss(css: string): boolean {
-  const text = unescapeCss(css)
   return (
-    REMOTE_CSS.test(text) ||
-    [css, text].some((written) =>
-      imageSetCandidates(written).some((candidates) =>
-        REMOTE_CANDIDATE.test(unescapeCss(candidates))
-      )
+    REMOTE_CSS.test(unescapeCss(css)) ||
+    imageSetCandidates(css).some((candidates) =>
+      REMOTE_CANDIDATE.test(unescapeCss(candidates))
     )
   )
 }

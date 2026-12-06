@@ -120,7 +120,7 @@ test(
     await showImages.click()
     await expect(picture).toHaveJSProperty('naturalWidth', 1)
     // Firefox does not ask for an http: image over https:, so the frame's
-    // policy blocks it there
+    // policy blocks it there, and it is not asked for at all
     const upgraded = browserName !== 'firefox'
     await expect
       .poll(() => requested)
@@ -131,11 +131,12 @@ test(
           ...(upgraded ? [`https://${plain}`] : []),
         ])
       )
-    if (upgraded)
-      await expect(bodyOf(page).getByAltText('Plain pic')).toHaveJSProperty(
-        'naturalWidth',
-        1
-      )
+    if (!upgraded)
+      expect(requested.filter((url) => url.endsWith(plain))).toEqual([])
+    await expect(bodyOf(page).getByAltText('Plain pic')).toHaveJSProperty(
+      'naturalWidth',
+      upgraded ? 1 : 0
+    )
     await expect(hidden).toHaveCount(0)
     expect(referrers.filter(Boolean)).toEqual([])
     await expect(showImages).toHaveCount(0)
@@ -204,6 +205,20 @@ for (const [word, body] of [
     'firecrest',
     `<p>firecrest</p><div style='width:10px;height:10px;` +
       `--i:${later('"', 'https://images.example.test/firecrest.png').replace('image-set', '\\69mage-set')};background-image:var(--i)'></div>`,
+  ],
+  // An escaped quote before an escaped name
+  [
+    'treecreeper',
+    `<p>treecreeper</p><div style='width:10px;height:10px;content:"\\"";` +
+      `--i:\\69mage-set("https://images.example.test/treecreeper.png" 1x);background-image:var(--i)'></div>`,
+  ],
+  // A string a line break ends, in a style sheet read as written: one engine
+  // does so for a sheet with an @import
+  [
+    'nuthatch',
+    '<style>@import "https://ahead.example.test/fonts.css";p.x{content:"oops\n}' +
+      'div.n{background-image:image-set("https://images.example.test/nuthatch.png" 1x)}</style>' +
+      '<p>nuthatch</p><div class="n" style="width:10px;height:10px"></div>',
   ],
   [
     'twite',
