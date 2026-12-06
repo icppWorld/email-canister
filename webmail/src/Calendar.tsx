@@ -432,7 +432,8 @@ export function Calendar({
                 // events, opens a new event on it; its number is the
                 // keyboard's way
                 onClick={(e) => {
-                  if (!(e.target as Element).closest('button, li')) create(key)
+                  if (!(e.target as Element).closest('button, li, ul'))
+                    create(key)
                 }}
               >
                 <button
@@ -681,7 +682,7 @@ function TimeGrid({
                 // An empty part of it opens a new all-day event on the day;
                 // the keyboard's way is New event, with All day ticked
                 onClick={(e) => {
-                  if (!(e.target as Element).closest('button, li'))
+                  if (!(e.target as Element).closest('button, li, ul'))
                     onCreate(dayKey(d), undefined, true)
                 }}
               >

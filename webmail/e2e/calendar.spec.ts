@@ -13,6 +13,7 @@ import {
   asAlice,
   deliver,
   DOMAIN,
+  drawerItem,
   freshBackend,
   openMail,
   refreshList,
@@ -267,7 +268,12 @@ test("a phone opens on today's hours, with a header that fits and New event floa
   const { context, page } = await signedIn(browser, USER_A, {
     viewport: { width: 390, height: 844 },
   })
-  await openCalendar(page)
+  // At phone width the navigation is in the drawer; a reload stays on the
+  // calendar, by the address
+  await drawerItem(page, 'Calendar')
+  const shown = () =>
+    expect(page.getByRole('region', { name: 'Calendar' })).toBeVisible()
+  await shown()
   const view = (name: string) => page.getByRole('button', { name, exact: true })
   await expect(view('Day')).toHaveAttribute('aria-pressed', 'true')
   const grid = page.locator('.timegrid.day')
@@ -296,16 +302,16 @@ test("a phone opens on today's hours, with a header that fits and New event floa
   // The phone keeps its own view, and a wider screen its own
   await view('Month').click()
   await page.reload()
-  await openCalendar(page)
+  await shown()
   await expect(view('Month')).toHaveAttribute('aria-pressed', 'true')
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.reload()
-  await openCalendar(page)
+  await shown()
   await expect(view('Month')).toHaveAttribute('aria-pressed', 'true')
   await view('Week').click()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.reload()
-  await openCalendar(page)
+  await shown()
   await expect(view('Month')).toHaveAttribute('aria-pressed', 'true')
   await context.close()
 })

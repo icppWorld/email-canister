@@ -1721,10 +1721,15 @@ dialog.event-dialog::backdrop {
   font-size: 0.875rem;
 }
 @media (max-width: 760px) {
-  /* Room at the end for New event, which floats at the bottom right */
   .calendar {
-    padding: 8px 8px 88px;
+    padding: 8px;
     gap: 6px;
+  }
+  /* Room at the end of what scrolls for New event, which floats at the
+     bottom right: the month's list, or the hours */
+  .agenda,
+  .tg-scroll {
+    padding-bottom: 72px;
   }
   /* The title and Show in a calendar app on the first line, the moves and
      the views on the second */
