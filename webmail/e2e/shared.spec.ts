@@ -984,6 +984,14 @@ test('a picture too detailed to fit at full size is kept smaller, and a file wit
   })
   await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
   await expect(dialog.getByRole('alert')).toHaveCount(0)
+  // or a general one, as some file pickers give
+  await pick(page, {
+    name: 'night',
+    mimeType: 'application/octet-stream',
+    buffer: png(40, 30, [10, 20, 40]),
+  })
+  await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
   // and one whose bytes are no picture is still refused
   await pick(page, {
     name: 'notes',

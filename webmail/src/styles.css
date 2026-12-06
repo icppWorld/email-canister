@@ -1373,6 +1373,11 @@ button.fab {
     min-width: 44px;
     min-height: 44px;
   }
+  /* No wider than their day, on a phone narrower than seven of them */
+  button.day-number,
+  button.tg-day-name {
+    min-width: min(44px, 100%);
+  }
   /* The compose window's bar keeps its height for its larger buttons */
   .compose-bar {
     padding-top: 0;
@@ -1430,11 +1435,17 @@ button.fab {
 }
 .day-number {
   min-height: 0;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
+  padding: 0;
   font-size: 12px;
 }
-.day.today .day-number {
+/* Today's number marked, at its own size inside its button, which is larger
+   on a touch screen */
+.day-number-text {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+}
+.day.today .day-number-text {
   background: var(--action);
   color: var(--on-action);
 }

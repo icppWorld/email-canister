@@ -254,7 +254,8 @@ const MIN_SIDE = 320
 const MAX_FILE = 40 * 1024 * 1024
 
 // The type a picture's first bytes say it is, of those a person can upload,
-// for a file whose browser gives no type: the canister checks the same bytes
+// for a file whose browser gives it none of them: the canister checks the
+// same bytes
 function sniffedType(head: Uint8Array): string {
   const starts = (bytes: number[], at = 0) =>
     bytes.every((b, i) => head[at + i] === b)
@@ -273,8 +274,10 @@ function sniffedType(head: Uint8Array): string {
 // tried until it fits in MAX_BYTES, then smaller sizes, each three quarters
 // of the one before, at the lower qualities.
 export async function prepareImage(file: File): Promise<Blob> {
+  // A file whose browser gives no type, or a general one such as
+  // application/octet-stream, is known by its first bytes
   let type = file.type
-  if (!type) {
+  if (!UPLOAD_TYPES.includes(type)) {
     try {
       type = sniffedType(new Uint8Array(await file.slice(0, 12).arrayBuffer()))
     } catch {

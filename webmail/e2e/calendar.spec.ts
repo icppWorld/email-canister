@@ -455,9 +455,35 @@ test('on a touch screen the days, their names and the events are large enough to
   // A week: the days' names, which show a day
   await view('Week').click()
   await tall(grid.locator('.tg-day-head.today button'), true)
+  // On a phone narrower than seven of them, each no wider than its day
+  await page.setViewportSize({ width: 320, height: 640 })
+  for (const head of await grid.locator('.tg-day-head').all()) {
+    const [cell, name] = [
+      await head.boundingBox(),
+      await head.locator('button').boundingBox(),
+    ]
+    if (!cell || !name) throw new Error('no day head')
+    expect(name.width).toBeLessThanOrEqual(cell.width + 0.5)
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
   // A month: the days' numbers, and the events in the grid and below it
   await view('Month').click()
   await tall(month(page).locator('.day.today .day-number'), true)
+  // Today marked at the number's size, not the button's
+  const mark = await month(page)
+    .locator('.day.today .day-number-text')
+    .boundingBox()
+  expect(mark?.height).toBeLessThan(30)
+  // and at 320 pixels the days' numbers fit inside their days
+  await page.setViewportSize({ width: 320, height: 640 })
+  for (const day of await month(page).locator('.day').all()) {
+    const fits = await day.evaluate((d: HTMLElement) => {
+      const number = d.querySelector('.day-number') as HTMLElement
+      return number.offsetWidth <= d.clientWidth
+    })
+    expect(fits).toBe(true)
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
   await tall(month(page).getByRole('button', { name: /Tap holiday/ }))
   await tall(
     page

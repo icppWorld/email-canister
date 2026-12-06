@@ -500,7 +500,7 @@ export function Calendar({
                   title="New event"
                   onClick={() => create(key)}
                 >
-                  {d.getDate()}
+                  <span className="day-number-text">{d.getDate()}</span>
                 </button>
                 {chips(key)}
               </div>
