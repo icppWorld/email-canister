@@ -16,10 +16,11 @@ guest's answer, which an answer to a later version follows, a member's
 background and theme, the windows a member set and the mail a member keeps for
 ever, which the first cleanup after the upgrade leaves in the Inbox while it
 moves the rest of the old Inbox mail to Trash.
+
 v0.23.0 adds no stored state of its own: an invitation that an aligned DKIM
-signature keys by its From domain keeps that domain where an envelope's goes,
-as the invitations here do. Such an invitation is not made here, as the
-release's wasm has no hook to give it a key and a local replica fetches none.
+signature keys by its From domain stores that domain where an envelope's
+goes. Such an invitation is not made or checked here, as the release's wasm
+has no hook to give it a key and a local replica fetches none.
 
 v0.5.0 exports over 2000 items. A replica with the IC's limit of 1100 exports
 refuses it, and its test then fails.
@@ -86,8 +87,8 @@ SCHEMA_RELEASE = (
     "v0.5.0",
     "093dee53a3c369bd4b345f74f2d5d141bc4882b05a1d73183a27d076e7b39882",
 )
-# The last release with a backend of its own, not a release candidate (the
-# alpha stage's releases count), moved to each such release once published
+# The last final release with a backend of its own, moved to each such
+# release once it is published
 LAST_RELEASE = (
     "v0.23.0",
     "16c7890b407db7fcb96d583675c9a91e267cb146ee0a113522654e9caf86d67c",
