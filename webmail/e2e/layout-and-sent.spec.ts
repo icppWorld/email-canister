@@ -947,10 +947,10 @@ test('at phone width the ☰ drawer goes to each folder and switches mailbox, an
     )
     await page.keyboard.press('Escape')
   }
-  // The calendar keeps its own month controls
+  // The calendar keeps its own controls, on today's hours at phone width
   await drawerItem(page, 'Calendar')
   await expect(
-    page.getByRole('button', { name: 'Next month', exact: true })
+    page.getByRole('button', { name: 'Next day', exact: true })
   ).toBeVisible()
   await context.close()
 })
@@ -1196,6 +1196,24 @@ test('at phone width Compose floats at the bottom right, opens compose, and give
   await window.getByRole('button', { name: 'Close' }).click()
   await expect(window).toHaveCount(0)
   await expect(button).toBeVisible()
+  await context.close()
+})
+
+test("at phone width the calendar's New event floats above a minimised message", async ({
+  browser,
+}) => {
+  const { context, page } = await signedInPhone(browser, USER_A)
+  await page.getByRole('button', { name: 'Compose' }).click()
+  const window = page.getByRole('dialog', { name: 'New message' })
+  await window.getByRole('button', { name: 'Minimise' }).click()
+  await drawerItem(page, 'Calendar')
+  const add = page.getByRole('button', { name: 'New event', exact: true })
+  await expect(add).toBeVisible()
+  const [a, w] = [await add.boundingBox(), await window.boundingBox()]
+  if (!a || !w) throw new Error('no New event or no minimised window')
+  expect(a.y + a.height).toBeLessThanOrEqual(w.y)
+  await add.click()
+  await expect(page.getByRole('dialog', { name: 'New event' })).toBeVisible()
   await context.close()
 })
 

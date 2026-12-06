@@ -13,6 +13,7 @@ import {
   asAlice,
   deliver,
   DOMAIN,
+  drawerItem,
   freshBackend,
   openMail,
   refreshList,
@@ -176,9 +177,9 @@ test('a timed and an all-day event show on their days', async ({ browser }) => {
   })
   await expect(holiday).toHaveCount(2)
 
-  // At phone width, the month is a list of its days
+  // At phone width, the month's grid has its days' events listed below it
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(month(page)).toBeHidden()
+  await expect(month(page)).toBeVisible()
   const agenda = page.getByLabel('Events this month')
   await expect(
     agenda.getByRole('button', { name: /Club holiday/ })
@@ -251,14 +252,132 @@ test('a week and a day show events by the hour, and the view is kept', async ({
   await expect(dialog(page).getByLabel('End time')).toHaveValue('15:00')
   await dialog(page).getByRole('button', { name: 'Close' }).click()
 
-  // At phone width a day keeps its hours, and a week is a list of its days
+  // At phone width a day and a week keep their hours
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(standup).toBeVisible()
   await view('Week').click()
-  await expect(grid).toBeHidden()
-  await expect(
-    page.getByLabel('Events this week').getByRole('button', { name: /Standup/ })
-  ).toHaveCount(1)
+  await expect(grid).toBeVisible()
+  await expect(standup).toBeVisible()
+  await expect(page.getByLabel('Events this week')).toHaveCount(0)
+  await context.close()
+})
+
+test("a phone opens on today's hours, with a header that fits and New event floating", async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A, {
+    viewport: { width: 390, height: 844 },
+  })
+  // At phone width the navigation is in the drawer; a reload stays on the
+  // calendar, by the address
+  await drawerItem(page, 'Calendar')
+  const shown = () =>
+    expect(page.getByRole('region', { name: 'Calendar' })).toBeVisible()
+  await shown()
+  const view = (name: string) => page.getByRole('button', { name, exact: true })
+  await expect(view('Day')).toHaveAttribute('aria-pressed', 'true')
+  const grid = page.locator('.timegrid.day')
+  await expect(grid.locator('.tg-day-head.today')).toBeVisible()
+  // Scrolled to the hour now, whose line is in sight
+  await expect(grid.locator('.tg-now')).toBeInViewport()
+  // The title on one line, and the bar no wider than the page
+  const title = page.locator('.calendar-bar h2')
+  const { height, lineHeight } = await title.evaluate((h) => ({
+    height: h.getBoundingClientRect().height,
+    lineHeight: parseFloat(getComputedStyle(h).lineHeight),
+  }))
+  expect(height).toBeLessThan(lineHeight * 1.5)
+  const bar = page.locator('.calendar-bar')
+  expect(await bar.evaluate((b) => b.scrollWidth <= b.clientWidth)).toBe(true)
+  // New event floats at the bottom right, and opens on today
+  const add = page.getByRole('button', { name: 'New event', exact: true })
+  expect(await add.evaluate((b) => getComputedStyle(b).position)).toBe('fixed')
+  // Today as the click sees it, also after midnight since the suite began
+  const today = new Date()
+  const day = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
+  await add.click()
+  await expect(dialog(page).getByLabel('Start date')).toHaveValue(day)
+  await dialog(page).getByRole('button', { name: 'Close' }).click()
+
+  // The phone keeps its own view, and a wider screen its own
+  await view('Month').click()
+  await page.reload()
+  await shown()
+  await expect(view('Month')).toHaveAttribute('aria-pressed', 'true')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.reload()
+  await shown()
+  await expect(view('Month')).toHaveAttribute('aria-pressed', 'true')
+  await view('Week').click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  await shown()
+  await expect(view('Month')).toHaveAttribute('aria-pressed', 'true')
+  await context.close()
+})
+
+test('a click on a day, or on a day of a week, opens New event there', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  const ymd = (d: Date) =>
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  // Today as the test runs, not as the suite began
+  const today = new Date()
+  const monday = new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate()
+  )
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7))
+  const wednesday = ymd(
+    new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 2)
+  )
+  // An all-day event on this week's Wednesday, whose chip is clicked beside
+  await addEvent(page, 'Chip beside', async (p) => {
+    await dialog(p).getByLabel('Start date').fill(wednesday)
+    await dialog(p).getByLabel('All day').check()
+    await dialog(p).getByLabel('End date').fill(wednesday)
+  })
+  // A click on an event's row, beside its button, opens nothing
+  await month(page).locator('li').first().dispatchEvent('click')
+  await expect(dialog(page)).toHaveCount(0)
+  // A month's day with no event, away from its number
+  const date = wednesday.endsWith('-12') ? 13 : 12
+  const cell = month(page)
+    .getByRole('gridcell')
+    .filter({ hasText: new RegExp(`^${date}$`) })
+  const box = await cell.first().boundingBox()
+  await cell.first().click({ position: { x: 20, y: (box?.height ?? 60) - 10 } })
+  const twelfth = ymd(new Date(today.getFullYear(), today.getMonth(), date))
+  await expect(dialog(page).getByLabel('Start date')).toHaveValue(twelfth)
+  await expect(dialog(page).getByLabel('Start time')).toHaveValue('09:00')
+  await expect(dialog(page).getByLabel('All day')).not.toBeChecked()
+  await dialog(page).getByRole('button', { name: 'Close' }).click()
+
+  // A week's all-day row opens an all-day event on its day
+  const view = (name: string) => page.getByRole('button', { name, exact: true })
+  await view('Week').click()
+  // Beside its event's button, nothing
+  await page.locator('.tg-all-day li').first().dispatchEvent('click')
+  await expect(dialog(page)).toHaveCount(0)
+  // Away from it, a new all-day event on the day
+  const wednesdayCell = page.locator('.tg-all-day .tg-cell').nth(2)
+  const cellBox = await wednesdayCell.boundingBox()
+  await wednesdayCell.click({
+    position: { x: 4, y: (cellBox?.height ?? 24) - 1 },
+  })
+  await expect(dialog(page).getByLabel('Start date')).toHaveValue(wednesday)
+  await expect(dialog(page).getByLabel('All day')).toBeChecked()
+  await expect(dialog(page).getByLabel('End date')).toHaveValue(wednesday)
+  await dialog(page).getByRole('button', { name: 'Close' }).click()
+
+  // At phone width too, a day of the month opens New event on it
+  await view('Month').click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await cell.first().click({ position: { x: 10, y: 40 } })
+  await expect(dialog(page).getByLabel('Start date')).toHaveValue(twelfth)
   await context.close()
 })
 

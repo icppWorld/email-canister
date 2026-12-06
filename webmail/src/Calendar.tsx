@@ -14,6 +14,7 @@ import {
 } from 'react'
 
 import { errorText, type CalendarEvent, type Mailbox } from './api'
+import { usePhone } from './AppBar'
 import { attempt } from './batch'
 import { IconButton } from './Buttons'
 import type { IconName } from './Icon'
@@ -55,12 +56,15 @@ const VIEWS: Record<
   week: { label: 'Week', icon: 'viewWeek', unit: 'week', current: 'This week' },
   day: { label: 'Day', icon: 'viewDay', unit: 'day', current: 'Today' },
 }
-// The view last shown, in this browser
-const VIEW_KEY = 'calendar-view'
+// The view last shown, in this browser, apart at phone width: a phone opens
+// on today's hours, a wider screen on the month
+const viewKey = (phone: boolean) =>
+  phone ? 'calendar-view-phone' : 'calendar-view'
 
-function storedView(): View {
-  const view = stored(VIEW_KEY)
-  return view === 'week' || view === 'day' ? view : 'month'
+function storedView(phone: boolean): View {
+  const view = stored(viewKey(phone))
+  if (view === 'month' || view === 'week' || view === 'day') return view
+  return phone ? 'day' : 'month'
 }
 
 type Range = { start: Date; end: Date; days: Date[] }
@@ -154,18 +158,18 @@ function daysOf(o: Occurrence, range: Range): string[] {
   return keys
 }
 
-// A new event on the day, at the hour if given, for an hour
-function newFields(date: string, hour = 9): EventFields {
+// A new event on the day, at the hour if given, for an hour; or all day
+function newFields(date: string, hour = 9, allDay = false): EventFields {
   const lastHour = hour >= 23
   return {
     uid: newUid(),
     title: '',
     location: '',
     notes: '',
-    allDay: false,
+    allDay,
     startDate: date,
     startTime: `${pad(hour)}:00`,
-    endDate: lastHour ? addDays(date, 1) : date,
+    endDate: lastHour && !allDay ? addDays(date, 1) : date,
     endTime: lastHour ? '00:00' : `${pad(hour + 1)}:00`,
     sequence: 0,
     created: '',
@@ -206,8 +210,13 @@ export function Calendar({
   address: string
   refresh: number // raised by the bar's Refresh: the range shown loads again
 }) {
-  const [view, setView] = useState(storedView)
-  const [anchor, setAnchor] = useState(() => anchorFor(storedView(), today()))
+  const phone = usePhone()
+  // The view the calendar opened with, at the width it opened at
+  const [view, setView] = useState(() => storedView(phone))
+  // Where a view chosen here is kept: the width's it opened at, also if the
+  // window is resized across the breakpoint later
+  const [viewStore] = useState(() => viewKey(phone))
+  const [anchor, setAnchor] = useState(() => anchorFor(view, today()))
   // The events, with the range and the change they were loaded for: a range
   // just left shows nothing rather than its events read against the new one
   const [loaded, setLoaded] = useState<{
@@ -297,14 +306,14 @@ export function Calendar({
         : dayAfter(a, view === 'week' ? 7 * n : n)
     )
   const show = (next: View, d: Date) => {
-    store(VIEW_KEY, next)
+    store(viewStore, next)
     setView(next)
     goTo(d, next)
   }
   const open = (o: Occurrence) =>
     setEditing({ fields: { ...o.fields }, isNew: false })
-  const create = (date: string, hour?: number) =>
-    setEditing({ fields: newFields(date, hour), isNew: true })
+  const create = (date: string, hour?: number, allDay?: boolean) =>
+    setEditing({ fields: newFields(date, hour, allDay), isNew: true })
 
   const chip = (o: Occurrence, key: string) => (
     <li key={key}>
@@ -330,17 +339,13 @@ export function Calendar({
         .map((o, i) => chip(o, `${o.fields.uid}/${i}`))}
     </ul>
   )
-  // Where a new event or another view starts: today when it is shown
-  const focus = inRange(today())
-    ? today()
-    : view === 'month'
-      ? anchor
-      : range.start
-  // At phone width, a month or a week as a list of the days that have events
+  // Where a new event or another view starts: today when it is shown, as
+  // the click finds it, also after midnight since the last render
+  const focus = () =>
+    inRange(today()) ? today() : view === 'month' ? anchor : range.start
+  // At phone width, the month's days that have events, as a list below it
   const agendaDays = range.days.filter(
-    (d) =>
-      (view !== 'month' || d.getMonth() === anchor.getMonth()) &&
-      byDay.has(dayKey(d))
+    (d) => d.getMonth() === anchor.getMonth() && byDay.has(dayKey(d))
   )
   const title = titleOf(view, anchor, range)
   const { unit, current } = VIEWS[view]
@@ -363,7 +368,9 @@ export function Calendar({
           icon="chevronRight"
           onClick={() => shift(1)}
         />
-        <h2 aria-live="polite">{title}</h2>
+        <h2 aria-live="polite" title={title}>
+          {title}
+        </h2>
         <div className="view-switch" role="group" aria-label="View">
           {(Object.keys(VIEWS) as View[]).map((v) => (
             <IconButton
@@ -371,17 +378,20 @@ export function Calendar({
               label={VIEWS[v].label}
               icon={VIEWS[v].icon}
               aria-pressed={view === v}
-              onClick={() => show(v, focus)}
+              onClick={() => show(v, focus())}
             />
           ))}
         </div>
+        {/* At phone width it floats at the bottom right, as Compose does */}
         <IconButton
+          className={phone ? 'fab' : undefined}
           variant="primary"
           label="New event"
           icon="plus"
-          onClick={() => create(dayKey(focus))}
+          onClick={() => create(dayKey(focus()))}
         />
         <IconButton
+          className="calendar-share"
           label="Show in a calendar app"
           icon="share"
           onClick={() => setSharing(true)}
@@ -414,7 +424,18 @@ export function Calendar({
             if (d.getMonth() !== anchor.getMonth()) classes.push('other')
             if (key === todayKey) classes.push('today')
             return (
-              <div key={key} className={classes.join(' ')} role="gridcell">
+              <div
+                key={key}
+                className={classes.join(' ')}
+                role="gridcell"
+                // A click on the day, but not on or beside one of its
+                // events, opens a new event on it; its number is the
+                // keyboard's way
+                onClick={(e) => {
+                  if (!(e.target as Element).closest('button, li, ul'))
+                    create(key)
+                }}
+              >
                 <button
                   className="bare day-number"
                   aria-label={`New event on ${dayTitle(d)}`}
@@ -441,10 +462,10 @@ export function Calendar({
           onShowDay={(d) => show('day', d)}
         />
       )}
-      {view !== 'day' && (
-        <div className="agenda" aria-label={`Events this ${unit}`}>
+      {view === 'month' && (
+        <div className="agenda" aria-label="Events this month">
           {events !== null && agendaDays.length === 0 && (
-            <p className="hint">No events this {unit}.</p>
+            <p className="hint">No events this month.</p>
           )}
           {agendaDays.map((d) => (
             <div key={dayKey(d)} className="agenda-day">
@@ -484,8 +505,10 @@ export function Calendar({
 // takes there, in minutes, so that a short one can still be clicked
 const HOUR_PX = 48
 const MIN_MINUTES = 20
-// The hour a week or a day opens at
+// The hour a week or a day opens at, or with today in it, the hour before now
 const FIRST_HOUR = 8
+const firstHour = (todayShown: boolean) =>
+  todayShown ? Math.max(0, new Date().getHours() - 1) : FIRST_HOUR
 
 // A timed event's part of one day, in minutes from its midnight as the clock
 // reads them: a day the clocks change on still has 24 hours here
@@ -553,11 +576,9 @@ function NowLine({ day }: { day: string }) {
   )
 }
 
+// Short, as "9 AM" or "09", so that they fit a phone's narrow margin
 const HOURS = Array.from({ length: 24 }, (_, h) =>
-  new Date(2024, 0, 1, h).toLocaleTimeString(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  new Date(2024, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric' })
 )
 
 // A day's short name and date, at the head of its column
@@ -589,16 +610,19 @@ function TimeGrid({
   stale: boolean
   allDayChips: (key: string) => ReactNode
   onOpen: (o: Occurrence) => void
-  onCreate: (date: string, hour: number) => void
+  onCreate: (date: string, hour?: number, allDay?: boolean) => void
   onShowDay: (d: Date) => void
 }) {
   const todayKey = dayKey(new Date())
   const scroller = useRef<HTMLDivElement>(null)
-  // Opens at the morning, also after a move to another week or day
+  // Opens at the morning, or at the hour now on today, also after a move to
+  // another week or day
   const first = dayKey(days[0])
+  const todayShown = days.some((d) => dayKey(d) === todayKey)
   useLayoutEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = FIRST_HOUR * HOUR_PX
-  }, [first, view])
+    if (scroller.current)
+      scroller.current.scrollTop = firstHour(todayShown) * HOUR_PX
+  }, [first, view, todayShown])
 
   const placed = useMemo(() => {
     const timed = items.filter((o) => !acrossDays(o))
@@ -652,7 +676,16 @@ function TimeGrid({
           <div className="tg-row tg-all-day">
             <div className="tg-gutter">All day</div>
             {days.map((d) => (
-              <div key={dayKey(d)} className="tg-cell">
+              <div
+                key={dayKey(d)}
+                className="tg-cell"
+                // An empty part of it opens a new all-day event on the day;
+                // the keyboard's way is New event, with All day ticked
+                onClick={(e) => {
+                  if (!(e.target as Element).closest('button, li, ul'))
+                    onCreate(dayKey(d), undefined, true)
+                }}
+              >
                 {allDayChips(dayKey(d))}
               </div>
             ))}

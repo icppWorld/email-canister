@@ -1370,7 +1370,7 @@ button.fab {
     padding-bottom: 0;
   }
 }
-/* The calendar: a month's grid, or at phone width a list of its days */
+/* The calendar: a month's grid, or a week's or a day's hours */
 .calendar {
   height: 100%;
   overflow-y: auto;
@@ -1383,8 +1383,10 @@ button.fab {
   flex-wrap: wrap;
 }
 .calendar-bar h2 {
-  flex: 1;
+  /* As wide as its words, so that the bar wraps before it breaks them */
+  flex: 1 1 auto;
   margin: 0 8px;
+  overflow-wrap: normal;
 }
 .month {
   flex: 1;
@@ -1405,6 +1407,8 @@ button.fab {
 }
 .month .day {
   min-width: 0;
+  /* A click on the day opens a new event on it */
+  cursor: pointer;
   padding: 2px 4px 4px;
   border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
@@ -1536,6 +1540,7 @@ button.fab {
 }
 .tg-all-day .tg-cell {
   min-width: 0;
+  cursor: pointer;
   min-height: 24px;
   padding: 0 2px 2px;
   border-left: 1px solid var(--border);
@@ -1564,18 +1569,43 @@ button.fab {
   margin: 0;
   padding: 2px 4px;
   overflow: hidden;
-  background: var(--selected);
+  /* A solid block, which reads on the hour lines */
+  background: var(--action);
+  color: var(--on-action);
   border: 1px solid var(--surface);
   cursor: pointer;
+}
+.calendar button.event.timed .event-time {
+  color: inherit;
+  opacity: 0.85;
+}
+/* An invitation not answered yet, outlined rather than filled */
+.calendar button.event.timed.unanswered {
+  background: var(--surface-raised);
+  color: var(--ink);
 }
 .tg-now {
   position: absolute;
   left: 0;
   right: 0;
   height: 2px;
-  background: var(--action);
+  /* Not the events' colour, and with a halo of the surface's, so that it
+     shows where it crosses one whatever the brand's colours */
+  background: var(--danger);
+  box-shadow: 0 0 0 1px var(--surface);
   pointer-events: none;
   z-index: 1;
+}
+/* With a dot where it starts, as calendar apps draw it */
+.tg-now::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: inherit;
 }
 /* Asked before a mailbox is exported (Download.tsx): in the middle of the
    page, as the browser places a modal dialog */
@@ -1691,13 +1721,83 @@ dialog.event-dialog::backdrop {
   font-size: 0.875rem;
 }
 @media (max-width: 760px) {
-  /* A week, as a month, is a list of its days here; a day keeps its hours */
-  .month,
-  .timegrid.week {
+  .calendar {
+    padding: 8px;
+    gap: 6px;
+  }
+  /* Room at the end of what scrolls for New event, which floats at the
+     bottom right: the month's list, or the hours */
+  .agenda,
+  .tg-scroll {
+    padding-bottom: 72px;
+  }
+  /* The title and Show in a calendar app on the first line, the moves and
+     the views on the second */
+  .calendar-bar {
+    gap: 4px;
+  }
+  .calendar-bar h2 {
+    order: -2;
+    /* With room beside it for the share button and the gaps */
+    flex: 1 1 calc(100% - 64px);
+    min-width: 0;
+    margin: 0 4px;
+    font-size: 18px;
+    /* One line, cut short rather than broken up */
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .calendar-bar .calendar-share {
+    order: -1;
+  }
+  /* New event above the hours' sticky head, which comes later in the page */
+  .calendar button.fab {
+    z-index: 3;
+  }
+  /* and above a minimised message's bar along the foot */
+  body:has(.dialog.compose.minimised) .calendar button.fab {
+    bottom: 64px;
+  }
+  .calendar-bar .view-switch {
+    margin-left: auto;
+  }
+  /* A month's grid takes its weeks' height, with its days' events listed
+     below it; its days show their events' titles only */
+  .month {
+    flex: none;
+    grid-auto-rows: minmax(64px, auto);
+  }
+  .month .day {
+    padding: 2px 1px;
+  }
+  .month .event-time {
     display: none;
+  }
+  .calendar .month button.event {
+    padding: 0 2px;
+    font-size: 11px;
   }
   .agenda {
     display: block;
+  }
+  /* A narrower margin for the hours, so that a week's days have room */
+  .tg-row {
+    grid-template-columns: 44px repeat(var(--days), minmax(0, 1fr));
+  }
+  /* A label too long for it wraps, rather than run into the first day */
+  .tg-gutter {
+    padding: 2px 4px;
+    font-size: 10px;
+  }
+  .tg-day-name {
+    padding: 2px;
+  }
+  /* The calendar's lines and blocks on a surface of their own, not on the
+     picture behind the panel */
+  .app.wallpaper .calendar {
+    background: var(--surface);
+    border-radius: inherit;
   }
   dialog.dialog.event-dialog {
     inset: 0;
