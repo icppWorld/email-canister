@@ -188,9 +188,22 @@ for (const [word, body] of [
   // reader checks
   [
     'redpoll',
-    '<style>@import url(https://ahead.example.test/fonts.css);' +
+    '<style>@import "https://ahead.example.test/fonts.css";' +
       'div.r{background:url(https://images.example.test/redpoll.png)}</style>' +
       '<p>redpoll</p><div class="r" style="width:10px;height:10px"></div>',
+  ],
+  // A function's name in a string, which is none, before one in a custom
+  // property, which keeps its text as written
+  [
+    'goldcrest',
+    `<p>goldcrest</p><div style='width:10px;height:10px;content:"image-set(\\"";` +
+      `--i:image-set(")" 2x, "https://images.example.test/goldcrest.png" 1x);background-image:var(--i)'></div>`,
+  ],
+  // The function's name escaped, in a custom property
+  [
+    'firecrest',
+    `<p>firecrest</p><div style='width:10px;height:10px;` +
+      `--i:${later('"', 'https://images.example.test/firecrest.png').replace('image-set', '\\69mage-set')};background-image:var(--i)'></div>`,
   ],
   [
     'twite',
