@@ -290,8 +290,10 @@ def partstat_of(event: str, guest: str) -> Optional[str]:
         colon = parts.index(":")
         value = "".join(parts[colon + 1 :])
         params = [p for p in parts[:colon] if p != ";"]
-        if params[0].upper() != "ATTENDEE" or (
-            value.lower().removeprefix("mailto:") != guest.lower()
+        if (
+            not params
+            or params[0].upper() != "ATTENDEE"
+            or (value.lower().removeprefix("mailto:") != guest.lower())
         ):
             continue
         for param in params[1:]:

@@ -157,6 +157,8 @@ def test__empty_summary(live: ModuleType, ics: str, empty: bool) -> None:
             "TENTATIVE",
         ),
         ("ORGANIZER;PARTSTAT=ACCEPTED:mailto:two@b.example", "two@b.example", None),
+        # No name before the colon: skipped, not a crash
+        (";:mailto:two@b.example", "two@b.example", None),
     ],
 )
 def test__a_guest_s_answer_in_an_event(
