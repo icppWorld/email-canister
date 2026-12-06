@@ -7,9 +7,10 @@ the start and at the end, also after a failure.
        reaches the guest
   D30  an equal-version CANCEL leaves the invitation; a real one, with a
        raised SEQUENCE, removes it
-
-D7, D12 and D22 need answers between deployments, which the reply-originator
-check refuses today: they are skipped, with the reason printed.
+  D22  the guest's answer, which the gateway's domain delivers, counts by its
+       DKIM signature (D34)
+  D7   answers are ordered by SEQUENCE, then DTSTAMP
+  D12  an answer to an event the mailbox does not organize changes nothing
 
 A deployment is named as <backend id>=<address>, or by its deployment
 repository, listed in ~/.config/email-canister/deployments: the backend and
@@ -18,7 +19,7 @@ domain come from its deploy.env, and its mailboxes.txt must list the mailbox.
 $ python tools/itip_live.py <under test> <guest> [--identity claude-mail-test]
 
 Every wait has a limit (--wait, 180 s), and all of them together another
-(--total, 600 s). Exit 0 when every check passed, 1 when one failed or could
+(--total, 900 s). Exit 0 when every check passed, 1 when one failed or could
 not finish, 2 on a usage error.
 """
 
@@ -42,11 +43,6 @@ UID_PREFIX = "itip-live-"
 MARK = 37
 POLL_S = 10.0
 SETTLE_S = 30.0  # after a message is in the Inbox, for what it changes
-SKIPPED = (
-    "D7, D12, D22",
-    "answers between deployments are refused until the reply-originator "
-    "check accepts them",
-)
 
 
 class CheckError(Exception):
@@ -283,6 +279,43 @@ def has_empty_summary(ics: str) -> bool:
     return any(line.upper() == "SUMMARY:" for line in unfolded_lines(ics))
 
 
+def partstat_of(event: str, guest: str) -> Optional[str]:
+    """The PARTSTAT of the guest's ATTENDEE line, in upper case, or None"""
+    for line in unfolded_lines(event):
+        name, _, value = line.partition(":")
+        if not name.upper().startswith("ATTENDEE") or (
+            value.lower().removeprefix("mailto:") != guest.lower()
+        ):
+            continue
+        for param in name.split(";")[1:]:
+            key, _, setting = param.partition("=")
+            if key.upper() == "PARTSTAT":
+                return setting.upper()
+    return None
+
+
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
+def reply_event(
+    uid: str,
+    organizer: str,
+    guest: str,
+    answer: str,
+    sequence: int,
+    dtstamp: int,
+    start: int,
+) -> str:
+    """A guest's answer (RFC 5546 3.2.3), as a calendar service writes it"""
+    return vevent(
+        uid,
+        organizer,
+        [],
+        sequence,
+        dtstamp,
+        start,
+        extra=(f"ATTENDEE;PARTSTAT={answer}:mailto:{guest}",),
+    )
+
+
 # Deployments
 
 
@@ -453,7 +486,9 @@ class Checks:
         self.run_id = time.strftime("%Y%m%d%H%M%S", time.gmtime())
         # Six days on, at MARK into this minute, and an hour later
         base = int(time.time()) // 60 * 60 + 6 * 86400 + MARK
-        self.starts = {"D31": base, "D30": base + 3600}
+        self.starts = {
+            name: base + 3600 * i for i, name in enumerate(("D31", "D30", "D22", "D12"))
+        }
 
     def log(self, msg: str) -> None:
         """Prints a line with the time"""
@@ -542,6 +577,34 @@ class Checks:
             )
         )
 
+    def send(self, dep: Deployment, to: Deployment, what: str, ics: str) -> None:
+        """Mails the calendar from dep's test mailbox to to's, as an attachment,
+        and waits until to's Inbox has it, parsed, and what it changes is done"""
+        subject = f"itip-live {self.run_id} {what}"
+        self.icp.call(
+            dep,
+            "mail_send",
+            f"({candid_text(dep.local)}, record {{ "
+            f"client_id = {candid_text(UID_PREFIX + self.run_id)}; "
+            f"to = vec {{ {candid_text(to.address)} }}; "
+            "cc = vec {}; bcc = vec {}; "
+            f"subject = {candid_text(subject)}; "
+            'html_body = "<p>A live iTIP check between test mailboxes.</p>"; '
+            f'attachments = vec {{ record {{ filename = "invite.ics"; '
+            f"content = {candid_blob(ics.encode())} }} }} }})",
+        )
+        self.wait(
+            f"the {what} in {to.name}'s Inbox", lambda: self.in_inbox(to, subject)
+        )
+        time.sleep(max(min(SETTLE_S, self.deadline - time.monotonic()), 0))
+
+    def answer_of(self, dep: Deployment, uid: str, guest: str) -> Optional[str]:
+        """The guest's PARTSTAT in dep's event uid"""
+        for event in self.events(dep):
+            if event.uid == uid:
+                return partstat_of(event.vevent, guest)
+        return None
+
     def in_inbox(self, dep: Deployment, subject: str) -> bool:
         """Whether the Inbox has the message, parsed"""
         page = self.icp.call(
@@ -613,24 +676,7 @@ class Checks:
             summary,
             ("STATUS:CANCELLED",),
         )
-        subject = f"itip-live {self.run_id} D30 equal-version cancel"
-        self.icp.call(
-            guest,
-            "mail_send",
-            f"({candid_text(guest.local)}, record {{ "
-            f"client_id = {candid_text(UID_PREFIX + self.run_id)}; "
-            f"to = vec {{ {candid_text(test.address)} }}; "
-            "cc = vec {}; bcc = vec {}; "
-            f"subject = {candid_text(subject)}; "
-            'html_body = "<p>A live iTIP check between test mailboxes.</p>"; '
-            f'attachments = vec {{ record {{ filename = "invite.ics"; '
-            f"content = {candid_blob(calendar('CANCEL', cancel).encode())} }} }} }})",
-        )
-        self.wait(
-            f"the D30 cancel in {test.name}'s Inbox",
-            lambda: self.in_inbox(test, subject),
-        )
-        time.sleep(max(min(SETTLE_S, self.deadline - time.monotonic()), 0))
+        self.send(guest, test, "D30 equal-version cancel", calendar("CANCEL", cancel))
         kept = self.invitation(test, start, guest.address) is not None
         self.result(
             "PASS" if kept else "FAIL",
@@ -645,11 +691,90 @@ class Checks:
             "PASS", "D30 a CANCEL with a raised SEQUENCE removes the invitation"
         )
 
+    def d22_d7(self) -> None:
+        """The guest answers the deployment under test's invitation, from
+        another deployment, then sends answers of its own making"""
+        start, uid = self.starts["D22"], f"{UID_PREFIX}{self.run_id}-d22"
+        test, guest = self.test, self.guest
+        dtstamp = int(time.time())
+        self.put(
+            test,
+            uid,
+            vevent(uid, test.address, [guest.address], 0, dtstamp, start, "D22"),
+            start,
+        )
+        self.invite(test, uid, guest.address)
+        invitation = self.wait(
+            f"the D22 invitation at {guest.name}",
+            lambda: self.invitation(guest, start, test.address),
+        )
+        self.icp.call(
+            guest,
+            "mail_cal_answer",
+            f"({candid_text(guest.local)}, {candid_text(invitation.uid)}, true)",
+        )
+        self.wait(
+            f"the D22 answer at {test.name}",
+            lambda: self.answer_of(test, uid, guest.address) == "ACCEPTED",
+        )
+        self.result("PASS", "D22 an answer between deployments counts by its DKIM")
+        # The event's next version, and an answer to it stamped before the
+        # first: SEQUENCE orders it after that one
+        self.put(
+            test,
+            uid,
+            vevent(uid, test.address, [guest.address], 1, dtstamp, start, "D22"),
+            start,
+        )
+        before = dtstamp - 3600
+        later = reply_event(
+            uid, test.address, guest.address, "DECLINED", 1, before, start
+        )
+        self.send(guest, test, "D7 later version", calendar("REPLY", later))
+        declined = self.answer_of(test, uid, guest.address) == "DECLINED"
+        # An answer to the earlier version, stamped after both, changes nothing
+        newer = int(time.time()) + 60
+        earlier = reply_event(
+            uid, test.address, guest.address, "TENTATIVE", 0, newer, start
+        )
+        self.send(guest, test, "D7 earlier version", calendar("REPLY", earlier))
+        kept = self.answer_of(test, uid, guest.address) == "DECLINED"
+        self.result(
+            "PASS" if declined and kept else "FAIL",
+            "D7 answers are ordered by SEQUENCE, then DTSTAMP",
+        )
+
+    def d12(self) -> None:
+        """The guest answers an event of the deployment under test that names
+        another organizer"""
+        start, uid = self.starts["D12"], f"{UID_PREFIX}{self.run_id}-d12"
+        test, guest = self.test, self.guest
+        other = "organizer@" + test.address.split("@", 1)[1]
+        dtstamp = int(time.time())
+        self.put(
+            test,
+            uid,
+            vevent(uid, other, [guest.address], 0, dtstamp, start, "D12"),
+            start,
+        )
+        answer = reply_event(
+            uid, test.address, guest.address, "ACCEPTED", 0, dtstamp, start
+        )
+        self.send(guest, test, "D12 answer", calendar("REPLY", answer))
+        self.result(
+            (
+                "PASS"
+                if self.answer_of(test, uid, guest.address) == "NEEDS-ACTION"
+                else "FAIL"
+            ),
+            "D12 an answer to an event the mailbox does not organize changes nothing",
+        )
+
     def run(self) -> bool:
         """Every check, with cleanup before and after; true when none failed"""
         try:
             self.cleanup()
-            for check in (self.d31, self.d30):
+            for check in (self.d31, self.d30, self.d22_d7, self.d12):
                 check()
         except CheckError as e:
             self.result("FAIL", str(e))
@@ -658,7 +783,6 @@ class Checks:
                 self.cleanup()
             except CheckError as e:
                 self.result("FAIL", f"cleanup: {e}")
-        self.result("SKIP", f"{SKIPPED[0]}: {SKIPPED[1]}")
         return all(status != "FAIL" for status, _ in self.results)
 
 
@@ -672,7 +796,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--identity", default="claude-mail-test")
     p.add_argument("--mailbox", default="claude", help="the test mailbox's local part")
     p.add_argument("--wait", type=float, default=180, help="seconds, for each wait")
-    p.add_argument("--total", type=float, default=600, help="seconds, for all waits")
+    p.add_argument("--total", type=float, default=900, help="seconds, for all waits")
     p.add_argument("--deployments", type=Path, default=DEPLOYMENTS)
     p.add_argument(
         "--repos", type=Path, help="the folder of the deployment repositories"

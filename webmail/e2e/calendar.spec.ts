@@ -1797,6 +1797,27 @@ test('a received invitation shows its other guests read-only', async ({
   await context.close()
 })
 
+test('the note shows marks in the organizer address as U+FFFD', async ({
+  browser,
+}) => {
+  // A right-to-left override, with which the address would read reversed
+  await invite('e2e-bidi', 'Mirror', {
+    organizer: 'ORGANIZER:mailto:evil\u202Emoc.knab@sender.example',
+  })
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  await month(page)
+    .getByRole('button', { name: /Mirror/ })
+    .click()
+  await expect(dialog(page)).toContainText(
+    'your answer to evil\uFFFDmoc.knab@sender.example, from'
+  )
+  await expect(dialog(page)).not.toContainText('\u202E')
+  await dialog(page).getByRole('button', { name: 'Delete' }).click()
+  await expect(dialog(page)).toBeHidden()
+  await context.close()
+})
+
 test('an invitation without an organizer is deleted and tells no one', async ({
   browser,
 }) => {

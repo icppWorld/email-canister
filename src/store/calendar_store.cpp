@@ -990,9 +990,10 @@ std::optional<std::string> invite_of(const Mailbox &box, const std::string &uid,
 // A guest's REPLY (RFC 5546 3.2.3), later than their last by SEQUENCE, then
 // DTSTAMP (2.1.5 rules 2, 4), sets their PARTSTAT in the event that invites
 // them, which `organizer`, the mailbox's own address, organizes
-// The event `reply` answers, when it is a member's event that the mailbox
-// organizes, as invite_of requires, and that invites the guest; Failed when it
-// cannot be read
+// The event `reply` answers, when the answer names the mailbox as its
+// organizer and it is a member's event that the mailbox organizes, as
+// invite_of requires, and that invites the guest; Failed when it cannot be
+// read
 struct Answered {
   std::string block;
   int64_t sequence{0}; // the event's
@@ -1000,7 +1001,11 @@ struct Answered {
 static std::variant<Applied, Answered>
 answered_event(sqlite3 *file, const ingest::Reply &reply,
                const std::string &organizer) {
-  if (is_invitation(reply.uid)) return Applied::Unchanged;
+  const std::string own = ingest::lower_ascii(organizer);
+  // An answer to someone else's event of the same UID, as a signed one sent
+  // on to this mailbox, changes nothing
+  if (is_invitation(reply.uid) || reply.organizer != own)
+    return Applied::Unchanged;
   std::string block;
   {
     db::Stmt read(file, "SELECT vevent FROM events WHERE uid = ?");
@@ -1009,7 +1014,6 @@ answered_event(sqlite3 *file, const ingest::Reply &reply,
       return read.failed() ? Applied::Failed : Applied::Unchanged;
     block = read.column_text(0);
   }
-  const std::string own = ingest::lower_ascii(organizer);
   bool organized = false;
   bool invited = false;
   int64_t sequence = 0;

@@ -17,6 +17,7 @@ import { errorText, type CalendarEvent, type Mailbox } from './api'
 import { usePhone } from './AppBar'
 import { attempt } from './batch'
 import { IconButton } from './Buttons'
+import { shown } from './format'
 import type { IconName } from './Icon'
 import {
   addDays,
@@ -185,7 +186,7 @@ function newFields(date: string, hour = 9, allDay = false): EventFields {
 function invitationText({ invitation }: EventFields): string | undefined {
   if (!invitation) return undefined
   const { sender, state } = invitation
-  return `Invitation from ${sender}, ${state === 'accepted' ? 'accepted' : 'not answered'}.`
+  return `Invitation from ${shown(sender)}, ${state === 'accepted' ? 'accepted' : 'not answered'}.`
 }
 
 function chipClass({ allDay, invitation }: EventFields): string {
@@ -1065,7 +1066,7 @@ function EventDialog({
               ' Accepting it puts it in the calendar’s secret address too.' +
                 (answering ? '' : ' The sender is told nothing.')}
             {answering &&
-              ` ${f.invitation.state === 'unanswered' ? 'Accept and Decline send' : 'Decline sends'} your answer to ${f.invitation.organizer}, from this mailbox; Decline deletes the event. Delete tells no one.`}
+              ` ${f.invitation.state === 'unanswered' ? 'Accept and Decline send' : 'Decline sends'} your answer to ${shown(f.invitation.organizer)}, from this mailbox; Decline deletes the event. Delete tells no one.`}
             {f.invitation.repeats &&
               ` It repeats: Accept${answering ? ', Decline' : ''} and Delete are for all its dates.`}
           </p>

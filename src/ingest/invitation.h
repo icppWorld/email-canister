@@ -44,9 +44,10 @@ struct Invitation {
 struct Reply {
   std::string uid;   // the event's, as the mailbox sent it
   std::string guest; // the sender, in lower case, who is the answering ATTENDEE
-  std::string answer;  // ACCEPTED, DECLINED or TENTATIVE
-  int64_t sequence{0}; // the SEQUENCE of the event it answers
-  int64_t stamp{0};    // DTSTAMP, in UTC seconds
+  std::string organizer; // the ORGANIZER it answers, in lower case
+  std::string answer;    // ACCEPTED, DECLINED or TENTATIVE
+  int64_t sequence{0};   // the SEQUENCE of the event it answers
+  int64_t stamp{0};      // DTSTAMP, in UTC seconds
 };
 
 // What a calendar part from `sender`, delivered by `domain`, brings, read

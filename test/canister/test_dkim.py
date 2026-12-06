@@ -478,3 +478,41 @@ def test__a_key_record_is_read_as_rfc_6376_writes_it(record: str, kept: bool) ->
     )
     answer = (200, text.replace("\r", " ").replace("\n", " ")) if kept else (404, "")
     assert transformed(200, doh_response([txt(text)])) == answer
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "MIME-Version: 1.0",
+        'Content-Type: multipart/mixed; boundary="mixed"',
+        "Content-Transfer-Encoding: 7bit",
+    ],
+)
+def test__a_second_field_that_says_how_the_body_is_read_counts_for_nothing(
+    field: str,
+) -> None:
+    """Above the signed message, one that the signature need not cover: the
+    MIME parser might read it in place of the one signed"""
+    put_with_guests()
+    extra = [field] if "Transfer" in field else None
+    deliver_raw(field.encode() + b"\r\n" + signed(message(extra=extra)))
+    assert not accepted()
+    # Such a message with one of each counts
+    deliver_raw(signed(message(extra=extra)))
+    assert accepted()
+
+
+def test__a_signed_answer_to_another_organizer_changes_nothing() -> None:
+    """A guest's signed answer to someone else's event of the same UID, sent
+    on to this mailbox (F2 of the scan of the DKIM check)"""
+    put_with_guests()
+    ics = reply().replace(
+        f"ORGANIZER:mailto:alice@{DOMAIN}", "ORGANIZER:mailto:x@y.example"
+    )
+    deliver_raw(signed(message(ics=ics)))
+    # Nor one without an ORGANIZER, which a REPLY has (RFC 5546 3.2.3)
+    ics = reply().replace(f"ORGANIZER:mailto:alice@{DOMAIN}\r\n", "")
+    deliver_raw(signed(message(ics=ics)))
+    assert not accepted()
+    deliver_raw(signed(message()))
+    assert accepted()

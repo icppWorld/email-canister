@@ -874,6 +874,10 @@ reply_of(const Component &calendar, const std::string &sender,
   Reply out;
   out.uid = uid->value;
   out.guest = lower_ascii(sender);
+  // The organizer it answers (RFC 5546 3.2.3), which must be the mailbox: a
+  // signed answer sent on to another mailbox changes nothing there
+  out.organizer = address_of(event->line("ORGANIZER"));
+  if (out.organizer.empty()) return std::nullopt;
   out.stamp = at->seconds;
   // The version answered, which orders a guest's answers before their DTSTAMP
   // does (RFC 5546 2.1.5)

@@ -140,6 +140,40 @@ def test__empty_summary(live: ModuleType, ics: str, empty: bool) -> None:
     assert live.has_empty_summary(ics) is empty
 
 
+@pytest.mark.parametrize(
+    "line,guest,answer",
+    [
+        (
+            "ATTENDEE;RSVP=TRUE;PARTSTAT=accepted:mailto:Two@B.example",
+            "two@b.example",
+            "ACCEPTED",
+        ),
+        ("ATTENDEE;PARTSTAT=DECLINED:mailto:one@b.example", "two@b.example", None),
+        ("ATTENDEE:mailto:two@b.example", "two@b.example", None),
+        ("ORGANIZER;PARTSTAT=ACCEPTED:mailto:two@b.example", "two@b.example", None),
+    ],
+)
+def test__a_guest_s_answer_in_an_event(
+    live: ModuleType, line: str, guest: str, answer: Optional[str]
+) -> None:
+    event = "BEGIN:VEVENT\r\nUID:x\r\n" + line[:40] + "\r\n " + line[40:]
+    assert live.partstat_of(event + "\r\nEND:VEVENT", guest) == answer
+
+
+def test__a_reply_names_its_organizer_and_one_guest(live: ModuleType) -> None:
+    ics = live.calendar(
+        "REPLY",
+        live.reply_event("u", "a@one.example", "b@two.example", "DECLINED", 1, 0, 60),
+    )
+    lines = live.unfolded_lines(ics)
+    assert "METHOD:REPLY" in lines and "SEQUENCE:1" in lines
+    assert "ORGANIZER:mailto:a@one.example" in lines
+    assert [l for l in lines if l.startswith("ATTENDEE")] == [
+        "ATTENDEE;PARTSTAT=DECLINED:mailto:b@two.example"
+    ]
+    assert live.partstat_of(ics, "b@two.example") == "DECLINED"
+
+
 def test__which_events_are_ours(live: ModuleType) -> None:
     ours = ["claude@a.example", "claude@b.example"]
     marked = 1_765_000_000 // 60 * 60 + live.MARK
@@ -335,7 +369,8 @@ def test__cleanup_before_and_after_a_failed_check(
     assert icp.calls[-1] == ("two-mail", "mail_cal_list")
     out = capsys.readouterr().out
     assert "FAIL  one-mail mail_cal_invite: refused" in out
-    assert "SKIP  D7, D12, D22: answers between deployments are refused" in out
+    # D7, D12 and D22 run, as answers between deployments count (D34)
+    assert "SKIP" not in out
 
 
 def test__a_wait_ends_at_its_limit(
