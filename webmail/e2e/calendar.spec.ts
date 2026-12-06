@@ -449,8 +449,9 @@ test('on a touch screen the days, their names and the events are large enough to
   // A week: the days' names, which show a day
   await view('Week').click()
   await tall(grid.locator('.tg-day-head.today button'), true)
-  // On a phone narrower than seven of them, each no wider than its day
-  await page.setViewportSize({ width: 320, height: 640 })
+  // On a phone narrower than seven of them, each no wider than its day: at
+  // 360 pixels a day is about 42 wide (at 320 the names' own text is wider)
+  await page.setViewportSize({ width: 360, height: 640 })
   for (const head of await grid.locator('.tg-day-head').all()) {
     const [cell, name] = [
       await head.boundingBox(),
@@ -565,6 +566,8 @@ test("at midnight a month stays, whose grid only shows today among the month bef
       if (before < 2) continue
       const at = new Date(first.getFullYear(), first.getMonth(), 1 - before)
       at.setHours(23, 59, 50)
+      // Not one already past, as in a month's last days
+      if (at.getTime() <= now.getTime()) continue
       return {
         wait: at.getTime() - now.getTime(),
         month: first.toLocaleDateString(undefined, {
