@@ -271,8 +271,12 @@ IC_Async ingest_pump_async() {
         store::record_parse_failure(mailbox, id, result.error().to_string(),
                                     attempted);
       } else if (const std::optional<dkim::KeyName> key = dkim::take_wanted()) {
-        // The parse gave its attempt back: it comes again with the key
-        co_await fetch_key(*key);
+        // The parse gave its attempt back: it comes again with the key, or,
+        // when the hour's fetches are spent, without it
+        // A name too long to ask for costs no outcall, and counts for none
+        if (dkim::txt_query(*key).empty() ||
+            dkim::take_fetch(static_cast<int64_t>(IC_API::time())))
+          co_await fetch_key(*key);
       } else if (store::merge_due(mailbox, k_merge_every)) {
         IC_CallResult<IC_CallReply> merged =
             co_await IC_Call::unbounded_wait(self, "ingest_merge",

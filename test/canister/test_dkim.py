@@ -574,6 +574,41 @@ def test__a_signed_invitation_goes_by_its_from_domain_through_any_relay() -> Non
     assert "SUMMARY:Moved" in events()
 
 
+def fetches(budget: str) -> int:
+    """The key fetches counted this hour, after setting the budget if given"""
+    found = re.search(r"\(([\d_]+)", call("dev_dkim_budget", budget))
+    assert found
+    return int(found.group(1).replace("_", ""))
+
+
+def test__the_pump_fetches_few_keys_an_hour_for_all_senders() -> None:
+    """Any sender can ask for a fetch with a new selector, and each holds the
+    pump up for every mailbox: past the hour's fetches, the parse takes a key
+    it does not know as none, and stores nothing"""
+    assert fetches("(opt 1)") == 0
+    try:
+        for n in (1, 2):
+            selector = f"budget{n}"
+            raw = invitation(ics(f"budget{n}@sender.example", f"Budget {n}"))
+            signature: bytes = dkim.sign(
+                raw,
+                selector.encode(),
+                b"sender.example",
+                new_key()[0],
+                include_headers=SIGNED,
+            )
+            deliver_raw(signature + raw, "relay.example")
+        # The first was fetched, and found none; the second was not
+        assert fetches("(null)") == 1
+        found_key = call("dev_dkim_cached", '("sender.example", "budget1")')
+        assert 'opt ""' in found_key
+        assert "null" in call("dev_dkim_cached", '("sender.example", "budget2")')
+        # Both still arrive, keyed by their envelope
+        assert len(uids_in(events())) == 2
+    finally:
+        call("dev_dkim_budget", "(opt 12)")  # g_fetch_budget in dkim_keys.cpp
+
+
 def test__an_unsigned_invitation_does_not_touch_a_signed_one() -> None:
     """Through the same relay, as anyone using it could send, or signed by a
     key that could not be fetched: it changes nothing, and adds no copy"""
@@ -680,9 +715,15 @@ def test__a_member_s_add_fetches_a_key_not_known() -> None:
     mail("mail_unblock", "alice", f'("{ORGANIZER}")', USER_A)
     (uid,) = uids(found(USER_A, "Blocked", folder=2))
     move(uid, 0)
-    # The fetch finds no such name on the internet: the envelope keys it
-    assert "(true)" in add(uid)
-    assert 'opt ""' in call("dev_dkim_cached", known)
+    # Even when the pump may fetch no more keys this hour, and not counted
+    assert fetches("(opt 0)") == 0
+    try:
+        # The fetch finds no such name on the internet: the envelope keys it
+        assert "(true)" in add(uid)
+        assert 'opt ""' in call("dev_dkim_cached", known)
+        assert fetches("(null)") == 0
+    finally:
+        call("dev_dkim_budget", "(opt 12)")  # g_fetch_budget in dkim_keys.cpp
     only_event()
 
 

@@ -25,4 +25,22 @@ void remember(const KeyName &name, const std::string &record, int64_t now_ns);
 void want(const KeyName &name);
 std::optional<KeyName> take_wanted();
 
+// The ingest pump fetches a few keys an hour for all mailboxes, in a window
+// of an hour that starts when one is asked for after the last window ended:
+// each fetch holds the pump up for every mailbox, and any sender can ask for
+// one with a key name of their own. Past that, the pump's parse takes a key it
+// does not know as none, for good for that message, and stores nothing, so
+// that later mail gets the key once the hour's fetches are back. A member's
+// add of an invitation fetches its key apart from these.
+// Whether the pump may fetch a key now
+bool may_fetch(int64_t now_ns);
+// Counts the pump's fetch now, when it may fetch one
+bool take_fetch(int64_t now_ns);
+
+#ifdef EMAIL_CANISTER_TEST_HOOKS
+// Sets the pump's fetches allowed in a window, when given, and starts a new
+// window; returns the fetches counted in the current one
+uint64_t fetch_budget(std::optional<uint64_t> budget, int64_t now_ns);
+#endif
+
 } // namespace dkim

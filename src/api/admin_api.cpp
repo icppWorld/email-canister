@@ -784,4 +784,15 @@ void dev_dkim_cached() {
   ic_api.to_wire(CandidTypeOptText{
       dkim::cached({domain, selector}, static_cast<int64_t>(IC_API::time()))});
 }
+
+// Sets the DKIM key fetches the ingest pump may make in an hour, when given,
+// and starts a new hour; replies the fetches counted in the current one
+void dev_dkim_budget() {
+  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
+  require_controller(ic_api);
+  std::optional<uint64_t> budget;
+  ic_api.from_wire(CandidTypeOptNat64{&budget});
+  ic_api.to_wire(CandidTypeNat64{
+      dkim::fetch_budget(budget, static_cast<int64_t>(IC_API::time()))});
+}
 #endif
