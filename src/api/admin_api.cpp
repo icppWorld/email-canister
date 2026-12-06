@@ -792,6 +792,7 @@ void dev_dkim_budget() {
   require_controller(ic_api);
   std::optional<uint64_t> budget;
   ic_api.from_wire(CandidTypeOptNat64{&budget});
-  ic_api.to_wire(CandidTypeNat64{dkim::fetch_budget(budget)});
+  ic_api.to_wire(CandidTypeNat64{
+      dkim::fetch_budget(budget, static_cast<int64_t>(IC_API::time()))});
 }
 #endif

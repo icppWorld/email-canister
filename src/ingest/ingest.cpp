@@ -98,7 +98,6 @@ IC_Task<std::optional<dkim::Answer>> ask_resolvers(std::string query) {
 // resolvers fail or do not agree twice, the parse goes on without it, and the
 // key is fetched again after a while
 IC_Task<void> fetch_key(dkim::KeyName name) {
-  dkim::count_fetch(static_cast<int64_t>(IC_API::time()));
   const std::string query = dkim::txt_query(name);
   std::optional<dkim::Answer> first;
   for (int round = 0; !query.empty() && !first && round < 2; ++round)
@@ -272,11 +271,10 @@ IC_Async ingest_pump_async() {
         store::record_parse_failure(mailbox, id, result.error().to_string(),
                                     attempted);
       } else if (const std::optional<dkim::KeyName> key = dkim::take_wanted()) {
-        // The parse gave its attempt back: it comes again with the key, or
-        // with none when the fetches of this hour are spent
-        const auto now_ns = static_cast<int64_t>(IC_API::time());
-        if (dkim::may_fetch(now_ns)) co_await fetch_key(*key);
-        else dkim::remember(*key, "", now_ns);
+        // The parse gave its attempt back: it comes again with the key, or,
+        // when the hour's fetches are spent, without it
+        if (dkim::take_fetch(static_cast<int64_t>(IC_API::time())))
+          co_await fetch_key(*key);
       } else if (store::merge_due(mailbox, k_merge_every)) {
         IC_CallResult<IC_CallReply> merged =
             co_await IC_Call::unbounded_wait(self, "ingest_merge",

@@ -268,14 +268,20 @@ Claim claim_parse(int64_t max_attempts, int64_t now_ns, int64_t defer_ns,
 
 // Whether `raw` has a valid DKIM signature aligned with `from_domain`, by a
 // known key. `wanted`, when given, is set to the key it needs when that is not
-// known yet.
+// known yet. For the pump's parse, `pumped`, a key it does not know is none
+// while the pump may fetch no more keys this hour (dkim_keys.h).
 static bool signed_by(std::string_view raw, const std::string &from_domain,
-                      std::optional<dkim::KeyName> *wanted) {
+                      std::optional<dkim::KeyName> *wanted,
+                      bool pumped = false) {
   const auto now_ns = static_cast<int64_t>(IC_API::time());
   dkim::KeyName missing;
   const dkim::Result result = dkim::verify(
       raw, from_domain, now_ns / 1'000'000'000,
-      [&](const dkim::KeyName &name) { return dkim::cached(name, now_ns); },
+      [&](const dkim::KeyName &name) {
+        std::optional<std::string> key = dkim::cached(name, now_ns);
+        if (!key && pumped && !dkim::may_fetch(now_ns)) key = "";
+        return key;
+      },
       missing);
   if (result == dkim::Result::NeedKey && wanted != nullptr) *wanted = missing;
   return result == dkim::Result::Pass;
@@ -306,14 +312,14 @@ static ingest::CalendarPart calendar_in(
   const std::string envelope_domain = ingest::domain_of(envelope_from);
   const auto signed_by_own = [&](const ingest::Reply &reply) {
     return wanted != nullptr && worth_checking && worth_checking(reply) &&
-           signed_by(raw, sender_domain, wanted);
+           signed_by(raw, sender_domain, wanted, true);
   };
   ingest::CalendarPart out = ingest::read_calendar(
       summary.calendar, sender, envelope_domain, signed_by_own);
   if (out.invitation && wanted != nullptr && check_invitation &&
       !ingest::delivered_by_own(sender, envelope_domain) &&
       check_invitation(*out.invitation) &&
-      signed_by(raw, sender_domain, wanted))
+      signed_by(raw, sender_domain, wanted, true))
     ingest::vouched_by(*out.invitation, sender_domain);
   return wanted != nullptr && wanted->has_value() ? ingest::CalendarPart{}
                                                   : out;

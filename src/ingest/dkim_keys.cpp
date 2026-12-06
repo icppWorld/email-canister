@@ -72,16 +72,21 @@ uint64_t &fetches_now(int64_t now_ns) {
 
 bool may_fetch(int64_t now_ns) { return fetches_now(now_ns) < g_fetch_budget; }
 
-void count_fetch(int64_t now_ns) { ++fetches_now(now_ns); }
+bool take_fetch(int64_t now_ns) {
+  uint64_t &fetches = fetches_now(now_ns);
+  if (fetches >= g_fetch_budget) return false;
+  ++fetches;
+  return true;
+}
 
 #ifdef EMAIL_CANISTER_TEST_HOOKS
-uint64_t fetch_budget(std::optional<uint64_t> budget) {
+uint64_t fetch_budget(std::optional<uint64_t> budget, int64_t now_ns) {
   if (budget) {
     g_fetch_budget = *budget;
     g_window_start_ns = 0;
     g_fetches = 0;
   }
-  return g_fetches;
+  return fetches_now(now_ns);
 }
 #endif
 

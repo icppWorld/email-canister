@@ -583,7 +583,8 @@ def fetches(budget: str) -> int:
 
 def test__the_pump_fetches_few_keys_an_hour_for_all_senders() -> None:
     """Any sender can ask for a fetch with a new selector, and each holds the
-    pump up for every mailbox: past the hour's fetches, a key is none"""
+    pump up for every mailbox: past the hour's fetches, the parse takes a key
+    it does not know as none, and stores nothing"""
     assert fetches("(opt 1)") == 0
     try:
         for n in (1, 2):
@@ -597,14 +598,15 @@ def test__the_pump_fetches_few_keys_an_hour_for_all_senders() -> None:
                 include_headers=SIGNED,
             )
             deliver_raw(signature + raw, "relay.example")
-            found_key = call("dev_dkim_cached", f'("sender.example", "{selector}")')
-            assert 'opt ""' in found_key
-        # The first was fetched; the second is none without a fetch
+        # The first was fetched, and found none; the second was not
         assert fetches("(null)") == 1
+        found_key = call("dev_dkim_cached", '("sender.example", "budget1")')
+        assert 'opt ""' in found_key
+        assert "null" in call("dev_dkim_cached", '("sender.example", "budget2")')
         # Both still arrive, keyed by their envelope
         assert len(uids_in(events())) == 2
     finally:
-        call("dev_dkim_budget", "(opt 12)")
+        call("dev_dkim_budget", "(opt 12)")  # g_fetch_budget in dkim_keys.cpp
 
 
 def test__an_unsigned_invitation_does_not_touch_a_signed_one() -> None:
