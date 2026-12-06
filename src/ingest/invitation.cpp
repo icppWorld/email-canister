@@ -760,7 +760,18 @@ std::optional<Invitation> read_event(const Component &calendar,
     if (!date) return std::nullopt;
     out.date = time_line("", *date);
   }
-  if (out.cancel) return out;
+  if (out.cancel) {
+    const Line *status = event.line("STATUS");
+    out.for_all =
+        status != nullptr && upper_ascii(status->value) == "CANCELLED";
+    for (const Line &line : event.lines) {
+      if (line.name != "ATTENDEE") continue;
+      if (out.attendees.size() == k_max_guests) return std::nullopt;
+      const std::string address = address_of(&line);
+      if (!address.empty()) out.attendees.push_back(address);
+    }
+    return out;
+  }
 
   out.lines.push_back("DTSTAMP:" + stamp);
   out.lines.push_back("SEQUENCE:" + std::to_string(out.sequence));
@@ -809,6 +820,17 @@ std::string domain_of(const std::string &address) {
 
 bool delivered_by_own(const std::string &address, const std::string &domain) {
   return domain_of(address) == lower_ascii(domain);
+}
+
+bool meant_for(const Invitation &invitation, const std::string &own) {
+  const auto names_own = [&](const Invitation &event) {
+    return event.for_all ||
+           std::find(event.attendees.begin(), event.attendees.end(),
+                     lower_ascii(own)) != event.attendees.end();
+  };
+  return !invitation.cancel || names_own(invitation) ||
+         std::any_of(invitation.dates.begin(), invitation.dates.end(),
+                     names_own);
 }
 
 void vouched_by(Invitation &invitation, const std::string &domain) {

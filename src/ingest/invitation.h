@@ -39,6 +39,10 @@ struct Invitation {
   // on the line that takes the date out of the repeat, or empty
   std::string date;
   std::vector<Invitation> dates; // of a repeat, the ones that differ
+  // Of a CANCEL: whether it calls the event off for every guest
+  // (STATUS:CANCELLED), and the guests it names, in lower case
+  bool for_all{false};
+  std::vector<std::string> attendees;
 };
 
 // A guest's answer to one of the mailbox's own events (RFC 5546 REPLY)
@@ -83,6 +87,13 @@ bool delivered_by_own(const std::string &address, const std::string &domain);
 // The invitation, and each date of it, as from `domain`, the From domain that
 // a valid DKIM signature vouches for (docs/protocols.md, D34)
 void vouched_by(Invitation &invitation, const std::string &domain);
+
+// Whether the invitation is meant for the mailbox at `own`: anything but a
+// CANCEL, or a CANCEL that calls the event, or a date of it, off for every
+// guest, or names `own` as a guest (RFC 5546 3.2.5). A signature does not name
+// the receiver, so a guest could pass on a CANCEL that uninvites them
+// (docs/protocols.md, D39).
+bool meant_for(const Invitation &invitation, const std::string &own);
 
 // With a to z in upper case
 std::string upper_ascii(std::string s);

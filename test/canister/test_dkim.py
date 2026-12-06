@@ -600,6 +600,29 @@ def test__an_unsigned_invitation_does_not_touch_a_signed_one() -> None:
     assert len(uids_in(events())) == 2
 
 
+def test__a_signed_cancel_counts_only_where_it_is_meant_to() -> None:
+    """docs/protocols.md, D39: a guest whom it uninvites passes it on, through
+    their own domain; its signature does not name the receiver"""
+    alice = f"ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:alice@{DOMAIN}"
+    removed = "ATTENDEE:mailto:removed@guest.example"
+
+    def cancel(uid: str, sequence: int, extra: Optional[List[str]] = None) -> bytes:
+        text = ics(uid, method="CANCEL", sequence=sequence, extra=extra)
+        return by_organizer(invitation(text.replace(alice, removed)))
+
+    deliver_raw(by_organizer(invitation(ics("meant@sender.example"))))
+    deliver_raw(cancel("meant@sender.example", 1), "guest.example")
+    only_event()
+    # Called off for every guest, it counts wherever it comes from
+    deliver_raw(cancel("meant@sender.example", 2, ["STATUS:CANCELLED"]))
+    assert uids_in(events()) == []
+    # So does one that names the mailbox
+    deliver_raw(by_organizer(invitation(ics("named@sender.example"))))
+    named = ics("named@sender.example", method="CANCEL", sequence=1)
+    deliver_raw(by_organizer(invitation(named)), "other-relay.example")
+    assert uids_in(events()) == []
+
+
 def test__an_invitation_added_again_keeps_the_key_its_parse_chose() -> None:
     """A member adds a deleted signed invitation from its message once its key
     has left the cache: the organizer's next update still finds it"""

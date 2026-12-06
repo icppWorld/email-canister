@@ -290,12 +290,14 @@ static bool signed_by(std::string_view raw, const std::string &from_domain,
 // CANCEL then goes by the From domain (docs/protocols.md, D34). `wanted` is
 // the key the signature needs, when it is not known yet: nothing is read then.
 // A signature is read only when `worth_checking` says the answer would count,
-// or `check_invitation` the invitation: its key may cost a fetch.
+// or `check_invitation` the invitation, a CANCEL only when it is meant for the
+// mailbox (D39): its key may cost a fetch.
 static ingest::CalendarPart calendar_in(
     const MimeSummary &summary, const std::string &envelope_from,
     std::string_view raw = {}, std::optional<dkim::KeyName> *wanted = nullptr,
     const std::function<bool(const ingest::Reply &)> &worth_checking = {},
-    const std::function<bool()> &check_invitation = {}) {
+    const std::function<bool(const ingest::Invitation &)> &check_invitation =
+        {}) {
   if (summary.calendar == nullptr || summary.sender_address == nullptr ||
       !valid_address(summary.sender_address) || !valid_address(envelope_from))
     return {};
@@ -310,7 +312,8 @@ static ingest::CalendarPart calendar_in(
       summary.calendar, sender, envelope_domain, signed_by_own);
   if (out.invitation && wanted != nullptr && check_invitation &&
       !ingest::delivered_by_own(sender, envelope_domain) &&
-      check_invitation() && signed_by(raw, sender_domain, wanted))
+      check_invitation(*out.invitation) &&
+      signed_by(raw, sender_domain, wanted))
     ingest::vouched_by(*out.invitation, sender_domain);
   return wanted != nullptr && wanted->has_value() ? ingest::CalendarPart{}
                                                   : out;
@@ -425,7 +428,13 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
             return own && !own->empty() &&
                    may_apply_reply(box.file, reply, *own);
           },
-          [&] { return !in_spam(summary.sender_address); });
+          [&](const ingest::Invitation &invitation) {
+            if (in_spam(summary.sender_address)) return false;
+            if (!invitation.cancel) return true;
+            const std::optional<std::string> own =
+                own_address(mailbox, mail_domain);
+            return own && !own->empty() && ingest::meant_for(invitation, *own);
+          });
   }
   if (!parsed) {
     return quarantine(box, id, attempts, "the message cannot be parsed");
