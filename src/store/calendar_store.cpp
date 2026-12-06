@@ -1035,6 +1035,20 @@ answered_event(sqlite3 *file, const ingest::Reply &reply,
   return Answered{std::move(block), sequence};
 }
 
+std::optional<bool> signed_before(sqlite3 *file,
+                                  const ingest::Invitation &invitation) {
+  if (ingest::delivered_by_own(invitation.sender, invitation.domain))
+    return false;
+  ingest::Invitation vouched = invitation;
+  ingest::vouched_by(vouched, ingest::domain_of(invitation.sender));
+  std::optional<Known> whole;
+  std::optional<Known> date;
+  if (!known_invitation(file, invitation_uid(vouched, ""), whole) ||
+      !known_invitation(file, invitation_uid(vouched, vouched.date), date))
+    return std::nullopt;
+  return whole.has_value() || date.has_value();
+}
+
 bool stored_as(const ingest::Invitation &invitation, const std::string &uid) {
   return uid == invitation_uid(invitation, "") ||
          uid == invitation_uid(invitation, invitation.date);

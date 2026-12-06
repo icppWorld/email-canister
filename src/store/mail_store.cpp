@@ -489,10 +489,16 @@ bool process(int64_t mailbox, int64_t id, const std::string &mail_domain) {
   }
   // An invitation in the Inbox goes into the calendar. One that cannot is
   // mail like any other.
-  if (ok && calendar.invitation && !*spam)
-    ok = apply_invitation(box.file, uid, *calendar.invitation,
-                          static_cast<int64_t>(IC_API::time()),
-                          false) != Applied::Failed;
+  // An unsigned one, or one whose signature failed, through a relay leaves
+  // its sender's signed one alone, as when a key could not be fetched
+  if (ok && calendar.invitation && !*spam) {
+    const std::optional<bool> twin =
+        signed_before(box.file, *calendar.invitation);
+    ok =
+        twin && (*twin || apply_invitation(box.file, uid, *calendar.invitation,
+                                           static_cast<int64_t>(IC_API::time()),
+                                           false) != Applied::Failed);
+  }
   // So does a guest's answer to an event the mailbox organizes
   if (ok && calendar.reply && !*spam) {
     const std::optional<std::string> own = own_address(mailbox, mail_domain);
@@ -555,6 +561,13 @@ std::optional<bool> add_invitation(const Mailbox &box, int64_t uid,
   }
   if (!invitation || invitation->cancel) {
     refused = "the message has no invitation the calendar can read";
+    return false;
+  }
+  const std::optional<bool> twin = signed_before(box.file, *invitation);
+  if (!twin) return std::nullopt;
+  if (*twin) {
+    refused = "the message's signature cannot be checked now, and its sender "
+              "signed this invitation";
     return false;
   }
   MailboxWrite write(box);

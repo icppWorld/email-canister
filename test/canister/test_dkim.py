@@ -569,17 +569,29 @@ def test__a_signed_invitation_goes_by_its_from_domain_through_any_relay() -> Non
 
 
 def test__an_unsigned_invitation_does_not_touch_a_signed_one() -> None:
-    """Through the same relay, as anyone using it could send"""
+    """Through the same relay, as anyone using it could send, or signed by a
+    key that could not be fetched: it changes nothing, and adds no copy"""
     first = ics("kept@sender.example", "First")
     deliver_raw(by_organizer(invitation(first)), "relay.example")
     cancel = ics("kept@sender.example", "First", method="CANCEL", sequence=1)
     deliver_raw(invitation(cancel), "relay.example")
-    assert "SUMMARY:First" in events()
-    # An unsigned one is still taken, as an event of its own
     forged = ics("kept@sender.example", "Forged", sequence=2)
-    deliver_raw(invitation(forged), "relay.example")
+    deliver_raw(invitation(forged, "Forged"), "relay.example")
+    gone = signed(
+        invitation(ics("kept@sender.example", "Gone", sequence=3)),
+        "sender.example",
+        selector="gone",
+    )
+    set_key("sender.example", "gone", None)
+    deliver_raw(gone, "other-relay.example")
+    only_event()
+    assert "SUMMARY:First" in events()
+    # Nor does a member add it from its message
+    assert "signed this invitation" in add(message_uid("Forged"))
+    # An unsigned invitation of another event is still taken, as its own
+    other = ics("other@sender.example", "Other")
+    deliver_raw(invitation(other), "relay.example")
     assert len(uids_in(events())) == 2
-    assert "SUMMARY:First" in events() and "SUMMARY:Forged" in events()
 
 
 def test__an_invitation_added_again_keeps_the_key_its_parse_chose() -> None:

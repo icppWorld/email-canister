@@ -128,6 +128,13 @@ enum class Applied {
   Unchanged, // the calendar has it, or a later one
   Changed,
 };
+// Whether an invitation that no signature vouches for, sent through another
+// domain than its sender's, is of one the calendar has from that sender
+// signed: the same sender, organizer and UID (docs/protocols.md, D34). It
+// changes nothing then. Nullopt when that cannot be read.
+std::optional<bool> signed_before(sqlite3 *file,
+                                  const ingest::Invitation &invitation);
+
 // Whether `uid`, as a message remembers the invitation it brought, is the one
 // `invitation` is stored under
 bool stored_as(const ingest::Invitation &invitation, const std::string &uid);
@@ -145,9 +152,9 @@ bool may_apply_reply(sqlite3 *file, const ingest::Reply &reply,
 // into the event's block, in the caller's write: the event's ORGANIZER, and the
 // answer's when it names one, must be `organizer`, the mailbox's own address,
 // and the event must name the guest as an ATTENDEE. An answer no later than
-// the last one recorded, by SEQUENCE and then DTSTAMP, changes nothing. A block the answers would make too large
-// stays as it is (Refused), and so does a member's save of it: the answers
-// stay recorded.
+// the last one recorded, by SEQUENCE and then DTSTAMP, changes nothing. A
+// block the answers would make too large stays as it is (Refused), and so does
+// a member's save of it: the answers stay recorded.
 Applied apply_reply(sqlite3 *file, const ingest::Reply &reply,
                     const std::string &organizer, int64_t now_ns);
 
