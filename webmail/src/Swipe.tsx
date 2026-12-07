@@ -209,7 +209,10 @@ export function SwipeRow({
   }
 
   const shown = dx < 0 ? left : dx > 0 ? right : undefined
-  const classes = [className, dx !== 0 && 'swiping'].filter(Boolean).join(' ')
+  // Swiped until the row is home again, after its spring back too
+  const classes = [className, (dx !== 0 || moving) && 'swiping']
+    .filter(Boolean)
+    .join(' ')
   return (
     <li
       ref={row}

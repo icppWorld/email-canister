@@ -2198,7 +2198,20 @@ test('on a touch screen a swipe left moves a message to Trash and a swipe right 
     .locator('.swipe-strip')
   await expect(strip).toHaveText('Delete')
   await expect(strip).toHaveCSS('background-color', 'rgb(197, 34, 31)')
+  // Clipped, over the strip, until the row is home again: whether the row
+  // was still moved off when it stopped being swiped
+  const row = page.locator('li.message-row', { hasText: 'Swiped sanderling' })
+  await row.evaluate((li) => {
+    const watched = li as HTMLElement & { offHome?: boolean }
+    new MutationObserver(() => {
+      if (li.classList.contains('swiping')) return
+      const moved = getComputedStyle(li.querySelector('.row-face')!).transform
+      watched.offHome =
+        moved !== 'none' && !/^matrix\(1, 0, 0, 1, 0, 0\)$/.test(moved)
+    }).observe(li, { attributes: true, attributeFilter: ['class'] })
+  })
   await lift()
+  await expect(row).toHaveJSProperty('offHome', false)
   // Short of 40% of the row: it springs back, and nothing moves
   await expect(face(page, 'Swiped sanderling')).not.toHaveAttribute(
     'style',
