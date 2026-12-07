@@ -338,6 +338,9 @@ export function Compose({
               readOnly={reading}
               onChange={(e) => {
                 setHtml(e.target.value)
+                // A blank source has nothing to preview: typing into it again
+                // stays in the box
+                if (e.target.value.trim() === '') setPreview(false)
                 setPickError('')
               }}
             />
@@ -374,7 +377,7 @@ export function Compose({
                 // Shown as its recipients will see it
                 setHtml(text)
                 setFormat('html')
-                setPreview(true)
+                setPreview(text.trim() !== '')
               } catch (e) {
                 if (pick !== picks.current) return
                 setPickError(

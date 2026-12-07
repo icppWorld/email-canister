@@ -1371,6 +1371,16 @@ test('the switch above the message sends the text or the HTML email pasted as it
   await expect(
     dialog.getByRole('button', { name: 'Send', exact: true })
   ).toBeDisabled()
+  // A blank file opened leaves the box shown, to be typed in
+  await dialog.getByLabel('HTML file').setInputFiles({
+    name: 'blank.html',
+    mimeType: 'text/html',
+    buffer: Buffer.from(' \n'),
+  })
+  await expect(source).toHaveValue(' \n')
+  await source.pressSequentially('<')
+  await expect(source).toBeVisible()
+  await expect(source).toBeFocused()
   const html = '<h1 class="news">December news</h1>'
   await source.fill(html)
   const chooser = page.waitForEvent('filechooser')
