@@ -264,11 +264,7 @@ export function Compose({
           {/* What is sent: the text, or an HTML email, pasted as its source
               or opened from a file */}
           <div className="compose-format">
-            <div
-              className="segmented"
-              role="radiogroup"
-              aria-label="Message format"
-            >
+            <div className="segmented" role="radiogroup" aria-label="Send as">
               {(
                 [
                   ['text', 'Text'],

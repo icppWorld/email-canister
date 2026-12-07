@@ -1940,6 +1940,14 @@ test('every button is an icon, with its name as its tooltip', async ({
   const window = page.getByRole('dialog', { name: 'New message' })
   await expect(window).toBeVisible()
   await allIcons('compose')
+  // In an HTML email, its Preview and Open an HTML file… are named beside
+  // their icons, as chosen for them, and are the only ones
+  await window.getByRole('radio', { name: 'HTML email', exact: true }).check()
+  expect(await textButtons(page), 'HTML email').toHaveLength(2)
+  for (const name of ['Preview', 'Open an HTML file…'])
+    await expect(window.getByRole('button', { name, exact: true })).toHaveText(
+      name
+    )
   await window.getByRole('button', { name: 'Close' }).click()
 
   // The sign-in page
