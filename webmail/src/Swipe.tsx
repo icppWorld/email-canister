@@ -70,6 +70,8 @@ export function SwipeRow({
   const gesture = useRef<Gesture | null>(null)
   const swipedAt = useRef(-Infinity)
   const live = useRef(true)
+  // An action under way: a swipe meanwhile would act on the row as it was
+  const busy = useRef(false)
   const [dx, setDx] = useState(0)
   // Following the finger, or moving by itself
   const [moving, setMoving] = useState<'drag' | 'settle' | null>(null)
@@ -89,6 +91,15 @@ export function SwipeRow({
   }
 
   const commit = async (action: SwipeAction, side: number) => {
+    busy.current = true
+    try {
+      await commitOnce(action, side)
+    } finally {
+      busy.current = false
+    }
+  }
+
+  const commitOnce = async (action: SwipeAction, side: number) => {
     const li = row.current
     if (!li) return
     if (action.ask && !window.confirm(action.ask)) {
@@ -131,6 +142,7 @@ export function SwipeRow({
 
   const onPointerDown = (e: PointerEvent<HTMLLIElement>) => {
     if (e.pointerType !== 'touch' || !e.isPrimary || (!left && !right)) return
+    if (busy.current) return
     if (moving === 'settle' && dx !== 0) return
     // Either edge: some systems go back from the right one too
     if (e.clientX < EDGE_PX || e.clientX > window.innerWidth - EDGE_PX) return
