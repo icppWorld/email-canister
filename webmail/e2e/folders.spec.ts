@@ -2382,9 +2382,9 @@ test('Swipe actions… in the account menu sets what each side does, Keep for ev
   // Right does nothing
   await swipeRow(page, 'Chosen whimbrel', 0.6)
   await expect(messageRow(page, 'Chosen whimbrel')).toHaveCount(1)
-  await expect(page.getByTestId('toast').locator('span')).not.toContainText(
-    'Spam'
-  )
+  await expect(
+    page.getByTestId('toast').filter({ hasText: 'Spam' })
+  ).toHaveCount(0)
 
   // Kept for the next visit
   await page.reload()
