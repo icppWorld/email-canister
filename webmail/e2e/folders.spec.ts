@@ -6,6 +6,7 @@ import {
   type BrowserContext,
   expect,
   type Page,
+  type Route,
   test,
 } from '@playwright/test'
 import { asUser } from './as_user'
@@ -2433,15 +2434,44 @@ async function chooseSwipes(browser: Browser) {
   // defaults, stands in for, nothing can be changed: a change would store
   // the copy's other side
   const other = await signedInTouch(browser)
+  // This browser's copy, the defaults, as in a browser never used before
+  const fresh = () =>
+    other.page.evaluate(() =>
+      Object.keys(window.localStorage)
+        .filter((key) => key.startsWith('swipes:'))
+        .forEach((key) => window.localStorage.removeItem(key))
+    )
+  const again = other.page.getByRole('dialog', { name: 'Swipe actions' })
+  // A read that fails leaves nothing to change, and says so
+  const reads = (route: Route) =>
+    callsTo(route.request(), 'mail_swipes') &&
+    !callsTo(route.request(), 'mail_swipes_set')
+  const refuse = (route: Route) =>
+    reads(route)
+      ? route.fulfill({ status: 500, body: 'down' })
+      : route.fallback()
+  await other.page.route('**/api/*/canister/*/*', refuse)
+  await fresh()
+  await other.page.reload()
+  await accountItem(other.page, 'Swipe actions…')
+  await expect(again.getByRole('alert')).toHaveText(
+    'Your choice could not be read. Reload the page to change it.'
+  )
+  await expect(again.getByLabel('Swipe left')).toBeDisabled()
+  await expect(again.getByLabel('Swipe left')).toHaveValue('trash')
+  await other.page.unroute('**/api/*/canister/*/*', refuse)
   const reading = await hold(other.page, 'mail_swipes')
+  await fresh()
   await other.page.reload()
   await reading.seen
   await accountItem(other.page, 'Swipe actions…')
-  const again = other.page.getByRole('dialog', { name: 'Swipe actions' })
+  await expect(again.getByRole('status')).toHaveText('Reading your choice…')
   await expect(again.getByLabel('Swipe left')).toBeDisabled()
   await expect(again.getByLabel('Swipe right')).toBeDisabled()
   reading.release()
+  // Then the first choice has the focus
   await expect(again.getByLabel('Swipe left')).toBeEnabled()
+  await expect(again.getByLabel('Swipe left')).toBeFocused()
   await expect(again.getByLabel('Swipe left')).toHaveValue('keep')
   await expect(again.getByLabel('Swipe right')).toHaveValue('none')
   // A side changed keeps the other's stored choice

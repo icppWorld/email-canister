@@ -52,12 +52,15 @@ let writes: Promise<void> = Promise.resolve()
 // way to change it: shown at once, then stored. This browser keeps a copy,
 // shown until the stored choice is read, and kept when it cannot be. The
 // promise fails when the choice could not be stored; the lists follow it
-// until the next load. Whether the stored choice was read, or could not be:
-// a change made before would keep this browser's copy of the other side.
+// until the next load. Also whether the stored choice was read: only then
+// can it change, as a change made from this browser's copy would store the
+// copy's other side.
+export type SwipesRead = 'reading' | 'read' | 'failed'
+
 export function useSwipes(
   backend: Backend | null,
   principal: string | undefined
-): [Swipes, (next: Swipes) => Promise<void>, boolean] {
+): [Swipes, (next: Swipes) => Promise<void>, SwipesRead] {
   const key = principal ? `swipes:${principal}` : null
   const copy = useCallback(() => {
     try {
@@ -69,7 +72,12 @@ export function useSwipes(
   }, [key])
   const [swipes, setSwipes] = useState(copy)
   useEffect(() => setSwipes(copy()), [copy])
-  const [readFrom, setReadFrom] = useState<Backend | null>(null)
+  // The last read's end, for the backend and member it was for
+  const [ended, setEnded] = useState<{
+    backend: Backend
+    key: string | null
+    read: SwipesRead
+  } | null>(null)
   useEffect(() => {
     if (!backend) return
     let live = true
@@ -77,16 +85,18 @@ export function useSwipes(
     writes
       .then(() => backend.mail_swipes())
       .then(
-        (read) => {
-          if (!live || made !== before) return
+        (read): SwipesRead => {
+          // A choice made since is the one shown and kept
+          if (!live || made !== before) return 'read'
           const chosen = swipesOf(choiceOf(read.left), choiceOf(read.right))
           setSwipes(chosen)
           if (key) store(key, JSON.stringify(chosen))
+          return 'read' as const
         },
-        () => {} // this browser's copy stays
+        () => 'failed' as const // this browser's copy stays
       )
-      .finally(() => {
-        if (live) setReadFrom(backend)
+      .then((read) => {
+        if (live) setEnded({ backend, key, read })
       })
     return () => {
       live = false
@@ -109,7 +119,12 @@ export function useSwipes(
     },
     [backend, key]
   )
-  return [swipes, choose, !backend || readFrom === backend]
+  const read: SwipesRead = !backend
+    ? 'read'
+    : ended?.backend === backend && ended.key === key
+      ? ended.read
+      : 'reading'
+  return [swipes, choose, read]
 }
 
 export function SwipeDialog({
@@ -119,19 +134,29 @@ export function SwipeDialog({
   onClose,
 }: {
   swipes: Swipes
-  ready: boolean // the stored choice is read: until then, no change
+  ready: SwipesRead // only a choice read can change
   onChoose: (next: Swipes) => void
   onClose: () => void
 }) {
   const box = useRef<HTMLDialogElement>(null)
   useModal(box, focusMenu)
+  const first = useRef<HTMLSelectElement>(null)
+  // The first choice, once it can change after the dialog opened waiting
+  const waited = useRef(ready !== 'read')
+  useEffect(() => {
+    if (ready === 'read' && waited.current) {
+      waited.current = false
+      first.current?.focus()
+    }
+  }, [ready])
 
   const side = (key: keyof Swipes, label: string) => (
     <label>
       {label}
       <select
+        ref={key === 'left' ? first : undefined}
         value={swipes[key]}
-        disabled={!ready}
+        disabled={ready !== 'read'}
         onChange={(e) =>
           onChoose({ ...swipes, [key]: e.target.value as SwipeChoice })
         }
@@ -167,6 +192,16 @@ export function SwipeDialog({
           Spam, Spam takes it back to the Inbox. Keep for ever works in the
           Inbox and Sent.
         </p>
+        {ready === 'reading' && (
+          <p className="hint" role="status">
+            Reading your choice…
+          </p>
+        )}
+        {ready === 'failed' && (
+          <p className="error" role="alert">
+            Your choice could not be read. Reload the page to change it.
+          </p>
+        )}
         {side('left', 'Swipe left')}
         {side('right', 'Swipe right')}
       </div>

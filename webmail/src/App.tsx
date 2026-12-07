@@ -543,6 +543,7 @@ export function App() {
     setMe(null)
     setToast(null)
     setChoosingBackground(false)
+    setChoosingSwipes(false)
   }
 
   const reloadMailboxes = useCallback(async () => {
