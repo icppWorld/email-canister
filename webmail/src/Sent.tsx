@@ -87,6 +87,10 @@ async function toggleKeep(
   return true
 }
 
+// The message as kept for ever or not, when it is message `id`
+const keptAs = (m: OutboxSummary, id: bigint, kept: boolean): OutboxSummary =>
+  m.id === id ? { ...m, kept, expires_ns: kept ? [] : m.expires_ns } : m
+
 function stateLabel(state: bigint): string {
   switch (state) {
     case OUTBOX_QUEUED:
@@ -307,6 +311,19 @@ export function Sent({
   const [actionError, setActionError] = useState('')
   // Replies can arrive out of order, and only the newest may be shown
   const latestLoad = useRef(0)
+  // Keeps changed here, by message, with the latest load started before each
+  const keptSince = useRef(new Map<bigint, { kept: boolean; load: number }>())
+  // A reply to load `request`, with each keep changed after it started
+  const withKeeps = (list: OutboxSummary[], request: number) =>
+    list.map((m) => {
+      const keep = keptSince.current.get(m.id)
+      if (!keep) return m
+      if (keep.load < request) {
+        keptSince.current.delete(m.id) // the canister's own reply has it
+        return m
+      }
+      return keptAs(m, m.id, keep.kept)
+    })
   const olderShown = useRef(false)
   // The first page is loading: Older mail waits, or it would drop that load
   const loading = useRef(false)
@@ -322,7 +339,7 @@ export function Sent({
       if (request !== latestLoad.current) return
       olderShown.current = false
       failed.current = false
-      setItems(page.items)
+      setItems(withKeeps(page.items, request))
       setCursor(page.cursor)
       setError('')
     } catch (e) {
@@ -353,7 +370,7 @@ export function Sent({
       const page = await backend.mail_outbox_list({ cursor, limit: 50n })
       if (request !== latestLoad.current) return
       olderShown.current = true
-      setItems((previous) => [...previous, ...page.items])
+      setItems((previous) => [...previous, ...withKeeps(page.items, request)])
       setCursor(page.cursor)
     } catch (e) {
       if (request === latestLoad.current) setError(errorText(e))
@@ -456,16 +473,12 @@ export function Sent({
     return undefined
   }
 
-  // Shown at once, without a reload. A list reply already on its way holds
-  // the message as it was, and is dropped: the next refresh brings the list.
+  // Shown at once, without a reload. A list reply that was on its way holds
+  // the message as it was: the keep stays over it, and over any reply to a
+  // load that started before it.
   const showKept = (id: bigint, kept: boolean) => {
-    latestLoad.current++
-    loading.current = false
-    setItems((previous) =>
-      previous.map((m) =>
-        m.id === id ? { ...m, kept, expires_ns: kept ? [] : m.expires_ns } : m
-      )
-    )
+    keptSince.current.set(id, { kept, load: latestLoad.current })
+    setItems((previous) => previous.map((m) => keptAs(m, id, kept)))
   }
 
   const deleteTicked: BulkAction = {

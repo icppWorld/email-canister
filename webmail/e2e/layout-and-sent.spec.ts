@@ -2841,10 +2841,11 @@ test("a Sent row's hover actions are Delete and Keep for ever, and on a touch sc
   )
   await reload.seen
   await page.waitForTimeout(500)
-  const closed = await sent
-    .locator('li.message-row', { hasText: 'Shrike 2' })
-    .boundingBox()
+  // Closed, its divider too, and out of reach of the keyboard
+  const closing = sent.locator('li.message-row', { hasText: 'Shrike 2' })
+  const closed = await closing.boundingBox()
   expect(closed?.height ?? 0).toBe(0)
+  await expect(closing).toHaveJSProperty('inert', true)
   reload.release()
   await expect(sent.getByRole('listitem')).toHaveCount(1)
   expect(dialogs).toEqual([

@@ -2,8 +2,8 @@
 // follows the finger over a coloured strip with the action's icon, and a
 // swipe past 40% of its width, or a flick, does the action; a shorter one
 // springs back. The direction locks after 10px, and a move that starts
-// upright is the list's scroll. A swipe that starts at the screen's left
-// edge is the system's own back gesture, and is left to it. An action that
+// upright is the list's scroll. A swipe that starts at either edge of the
+// screen is the system's own back gesture, and is left to it. An action that
 // takes the message out of the list slides the row out and closes the list
 // up; the others spring back as they run.
 
@@ -104,17 +104,26 @@ export function SwipeRow({
     setDx(side * li.offsetWidth)
     await new Promise((resolve) => window.setTimeout(resolve, motion(SLIDE_MS)))
     if (!live.current) return
-    // Closed, until the list drops the row, which may wait for a reload
+    // Closed, its divider too, and out of reach, until the list drops the
+    // row, which may wait for a reload
     const closing = li.animate(
-      [{ height: `${li.offsetHeight}px` }, { height: '0px' }],
+      [
+        {
+          height: `${li.offsetHeight}px`,
+          borderBottomWidth: getComputedStyle(li).borderBottomWidth,
+        },
+        { height: '0px', borderBottomWidth: '0px' },
+      ],
       { duration: motion(CLOSE_MS), fill: 'forwards' }
     )
+    li.inert = true
     let left = false
     try {
       left = await action.run()
     } finally {
       if (!left && live.current) {
         closing.cancel()
+        li.inert = false
         reset()
       }
     }
@@ -123,7 +132,8 @@ export function SwipeRow({
   const onPointerDown = (e: PointerEvent<HTMLLIElement>) => {
     if (e.pointerType !== 'touch' || !e.isPrimary || (!left && !right)) return
     if (moving === 'settle' && dx !== 0) return
-    if (e.clientX < EDGE_PX) return
+    // Either edge: some systems go back from the right one too
+    if (e.clientX < EDGE_PX || e.clientX > window.innerWidth - EDGE_PX) return
     gesture.current = {
       id: e.pointerId,
       x: e.clientX,
@@ -232,7 +242,10 @@ export function SwipeRow({
               }
             : undefined
         }
-        onTransitionEnd={() => {
+        onTransitionEnd={(e) => {
+          // The row's own move, not a button's colour inside it
+          if (e.target !== e.currentTarget || e.propertyName !== 'transform')
+            return
           if (dx === 0) setMoving(null)
         }}
       >

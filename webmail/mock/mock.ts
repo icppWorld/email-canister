@@ -88,14 +88,15 @@ const items: Summary[] = messages.map(
   })
 )
 
-const unseen = BigInt(items.filter((item) => item.flags === 0n).length)
-
 const box = (local: string, members: bigint): MailboxInfo => ({
   local,
   address: `${local}@example.com`,
   members,
   message_count: BigInt(items.length),
-  unseen,
+  // In the Inbox, as they are now
+  unseen: BigInt(
+    items.filter((m) => m.folder === 0n && (m.flags & 1n) === 0n).length
+  ),
   used_bytes: 12_400_000n,
   quota_bytes: 1_000_000_000n,
   uidvalidity: 1n,
@@ -166,7 +167,8 @@ const answers: Partial<Backend> = {
     these(uids).forEach((m) => (m.flags = (m.flags | set) & ~clear))
   },
   mail_keep: async (_local, uids, kept) => {
-    const changed = these(uids)
+    // Only Inbox mail, as the canister
+    const changed = these(uids).filter((m) => m.folder === 0n)
     changed.forEach((m) => (m.kept = kept))
     return BigUint64Array.from(changed.map((m) => m.uid))
   },
