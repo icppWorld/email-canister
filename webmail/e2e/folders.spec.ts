@@ -2336,7 +2336,7 @@ test('on a touch screen a swipe right in Spam is Not spam, Trash has no swipes, 
 
   // With a box ticked, a swipe moves nothing
   await folder(page, 'Inbox')
-  await search(page, 'Swiped ticked')
+  await searchOnly(page, 'Swiped ticked', 1)
   await rowBox(page, 'Swiped ticked eider').check()
   await swipeRow(page, 'Swiped ticked eider', -0.6)
   await expect(messageRow(page, 'Swiped ticked eider')).toHaveCount(1)
