@@ -1810,6 +1810,14 @@ dialog.export-dialog::backdrop {
   margin: 0 0 10px;
   overflow-wrap: anywhere;
 }
+/* Swipe actions (SwipeSettings.tsx): a line for each side */
+.swipe-dialog label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
 /* A modal dialog element, placed as the compose window is */
 dialog.dialog.event-dialog {
   inset: auto 18px 18px auto;

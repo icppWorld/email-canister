@@ -114,7 +114,12 @@ export function SwipeRow({
     setMoving('settle')
     setDx(side * li.offsetWidth)
     await new Promise((resolve) => window.setTimeout(resolve, motion(SLIDE_MS)))
-    if (!live.current) return
+    // Gone meanwhile, as when the member opened another folder: the action
+    // still runs, without the row to close
+    if (!live.current) {
+      await action.run()
+      return
+    }
     // Closed, its divider too, and out of reach, until the list drops the
     // row, which may wait for a reload
     const closing = li.animate(

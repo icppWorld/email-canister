@@ -56,13 +56,15 @@ const deletedText = ({ deleted, skipped }: Deleted) =>
 async function deleteSent(
   backend: Mailbox,
   ids: bigint[],
-  done: Deleted
+  done: Deleted,
+  gone: Set<bigint>
 ): Promise<void> {
   const { error } = await inBatches(
     ids,
     async (part) => {
       const deleted = await backend.mail_outbox_delete_many(part)
       done.deleted += deleted.length
+      for (const id of deleted) gone.add(id)
       done.skipped += part.length - deleted.length
     },
     MAX_BATCH
@@ -402,6 +404,7 @@ export function Sent({
   ): Promise<number> => {
     if (!asked && !window.confirm(question(ids))) return 0
     const done: Deleted = { deleted: 0, skipped: 0 }
+    const gone = new Set<bigint>()
     let all = ids === 'all' ? [] : ids
     try {
       if (ids === 'all') {
@@ -416,8 +419,11 @@ export function Sent({
           at = page.cursor
         } while (at.length > 0)
       }
-      await deleteSent(backend, all, done)
+      await deleteSent(backend, all, done, gone)
     } finally {
+      // Gone from the list at once, so that a reply the next load throws
+      // away, as when older mail is shown first, cannot keep them
+      if (gone.size > 0) setItems((list) => list.filter((m) => !gone.has(m.id)))
       ticks.untick(new Set(all))
       if (done.deleted + done.skipped > 0) {
         notify({ text: deletedText(done) })

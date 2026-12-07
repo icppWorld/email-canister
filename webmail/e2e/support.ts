@@ -323,9 +323,11 @@ export async function swipeRow(
       await touch('touchMove', start + (share * box.width * step) / steps)
       await page.waitForTimeout(50)
     }
-  } finally {
-    if (!hold) await lift()
+  } catch (e) {
+    await lift()
+    throw e
   }
+  if (!hold) await lift()
   return lift
 }
 

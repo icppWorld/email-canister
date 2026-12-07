@@ -24,6 +24,7 @@ import {
   FLAG_FLAGGED,
   FLAG_SEEN,
   folder,
+  navButton,
   FOLDER_INBOX,
   FOLDER_SPAM,
   FOLDER_TRASH,
@@ -2255,6 +2256,26 @@ test('on a touch screen a swipe left moves a message to Trash and a swipe right 
   await expect(messageRow(page, 'Swiped skua')).toHaveCount(1)
   expect(await blockedAddresses(alice)).not.toContain('skua@sender.example')
   expect(dialogs).toEqual([])
+  await context.close()
+})
+
+test('on a touch screen a swipe still moves its message when another folder opens while the row slides out', async ({
+  browser,
+}) => {
+  deliver({ subject: 'Swiped knot', body: '<p>A knot.</p>' })
+  await waitDrained()
+  const { context, page } = await signedInTouch(browser)
+  await expect(messageRow(page, 'Swiped knot')).toHaveCount(1)
+  const trash = await navButton(page, 'Trash').elementHandle()
+  if (!trash) throw new Error('no Trash')
+  await swipeRow(page, 'Swiped knot', -0.6)
+  // Within the slide out: the Inbox's list, and the row, are gone
+  await trash.evaluate((button) => (button as HTMLElement).click())
+  await expect(page.getByTestId('toast').locator('span')).toHaveText(
+    'Message moved to Trash'
+  )
+  await folder(page, 'Inbox')
+  await expect(messageRow(page, 'Swiped knot')).toHaveCount(0)
   await context.close()
 })
 

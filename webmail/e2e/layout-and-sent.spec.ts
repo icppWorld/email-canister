@@ -2844,19 +2844,24 @@ test("a Sent row's hover actions are Delete and Keep for ever, and on a touch sc
   await swipeRow(page, 'Shrike 2', -0.6)
   await expect.poll(() => dialogs.length).toBe(1)
   await expect(sent.getByRole('listitem')).toHaveCount(2)
-  // Deleted, the row stays closed while the list loads again
+  // Deleted: the row stays closed while the delete runs, and is gone from
+  // the list before it loads again
+  const deleting = await hold(page, 'mail_outbox_delete_many')
   const reload = await hold(page, 'mail_outbox_list')
   await swipeRow(page, 'Shrike 2', -0.6)
-  await expect(page.getByTestId('toast').locator('span')).toHaveText(
-    '1 sent message deleted'
-  )
-  await reload.seen
+  await deleting.seen
   await page.waitForTimeout(500)
   // Closed, its divider too, and out of reach of the keyboard
   const closing = sent.locator('li.message-row', { hasText: 'Shrike 2' })
   const closed = await closing.boundingBox()
   expect(closed?.height ?? 0).toBe(0)
   await expect(closing).toHaveJSProperty('inert', true)
+  deleting.release()
+  await expect(page.getByTestId('toast').locator('span')).toHaveText(
+    '1 sent message deleted'
+  )
+  await reload.seen
+  await expect(sent.getByRole('listitem')).toHaveCount(1)
   reload.release()
   await expect(sent.getByRole('listitem')).toHaveCount(1)
   expect(dialogs).toEqual([
