@@ -76,6 +76,7 @@ import {
   signOut,
   spamFromReader,
   stopSelecting,
+  swipeRow,
   stub,
   uidOf,
   USER_A,
@@ -1379,28 +1380,35 @@ test('at phone width mail being sent is ticked by neither a tap nor a long press
 
 const PLOVER = '5b'.repeat(32)
 
-test('at phone width the end of a page beside Compose, as Blocked senders, scrolls clear of it', async ({
+test('at phone width the settings pages, as Blocked senders and Retention, have no Compose, which the mail lists keep; wider, every page has it', async ({
   browser,
 }) => {
   joinMailbox('plover', PLOVER)
   const box = await asUser(PLOVER, env.url, env.backend)
-  await Promise.all(
-    Array.from({ length: 20 }, (_, i) =>
-      box.mail_block('plover', `pest${i}@sender.example`)
-    )
-  )
+  await box.mail_block('plover', 'pest@sender.example')
   const { context, page } = await signedInPhone(browser, PLOVER)
+  const compose = page.getByRole('button', { name: 'Compose', exact: true })
+  await expect(compose).toBeVisible()
   await drawerItem(page, 'Blocked senders')
-  const blocked = page.getByRole('region', { name: 'Blocked senders' })
-  const rows = blocked.getByRole('listitem')
-  await expect(rows).toHaveCount(20)
-  await blocked.evaluate((list) => list.scrollTo(0, list.scrollHeight))
-  const last = await rows.last().boundingBox()
-  const compose = await page
-    .getByRole('button', { name: 'Compose' })
-    .boundingBox()
-  if (!last || !compose) throw new Error('no last row or Compose')
-  expect(last.y + last.height).toBeLessThanOrEqual(compose.y)
+  await expect(
+    page.getByRole('region', { name: 'Blocked senders' }).getByRole('listitem')
+  ).toHaveCount(1)
+  await expect(compose).toHaveCount(0)
+  await drawerItem(page, 'Retention')
+  await expect(page.getByRole('region', { name: 'Retention' })).toBeVisible()
+  await expect(compose).toHaveCount(0)
+  await drawerItem(page, 'Sent')
+  await expect(compose).toBeVisible()
+  await drawerItem(page, 'Blocked senders')
+  await expect(compose).toHaveCount(0)
+  // Wider, Compose stays, and opens beside the page
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(compose).toBeVisible()
+  await compose.click()
+  await expect(page.getByRole('dialog', { name: 'New message' })).toBeVisible()
+  await expect(
+    page.getByRole('region', { name: 'Blocked senders' })
+  ).toBeVisible()
   await context.close()
 })
 
@@ -2785,5 +2793,48 @@ test("Sent has Refresh in its bar, which fetches the list and the mailboxes' cou
   await refreshList(page)
   await expect.poll(() => lists.length).toBeGreaterThan(listed)
   await expect.poll(() => counts.length).toBeGreaterThan(counted)
+  await context.close()
+})
+
+const SHRIKE = '5f'.repeat(32)
+
+test("a Sent row's hover actions are Delete and Keep for ever, and on a touch screen a swipe left deletes it for good once asked, a swipe right does nothing", async ({
+  browser,
+}) => {
+  const box = await sentMail('shrike', SHRIKE, ['Shrike 1', 'Shrike 2'])
+  const { context, page } = await signedIn(browser, SHRIKE, { hasTouch: true })
+  await folder(page, 'Sent')
+  const sent = page.getByRole('region', { name: 'Sent mail' })
+  await expect(sent.getByRole('listitem')).toHaveCount(2)
+  const row = sent.locator('li.message-row', { hasText: 'Shrike 1' })
+  await messageRow(page, 'Shrike 1').hover()
+  await expect(row.locator('.row-actions button')).toHaveCount(2)
+  await rowAction(page, 'Shrike 1', 'Keep for ever')
+  await expect(
+    row.getByRole('button', { name: 'Stop keeping: Shrike 1' })
+  ).toHaveAttribute('aria-pressed', 'true')
+  const kept = async () =>
+    (await box.mail_outbox_list('shrike', { cursor: [], limit: 10n })).items
+      .filter((m) => m.kept)
+      .map((m) => m.subject)
+  expect(await kept()).toEqual(['Shrike 1'])
+
+  // Spam is no choice in Sent: a swipe right moves nothing
+  await swipeRow(page, 'Shrike 2', 0.6)
+  await expect(sent.getByRole('listitem')).toHaveCount(2)
+  // Left: asked first, and a No keeps it
+  const dialogs = answer(page, false, true)
+  await swipeRow(page, 'Shrike 2', -0.6)
+  await expect.poll(() => dialogs.length).toBe(1)
+  await expect(sent.getByRole('listitem')).toHaveCount(2)
+  await swipeRow(page, 'Shrike 2', -0.6)
+  await expect(page.getByTestId('toast').locator('span')).toHaveText(
+    '1 sent message deleted'
+  )
+  await expect(sent.getByRole('listitem')).toHaveCount(1)
+  expect(dialogs).toEqual([
+    'Delete this sent message for good?',
+    'Delete this sent message for good?',
+  ])
   await context.close()
 })

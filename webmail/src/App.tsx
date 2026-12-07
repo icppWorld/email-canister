@@ -21,6 +21,7 @@ import { createSession, type Session } from './auth'
 import { AdminPanel } from './AdminPanel'
 import { backgroundOf, useBackgroundChoice, useWallpaper } from './Background'
 import { BackgroundDialog } from './BackgroundDialog'
+import { SwipeDialog, useSwipes } from './SwipeSettings'
 import { AppBar, PageBar, usePhone } from './AppBar'
 import { BlockedSenders } from './Blocked'
 import { RetentionSettings, useRetention } from './Retention'
@@ -288,6 +289,7 @@ function AccountMenu({
   exportBusy,
   onExport,
   onBackground,
+  onSwipes,
   theme,
   onTheme,
   onSignOut,
@@ -297,6 +299,7 @@ function AccountMenu({
   exportBusy: boolean
   onExport?: () => void // with a mailbox shown
   onBackground?: () => void // for a member of a mailbox
+  onSwipes?: () => void // for a member of a mailbox
   theme: Theme
   onTheme?: (theme: Theme) => void // for a member, with a brand that has a dark theme
   onSignOut: () => void
@@ -332,6 +335,12 @@ function AccountMenu({
           <button onClick={onBackground}>
             <Icon name="image" />
             Background…
+          </button>
+        )}
+        {onSwipes && (
+          <button onClick={onSwipes}>
+            <Icon name="swipe" />
+            Swipe actions…
           </button>
         )}
         {onTheme && (
@@ -499,6 +508,9 @@ export function App() {
   const [backgroundChoice, chooseBackground] = useBackgroundChoice(backend)
   const back = useWallpaper(backgroundOf(backgroundChoice), phone)
   const [choosingBackground, setChoosingBackground] = useState(false)
+  // What a swipe to each side does in a mail list, on a touch screen
+  const [swipes, chooseSwipes] = useSwipes(principal)
+  const [choosingSwipes, setChoosingSwipes] = useState(false)
   // Light, dark or as the system is set, which the person chooses too
   const [theme, chooseTheme] = useThemeChoice(backend)
 
@@ -743,6 +755,9 @@ export function App() {
       onBackground={
         me.mailboxes.length > 0 ? () => setChoosingBackground(true) : undefined
       }
+      onSwipes={
+        me.mailboxes.length > 0 ? () => setChoosingSwipes(true) : undefined
+      }
       theme={theme}
       onTheme={
         me.mailboxes.length > 0 && hasDarkTheme()
@@ -904,6 +919,13 @@ export function App() {
           onClose={() => setChoosingBackground(false)}
         />
       )}
+      {choosingSwipes && (
+        <SwipeDialog
+          swipes={swipes}
+          onChoose={chooseSwipes}
+          onClose={() => setChoosingSwipes(false)}
+        />
+      )}
       {exporting && shown && (
         <ExportDialog
           address={shown.address}
@@ -958,6 +980,7 @@ export function App() {
             onBlocked={() => setView('blocked')}
             onRetention={() => setView('retention')}
             retention={retention}
+            swipes={swipes}
             domain={shown.address.slice(shown.address.indexOf('@') + 1)}
           />
         )}
@@ -973,6 +996,7 @@ export function App() {
             onUsage={reloadMailboxes}
             onRetention={() => setView('retention')}
             retention={retention}
+            swipes={swipes}
           />
         )}
         {current === 'retention' && box && (
@@ -1000,16 +1024,22 @@ export function App() {
       </div>
       {/* Compose floats at the bottom right, and gives way to a message
           being written, whose window or minimised bar is there, and to the
-          calendar, whose own button adds an event */}
-      {box && shown && !draft && current !== 'calendar' && (
-        <IconButton
-          className="fab"
-          variant="primary"
-          label="Compose"
-          icon="compose"
-          onClick={() => setDraft({ from: shown.local })}
-        />
-      )}
+          calendar, whose own button adds an event. At phone width the
+          settings pages have none, as common mail apps do: compose there
+          would cover the page. */}
+      {box &&
+        shown &&
+        !draft &&
+        current !== 'calendar' &&
+        !(phone && (current === 'admin' || MENU_PAGES.includes(current))) && (
+          <IconButton
+            className="fab"
+            variant="primary"
+            label="Compose"
+            icon="compose"
+            onClick={() => setDraft({ from: shown.local })}
+          />
+        )}
       {draft && backend && (
         <Compose
           backend={backend}

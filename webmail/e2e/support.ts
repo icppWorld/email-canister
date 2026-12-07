@@ -290,6 +290,42 @@ export async function rowAction(
   }).toPass({ timeout: 30_000 })
 }
 
+// A finger's swipe across a row on a touch screen, through the browser's own
+// touch events: `share` of the row's width, to the right when positive. Slow
+// moves, so that only the distance decides; `hold` keeps the finger down,
+// as for a picture of the swipe, until `lift`.
+export async function swipeRow(
+  page: Page,
+  text: string,
+  share: number,
+  { hold = false } = {}
+): Promise<() => Promise<void>> {
+  const box = await page
+    .locator('li.message-row', { hasText: text })
+    .boundingBox()
+  if (!box) throw new Error(`no row ${text}`)
+  const cdp = await page.context().newCDPSession(page)
+  const y = box.y + box.height / 2
+  const start = share > 0 ? box.x + 40 : box.x + box.width - 40
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+    })
+  await touch('touchStart', start)
+  const steps = 12
+  for (let step = 1; step <= steps; step++) {
+    await touch('touchMove', start + (share * box.width * step) / steps)
+    await page.waitForTimeout(50)
+  }
+  const lift = async () => {
+    await touch('touchEnd', 0)
+    await cdp.detach()
+  }
+  if (!hold) await lift()
+  return lift
+}
+
 // The box that ticks a row
 export const rowBox = (page: Page, text: string) =>
   page.locator('li.message-row', { hasText: text }).getByRole('checkbox')

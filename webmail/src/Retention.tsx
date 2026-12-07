@@ -188,7 +188,7 @@ export function RetentionSettings({
       setSaved(draft)
       onSaved(draft)
       setError('')
-      setNote('Saved. Mail past a shorter window goes within minutes.')
+      setNote('Saved.')
     } catch (e) {
       setError(errorText(e))
     } finally {

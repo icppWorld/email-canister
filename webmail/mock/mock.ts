@@ -101,11 +101,13 @@ const box = (local: string, members: bigint): MailboxInfo => ({
   uidvalidity: 1n,
 })
 
-// The messages are in the Inbox (folder 0); other folders are empty
+// The messages start in the Inbox (folder 0), and move between folders,
+// for a swipe and its Undo
 const page = async (_local: string, request: { folder: bigint }) => ({
-  items: request.folder === 0n ? items : [],
+  items: items.filter((item) => item.folder === request.folder),
   cursor: [] as [],
 })
+const these = (uids: bigint[]) => items.filter((m) => uids.includes(m.uid))
 
 // The background chosen since the page loaded: the default at first
 let background: StoredBackground = { kind: 0n, mime: '', data: [] }
@@ -144,6 +146,27 @@ const answers: Partial<Backend> = {
     trash_days: 30n,
   }),
   mail_blocked: async () => [],
+  mail_move: async (_local, uids, folder) => {
+    const moved = these(uids)
+    moved.forEach((m) => (m.folder = folder))
+    const done = BigUint64Array.from(moved.map((m) => m.uid))
+    return [
+      BigInt(done.length),
+      done,
+      new BigUint64Array(),
+      new BigUint64Array(),
+    ]
+  },
+  mail_set_flags: async (_local, uids, set, clear) => {
+    these(uids).forEach((m) => (m.flags = (m.flags | set) & ~clear))
+  },
+  mail_keep: async (_local, uids, kept) => {
+    const changed = these(uids)
+    changed.forEach((m) => (m.kept = kept))
+    return BigUint64Array.from(changed.map((m) => m.uid))
+  },
+  mail_block: async () => true,
+  mail_unblock: async () => true,
   mail_cal_list: async () => ({ items: [], cursor: [] }),
   mail_background: async () => background,
   mail_background_set: async (chosen) => {

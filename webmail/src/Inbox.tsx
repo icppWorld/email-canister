@@ -64,6 +64,8 @@ import {
 } from './Bulk'
 import { Menu } from './Menu'
 import { Split } from './Splitter'
+import { SwipeRow, type SwipeAction } from './Swipe'
+import type { SwipeChoice, Swipes } from './SwipeSettings'
 import type { Toast, ToastAction } from './Toast'
 
 const PAGE_SIZE = 50n
@@ -88,6 +90,7 @@ type Action = {
   label: string
   icon: IconName
   danger?: true // it cannot be undone
+  pressed?: boolean // a toggle's state, as Keep for ever's
   // read: the reader's copy of the message, newer than the list's
   run: (uids: bigint[], read?: Summary | null) => Promise<unknown>
 }
@@ -663,6 +666,7 @@ export function Inbox({
   onBlocked,
   onRetention,
   retention,
+  swipes,
   domain,
 }: {
   backend: Mailbox
@@ -677,6 +681,7 @@ export function Inbox({
   onBlocked: () => void // to the Blocked senders page
   onRetention: () => void // to the Retention page
   retention: Retention | null // how long each box keeps mail
+  swipes: Swipes // what a swipe to each side does, on a touch screen
   domain: string // the mailbox's own, whose addresses Spam never blocks
 }) {
   const here = FOLDERS[folder].number
@@ -1119,6 +1124,62 @@ export function Inbox({
           run: () => act(empty),
         }
       : undefined
+  // A swipe's action on a row, by the member's choice, where this folder has
+  // it: none in Trash, or while messages are being selected
+  const swipeAction = (
+    choice: SwipeChoice,
+    m: Summary
+  ): SwipeAction | undefined => {
+    if (folder === 'trash' || select.selecting) return undefined
+    const unread = (m.flags & FLAG_SEEN) === 0n
+    switch (choice) {
+      case 'trash':
+        return {
+          label: 'Trash',
+          icon: 'trash',
+          tone: 'danger',
+          leaves: true,
+          run: () => act(() => move([m.uid], 'trash')),
+        }
+      case 'spam':
+        return folder === 'spam'
+          ? {
+              label: 'Not spam',
+              icon: 'inbox',
+              tone: 'accent',
+              leaves: true,
+              run: () => act(() => judge([m.uid], 'inbox')),
+            }
+          : {
+              label: 'Spam',
+              icon: 'spam',
+              tone: 'warning',
+              leaves: true,
+              run: () => act(() => judge([m.uid], 'spam')),
+            }
+      case 'keep':
+        // As in the reader: in the Inbox, once the message is parsed
+        return folder === 'inbox' && m.state !== MESSAGE_QUEUED
+          ? {
+              label: keepLabel(m.kept),
+              icon: 'keep',
+              tone: 'accent',
+              leaves: false,
+              run: () => act(() => keep([m.uid], !m.kept)),
+            }
+          : undefined
+      case 'read':
+        return {
+          label: unread ? 'Mark read' : 'Mark unread',
+          icon: unread ? 'mailOpen' : 'mail',
+          tone: 'accent',
+          leaves: false,
+          run: () => act(() => (unread ? markRead : markUnread).run([m.uid])),
+        }
+      default:
+        return undefined
+    }
+  }
   const placeholder =
     folder === 'inbox' ? 'Search mail' : `Search ${FOLDERS[folder].name}`
   // Only the search shown now goes on, from where its own pages ended
@@ -1218,12 +1279,29 @@ export function Inbox({
                 : m.subject || '(no subject)'
             const flagged = (m.flags & FLAG_FLAGGED) !== 0n
             const unread = (m.flags & FLAG_SEEN) === 0n
+            // Keep for ever once the message is parsed, as in the reader
+            const keepRow: Action[] =
+              m.state === MESSAGE_QUEUED
+                ? []
+                : [
+                    {
+                      label: keepLabel(m.kept),
+                      icon: 'keep',
+                      pressed: m.kept,
+                      run: (uids) => keep(uids, !m.kept),
+                    },
+                  ]
             const rowActions =
               folder === 'inbox'
-                ? [toTrash, unread ? markRead : markUnread]
+                ? [toTrash, toSpam, ...keepRow, unread ? markRead : markUnread]
                 : actions
             return (
-              <li key={m.uid.toString()} className="message-row">
+              <SwipeRow
+                key={m.uid.toString()}
+                className="message-row"
+                left={swipeAction(swipes.left, m)}
+                right={swipeAction(swipes.right, m)}
+              >
                 <RowPick ticks={ticks} id={m.uid} name={title} />
                 <StarButton
                   flagged={flagged}
@@ -1259,8 +1337,16 @@ export function Inbox({
                 <span className="row-actions">
                   {rowActions.map((action) => (
                     <IconButton
-                      key={action.label}
+                      key={action.icon}
                       variant="bare"
+                      className={
+                        action.pressed === undefined
+                          ? undefined
+                          : action.pressed
+                            ? 'kept on'
+                            : 'kept'
+                      }
+                      aria-pressed={action.pressed}
                       label={action.label}
                       name={title}
                       icon={action.icon}
@@ -1268,7 +1354,7 @@ export function Inbox({
                     />
                   ))}
                 </span>
-              </li>
+              </SwipeRow>
             )
           })}
         </ul>
