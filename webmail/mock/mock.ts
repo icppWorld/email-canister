@@ -114,6 +114,8 @@ const these = (uids: bigint[]) => items.filter((m) => uids.includes(m.uid))
 let background: StoredBackground = { kind: 0n, mime: '', data: [] }
 // The theme chosen since the page loaded: the system's at first
 let theme = 0n
+// The swipe actions chosen since the page loaded: Trash and Spam at first
+let swipes = { left: 0n, right: 1n }
 
 const answers: Partial<Backend> = {
   mail_me: async () => ({
@@ -180,6 +182,10 @@ const answers: Partial<Backend> = {
     background = chosen
   },
   mail_theme: async () => theme,
+  mail_swipes: async () => swipes,
+  mail_swipes_set: async (chosen) => {
+    swipes = chosen
+  },
   mail_theme_set: async (chosen) => {
     theme = chosen
   },

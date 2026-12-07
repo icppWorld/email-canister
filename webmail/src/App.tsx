@@ -509,7 +509,7 @@ export function App() {
   const back = useWallpaper(backgroundOf(backgroundChoice), phone)
   const [choosingBackground, setChoosingBackground] = useState(false)
   // What a swipe to each side does in a mail list, on a touch screen
-  const [swipes, chooseSwipes] = useSwipes(principal)
+  const [swipes, chooseSwipes] = useSwipes(backend, principal)
   const [choosingSwipes, setChoosingSwipes] = useState(false)
   // Light, dark or as the system is set, which the person chooses too
   const [theme, chooseTheme] = useThemeChoice(backend)
@@ -922,7 +922,13 @@ export function App() {
       {choosingSwipes && (
         <SwipeDialog
           swipes={swipes}
-          onChoose={chooseSwipes}
+          onChoose={(next) => {
+            chooseSwipes(next).catch((e) =>
+              notify({
+                text: `The swipe actions could not be kept: ${errorText(e)}`,
+              })
+            )
+          }}
           onClose={() => setChoosingSwipes(false)}
         />
       )}

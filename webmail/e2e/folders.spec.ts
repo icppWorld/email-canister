@@ -2411,14 +2411,29 @@ test('Swipe actions… in the account menu sets what each side does, Keep for ev
     page.getByTestId('toast').filter({ hasText: 'Spam' })
   ).toHaveCount(0)
 
-  // Kept for the next visit
-  await page.reload()
-  await accountItem(page, 'Swipe actions…')
-  await expect(dialog.getByLabel('Swipe left')).toHaveValue('keep')
-  await expect(dialog.getByLabel('Swipe right')).toHaveValue('none')
-  await dialog.getByLabel('Swipe left').selectOption('trash')
-  await dialog.getByLabel('Swipe right').selectOption('spam')
+  // Kept in the canister for the member, so another browser has them too
+  await expect
+    .poll(async () => {
+      const kept = await alice.mail_swipes()
+      return [kept.left, kept.right]
+    })
+    .toEqual([2n, 4n])
   await context.close()
+  const other = await signedInTouch(browser)
+  await accountItem(other.page, 'Swipe actions…')
+  const again = other.page.getByRole('dialog', { name: 'Swipe actions' })
+  await expect(again.getByLabel('Swipe left')).toHaveValue('keep')
+  await expect(again.getByLabel('Swipe right')).toHaveValue('none')
+  // The defaults again, as the other tests expect
+  await again.getByLabel('Swipe left').selectOption('trash')
+  await again.getByLabel('Swipe right').selectOption('spam')
+  await expect
+    .poll(async () => {
+      const kept = await alice.mail_swipes()
+      return [kept.left, kept.right]
+    })
+    .toEqual([0n, 1n])
+  await other.context.close()
 })
 
 test("an Inbox row's hover actions are Delete, Spam, Keep for ever, which shows when it is on, and Mark read; a Spam row's are Not spam and Delete forever", async ({

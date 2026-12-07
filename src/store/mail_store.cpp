@@ -16,6 +16,7 @@
 #include "mime_extract.h"
 #include "outbox_store.h"
 #include "queue_store.h"
+#include "swipe_store.h"
 #include "theme_store.h"
 
 namespace {
@@ -1294,10 +1295,10 @@ int64_t purge_step(int64_t mailbox) {
         !reset.integer(1, mailbox).done() || !members ||
         !members.integer(1, mailbox).done() || !feeds ||
         !feeds.integer(1, mailbox).done() ||
-        // The backgrounds and themes of those it was the last mailbox of go
-        // with it
+        // The backgrounds, themes and swipe actions of those it was the
+        // last mailbox of go with it
         !store::drop_orphan_backgrounds() || !store::drop_orphan_themes() ||
-        !control.commit()) {
+        !store::drop_orphan_swipes() || !control.commit()) {
       return -1;
     }
   }

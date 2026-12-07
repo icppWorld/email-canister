@@ -40,6 +40,9 @@ export type StoredBackground = {
   data: Uint8Array | number[]
 }
 
+// What a swipe across a message row does, to each side (SwipeSettings.tsx)
+export type StoredSwipes = { left: bigint; right: bigint }
+
 export type Summary = {
   uid: bigint
   state: bigint
@@ -334,6 +337,11 @@ export type Backend = Named<Mailbox> & {
   mail_theme(): Promise<bigint>
   // Only a member of a mailbox can set it
   mail_theme_set(theme: bigint): Promise<void>
+  // What a swipe to each side does: 0 Trash, 1 Spam, 2 Keep for ever, 3 Mark
+  // read or unread, 4 none
+  mail_swipes(): Promise<StoredSwipes>
+  // Only a member of a mailbox can set them
+  mail_swipes_set(swipes: StoredSwipes): Promise<void>
   admin_set_domain(domain: string): Promise<void>
   admin_set_bridge(bridge: Principal): Promise<void>
   admin_settings(): Promise<Settings>

@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import type { Backend } from './api'
 import { IconButton } from './Buttons'
 import { focusMenu } from './Drawer'
 import { useModal } from './modal'
@@ -35,13 +36,29 @@ function swipesOf(left: unknown, right: unknown): Swipes {
   }
 }
 
-// The signed-in member's choice, kept in this browser for them, and the way
-// to change it
+// In the canister's numbering (mail_swipes): 0 Trash, 1 Spam, 2 Keep for
+// ever, 3 Mark read or unread, 4 none
+const choiceOf = (n: bigint): unknown => SWIPE_CHOICES[Number(n)]?.[0]
+const numberOf = (choice: SwipeChoice) =>
+  BigInt(SWIPE_CHOICES.findIndex(([value]) => value === choice))
+
+// The choices made in this page and their writes, one after another: a read
+// of the stored choice waits for the writes before it, and gives way to a
+// choice made since it started
+let made = 0
+let writes: Promise<void> = Promise.resolve()
+
+// The signed-in member's choice, which the canister keeps for them, and the
+// way to change it: shown at once, then stored. This browser keeps a copy,
+// shown until the stored choice is read, and kept when it cannot be. The
+// promise fails when the choice could not be stored; the lists follow it
+// until the next load.
 export function useSwipes(
+  backend: Backend | null,
   principal: string | undefined
-): [Swipes, (next: Swipes) => void] {
+): [Swipes, (next: Swipes) => Promise<void>] {
   const key = principal ? `swipes:${principal}` : null
-  const read = useCallback(() => {
+  const copy = useCallback(() => {
     try {
       const kept = JSON.parse((key && stored(key)) || '{}')
       return swipesOf(kept?.left, kept?.right)
@@ -49,14 +66,43 @@ export function useSwipes(
       return DEFAULT_SWIPES
     }
   }, [key])
-  const [swipes, setSwipes] = useState(read)
-  useEffect(() => setSwipes(read()), [read])
+  const [swipes, setSwipes] = useState(copy)
+  useEffect(() => setSwipes(copy()), [copy])
+  useEffect(() => {
+    if (!backend) return
+    let live = true
+    const before = made
+    writes
+      .then(() => backend.mail_swipes())
+      .then(
+        (read) => {
+          if (!live || made !== before) return
+          const chosen = swipesOf(choiceOf(read.left), choiceOf(read.right))
+          setSwipes(chosen)
+          if (key) store(key, JSON.stringify(chosen))
+        },
+        () => {} // this browser's copy stays
+      )
+    return () => {
+      live = false
+    }
+  }, [backend, key])
   const choose = useCallback(
     (next: Swipes) => {
+      made += 1
       setSwipes(next)
       if (key) store(key, JSON.stringify(next))
+      if (!backend) return Promise.resolve()
+      const saved = writes.then(() =>
+        backend.mail_swipes_set({
+          left: numberOf(next.left),
+          right: numberOf(next.right),
+        })
+      )
+      writes = saved.catch(() => {})
+      return saved
     },
-    [key]
+    [backend, key]
   )
   return [swipes, choose]
 }
@@ -111,7 +157,7 @@ export function SwipeDialog({
         <p className="hint">
           On a touch screen, swipe a message in a list to the left or right. In
           Spam, Spam takes it back to the Inbox. Keep for ever works in the
-          Inbox and Sent. Kept in this browser.
+          Inbox and Sent.
         </p>
         {side('left', 'Swipe left')}
         {side('right', 'Swipe right')}
