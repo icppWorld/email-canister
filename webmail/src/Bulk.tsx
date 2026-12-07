@@ -220,8 +220,8 @@ const selectAll = (ticks: Ticks): BulkAction => ({
 
 // The bar along the top while messages are ticked, or in selection mode: ✕
 // to untick them all, how many are ticked, the actions, and a ⋮ with Select
-// all (AppBar keeps ☰ before the ✕ where there is room); at phone width the
-// first two actions, with the rest in the ⋮
+// all (at phone width in ☰'s place, with the first two actions and the rest
+// in the ⋮)
 export function SelectionBar({
   ticks,
   actions,

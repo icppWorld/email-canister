@@ -10,9 +10,14 @@ import { useRef, type ReactNode } from 'react'
 import { useModal } from './modal'
 
 // The ☰ of the page shown, as the one the drawer was opened from left with
-// its page
+// its page; wider than a phone, where there is no ☰, the account menu at the
+// navigation's foot, which opens the dialogs that come back here
 export const focusMenu = () =>
-  document.querySelector<HTMLElement>('.appbar [aria-label="Menu"]')?.focus()
+  document
+    .querySelector<HTMLElement>(
+      '.appbar [aria-label="Menu"], nav.navigation .account summary'
+    )
+    ?.focus()
 
 export function Drawer({
   onClose,

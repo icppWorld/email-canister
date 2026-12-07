@@ -10,6 +10,7 @@ import {
   type MailboxInfo,
 } from './api'
 import { IconButton } from './Buttons'
+import { Icon } from './Icon'
 import { MessageBody } from './MessageBody'
 import { frameBody, htmlMessage, textToHtml } from './mime'
 
@@ -24,13 +25,14 @@ export type Draft = {
   subject?: string
   body?: string
   files?: File[]
-  // An HTML file sent as the message in place of the text, which stays
-  // behind it for Use plain text instead
-  html?: HtmlMessage
+  // Which of the two is sent: the text, or the HTML email's source, pasted
+  // or opened from a file. Each keeps what it holds while the other is shown.
+  format?: Format
+  html?: string
   clientId?: string
 }
 
-type HtmlMessage = { name: string; body: string }
+type Format = 'text' | 'html'
 
 // At phone width the window always fills the screen
 type Size = 'normal' | 'minimised' | 'full'
@@ -69,7 +71,10 @@ export function Compose({
   const [subject, setSubject] = useState(draft.subject ?? '')
   const [body, setBody] = useState(draft.body ?? '')
   const [files, setFiles] = useState<File[]>(draft.files ?? [])
-  const [html, setHtml] = useState<HtmlMessage | undefined>(draft.html)
+  const [format, setFormat] = useState<Format>(draft.format ?? 'text')
+  const [html, setHtml] = useState(draft.html ?? '')
+  // The HTML email shown as its recipients will see it, in place of its source
+  const [preview, setPreview] = useState(false)
   const [size, setSize] = useState<Size>('normal')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
@@ -79,11 +84,11 @@ export function Compose({
   const [clientId] = useState(() => draft.clientId ?? crypto.randomUUID())
   // The file picker, which Attach opens
   const picker = useRef<HTMLInputElement>(null)
-  // The picker for an HTML file to send as the message
+  // The picker for an HTML file, which fills the HTML email's source
   const htmlPicker = useRef<HTMLInputElement>(null)
   // The latest HTML file picked, by number: only it may become the message.
-  // While it is read, the message stays as it is: the text cannot be edited,
-  // and Send and Use plain text instead wait.
+  // While it is read, the message stays as it is: it cannot be edited, and
+  // Send waits.
   const picks = useRef(0)
   const [reading, setReading] = useState(false)
   // Why the last HTML file picked was not taken, apart from a send's error,
@@ -91,19 +96,50 @@ export function Compose({
   const [pickError, setPickError] = useState('')
 
   useEffect(() => {
-    onChange({ from, to, cc, bcc, subject, body, files, html, clientId })
-  }, [onChange, from, to, cc, bcc, subject, body, files, html, clientId])
+    onChange({
+      from,
+      to,
+      cc,
+      bcc,
+      subject,
+      body,
+      files,
+      format,
+      html,
+      clientId,
+    })
+  }, [
+    onChange,
+    from,
+    to,
+    cc,
+    bcc,
+    subject,
+    body,
+    files,
+    format,
+    html,
+    clientId,
+  ])
 
   const listed = mailboxes.some((m) => m.local === from)
+  // The HTML email goes as it is, but for a browser's saved-from mark
   const htmlBody = useMemo(
-    () => (html ? html.body : textToHtml(body)),
-    [html, body]
+    () => (format === 'html' ? htmlMessage(html) : textToHtml(body)),
+    [format, html, body]
   )
   // Worked out once per change of the message, not as the other fields are typed in
   const bodySize = useMemo(() => jsonSize(htmlBody), [htmlBody])
   // Shown the way the reader shows it, in its sandboxed frame, with its
   // images: it is the sender's own
-  const preview = useMemo(() => html && frameBody(html.body, []), [html])
+  // An HTML email with no source yet has nothing to send or preview: its
+  // box stays, for the source to be pasted, and Send waits
+  const noHtml = format === 'html' && html.trim() === ''
+  const framed = useMemo(
+    () =>
+      format === 'html' && preview && !noHtml ? frameBody(htmlBody, []) : null,
+    [format, preview, noHtml, htmlBody]
+  )
   const total =
     files.reduce((sum, f) => sum + encodedSize(f), 0) +
     bodySize +
@@ -225,30 +261,82 @@ export function Compose({
               onChange={(e) => setSubject(e.target.value)}
             />
           </label>
-          {html && preview ? (
-            <>
-              <p className="attached hint" data-testid="html-message">
-                HTML message: {html.name}
-                <IconButton
-                  variant="bare"
-                  label="Use plain text instead"
-                  icon="close"
-                  onClick={() => {
-                    setHtml(undefined)
-                    setPickError('')
-                  }}
-                  disabled={reading}
-                />
-              </p>
-              <MessageBody framed={preview} images />
-            </>
-          ) : (
+          {/* What is sent: the text, or an HTML email, pasted as its source
+              or opened from a file */}
+          <div className="compose-format">
+            <div className="segmented" role="radiogroup" aria-label="Send as">
+              {(
+                [
+                  ['text', 'Text'],
+                  ['html', 'HTML email'],
+                ] as const
+              ).map(([value, label]) => (
+                <label key={value}>
+                  <input
+                    type="radio"
+                    name={`format-${clientId}`}
+                    checked={format === value}
+                    disabled={reading}
+                    onChange={() => {
+                      setFormat(value)
+                      setPickError('')
+                    }}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            {format === 'html' && (
+              <>
+                <button
+                  type="button"
+                  className="text-button"
+                  aria-pressed={preview && !noHtml}
+                  disabled={noHtml}
+                  onClick={() => setPreview(!preview)}
+                >
+                  <Icon name="show" />
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => htmlPicker.current?.click()}
+                >
+                  <Icon name="code" />
+                  Open an HTML file…
+                </button>
+              </>
+            )}
+          </div>
+          {format === 'text' ? (
+            // Each box its own element, with its own undo and selection
             <textarea
+              key="text"
               aria-label="Message"
               value={body}
               readOnly={reading}
               onChange={(e) => {
                 setBody(e.target.value)
+                setPickError('')
+              }}
+            />
+          ) : framed ? (
+            <MessageBody framed={framed} images />
+          ) : (
+            <textarea
+              key="html"
+              className="html-source"
+              aria-label="HTML source"
+              placeholder="Paste the email's HTML here, or open an HTML file."
+              spellCheck={false}
+              value={html}
+              readOnly={reading}
+              onChange={(e) => {
+                setHtml(e.target.value)
+                // A blank source has nothing to preview: typing into it again
+                // stays in the box
+                if (e.target.value.trim() === '') setPreview(false)
                 setPickError('')
               }}
             />
@@ -282,7 +370,10 @@ export function Compose({
                 const text = new TextDecoder('utf-8', { fatal: true }).decode(
                   bytes
                 )
-                setHtml({ name: file.name, body: htmlMessage(text) })
+                // Shown as its recipients will see it
+                setHtml(text)
+                setFormat('html')
+                setPreview(text.trim() !== '')
               } catch (e) {
                 if (pick !== picks.current) return
                 setPickError(
@@ -364,17 +455,12 @@ export function Compose({
               label={sending ? 'Sending…' : 'Send'}
               icon="send"
               onClick={send}
-              disabled={sending || tooLarge || reading}
+              disabled={sending || tooLarge || reading || noHtml}
             />
             <IconButton
               label="Attach"
               icon="paperclip"
               onClick={() => picker.current?.click()}
-            />
-            <IconButton
-              label="Use an HTML page instead of text"
-              icon="code"
-              onClick={() => htmlPicker.current?.click()}
             />
           </div>
         </div>

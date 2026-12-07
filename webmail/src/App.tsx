@@ -133,27 +133,19 @@ const remember = (principal: string, local: string) =>
   store(`mailbox:${principal}`, local)
 
 // Whether the navigation beside the page is folded to its rail of folder
-// icons, in this browser: 'yes' once folded by ☰, else it is open
+// icons, in this browser: 'yes' once folded by its ‹, else it is open
 const FOLDED = 'navigation:folded'
 
-// The light or dark version, as the page's theme is, or as the tone of the
-// picture the navigation lies on
-function Logo({
-  large = false,
-  on,
-}: {
-  large?: boolean
-  on?: 'dark' | 'light'
-}) {
+// The light or dark version, as the page's theme is
+function Logo({ large = false }: { large?: boolean }) {
   const logo = deployment().brand.logo
   const dark = useDark()
   if (!logo) return null
-  const tone = on ?? (dark ? 'dark' : 'light')
   return (
     <picture>
       <img
         className={large ? 'logo large' : 'logo'}
-        src={tone === 'dark' ? logo.dark : logo.light}
+        src={dark ? logo.dark : logo.light}
         // In the navigation, which shows no label beside it, the label names a
         // logo that has no alt of its own
         alt={logo.alt || (large ? '' : deployment().brand.label)}
@@ -433,9 +425,10 @@ export function App() {
   // keep their pages
   const [sends, setSends] = useState(0)
   const [draft, setDraft] = useState<Draft | null>(null)
-  // The navigation: wider than a phone, beside the page, where ☰ folds it to
-  // a rail of folder icons and back, as this browser keeps; at phone width the
-  // ☰ drawer over the page, which gives way to the panel as the page widens
+  // The navigation: wider than a phone, beside the page, where its ‹ folds it
+  // to a rail of folder icons and the rail's › opens it again, as this
+  // browser keeps; at phone width the ☰ drawer over the page, which gives way
+  // to the panel as the page widens
   const [folded, setFolded] = useState(() => stored(FOLDED) === 'yes')
   const [drawer, setDrawer] = useState(false)
   // Where each page's bar is drawn (AppBar.tsx)
@@ -444,19 +437,26 @@ export function App() {
   const docked = !phone && !folded
   const rail = !phone && folded
   if (drawer && !phone) setDrawer(false)
-  // The focus in a panel that goes, as when folded, goes to ☰
+  // Folded or opened by its toggle, the focus goes to the toggle that takes
+  // its place; the focus in a navigation that goes as the window narrows to
+  // a phone's, to ☰
+  const toggled = useRef(false)
   const wasDocked = useRef(docked)
   useEffect(() => {
-    if (
+    if (toggled.current)
+      document.querySelector<HTMLElement>('nav.navigation .fold')?.focus()
+    else if (
       wasDocked.current &&
       !docked &&
       document.activeElement === document.body
     )
       focusMenu()
+    toggled.current = false
     wasDocked.current = docked
-  }, [docked])
+  }, [docked, folded])
   const fold = () => {
     store(FOLDED, folded ? 'no' : 'yes')
+    toggled.current = true
     setFolded(!folded)
   }
   const [toast, setToast] = useState<ShownToast | null>(null)
@@ -497,11 +497,7 @@ export function App() {
   const [exporting, setExporting] = useState(false)
   // The picture behind the panels, which the person chooses for themself
   const [backgroundChoice, chooseBackground] = useBackgroundChoice(backend)
-  const back = useWallpaper(
-    backgroundOf(backgroundChoice),
-    // The navigation's width beside the page (styles.css)
-    docked ? 220 : rail ? 64 : 0
-  )
+  const back = useWallpaper(backgroundOf(backgroundChoice), phone)
   const [choosingBackground, setChoosingBackground] = useState(false)
   // Light, dark or as the system is set, which the person chooses too
   const [theme, chooseTheme] = useThemeChoice(backend)
@@ -761,18 +757,25 @@ export function App() {
   )
   const brand = (
     <strong className="brand">
-      {deployment().brand.logo ? (
-        <Logo on={phone ? undefined : back.tone} />
-      ) : (
-        deployment().brand.label
-      )}
+      {deployment().brand.logo ? <Logo /> : deployment().brand.label}
     </strong>
   )
   // The navigation, beside the page or in the ☰ drawer: the mailboxes, their
-  // folders and pages; the account below it
+  // folders and pages; the account below it. Beside the page, its head holds
+  // the ‹ that folds it to the rail.
   const navigation = (
     <>
-      <div className="navigation-head">{brand}</div>
+      <div className="navigation-head">
+        {brand}
+        {docked && (
+          <IconButton
+            className="fold"
+            label="Collapse side panel"
+            icon="chevronLeft"
+            onClick={fold}
+          />
+        )}
+      </div>
       {!box && (
         <p className="hint" data-testid="principal">
           {principal}
@@ -845,6 +848,12 @@ export function App() {
           the account at its foot */}
       {rail && (
         <nav className="navigation rail" aria-label="Folders">
+          <IconButton
+            className="fold"
+            label="Expand side panel"
+            icon="chevronRight"
+            onClick={fold}
+          />
           <ul>
             {box &&
               shown &&
@@ -1046,9 +1055,7 @@ export function App() {
       value={{
         title: current === 'admin' ? 'Admin' : PAGES[current],
         address,
-        // Beside the page, ☰ folds the navigation to its rail and back
-        menu: () => (phone ? setDrawer(true) : fold()),
-        expanded: phone ? undefined : docked,
+        menu: () => setDrawer(true),
         slot: head,
       }}
     >

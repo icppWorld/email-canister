@@ -88,7 +88,7 @@ test('a failed chunk ends the download with an error, and frees the mailbox', as
     const signed = await signedIn(browser, USER_A)
     context = signed.context
     const page = signed.page
-    await expect(page.locator('.app')).toHaveClass(/wallpaper cover on-light/)
+    await expect(page.locator('.app')).toHaveClass(/wallpaper cover/)
     await page.route('**/api/*/canister/*/*', (route) =>
       callsTo(route.request(), 'mail_export_chunk')
         ? route.abort('failed')

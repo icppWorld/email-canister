@@ -40,6 +40,7 @@ import {
   png,
   principalOf,
   refreshList,
+  PHONE,
   roleColour,
   send,
   signedIn,
@@ -813,6 +814,31 @@ test('a send that ends after a new sign-in leaves the draft open then alone', as
 const backgroundDialog = (page: Page) =>
   page.getByRole('dialog', { name: 'Background' })
 const app = (page: Page) => page.locator('.app')
+const DESKTOP = { width: 1280, height: 720 }
+
+// Wider than a phone, the picture lies only behind the page: the navigation
+// and the bar along the top keep their own surfaces and the brand's ink, as
+// they have with no picture, and the picture's tone is not measured
+async function besidePicture(page: Page): Promise<void> {
+  await expect(app(page)).toHaveClass(/wallpaper cover/)
+  await expect(app(page)).not.toHaveClass(/ on-/)
+  const ink = await roleColour(page, '--ink')
+  const look = (selector: string) =>
+    page.locator(selector).evaluate((e) => {
+      const style = getComputedStyle(e)
+      return [style.backgroundColor, style.color, style.textShadow]
+    })
+  expect(await look('nav.navigation')).toEqual([
+    await roleColour(page, '--surface-muted'),
+    ink,
+    'none',
+  ])
+  expect(await look('.app-head .appbar')).toEqual([
+    await roleColour(page, '--surface'),
+    ink,
+    'none',
+  ])
+}
 
 // Chooses a file in the open dialog, as its upload's file picker would
 const pick = (
@@ -846,7 +872,7 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
   await expect(dialog.getByRole('alert')).toHaveText(
     'Choose a JPEG, PNG or WebP picture.'
   )
-  // A dark picture larger than the canister keeps: the rail's text turns white
+  // A dark picture larger than the canister keeps
   await pick(page, {
     name: 'night.png',
     mimeType: 'image/png',
@@ -855,7 +881,7 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
   await expect(
     dialog.getByRole('button', { name: 'Your picture', exact: true })
   ).toHaveAttribute('aria-pressed', 'true')
-  await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+  await besidePicture(page)
   // Shown from a data: URL, which the page's Content-Security-Policy allows
   expect(
     await app(page).evaluate((e) =>
@@ -873,7 +899,7 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
   expect((await bob.mail_background()).kind).toBe(0n)
 
   await page.reload()
-  await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+  await besidePicture(page)
   // The page's menus can reach past the panel's edge
   expect(
     await page.locator('.content').evaluate((e) => getComputedStyle(e).overflow)
@@ -895,21 +921,34 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
       })
     )
     .toBe(true)
-  // At phone width the reader's bar lies in the panel, not on the picture:
-  // it keeps the brand's ink, with no halo
-  await page.setViewportSize({ width: 390, height: 844 })
+  // At phone width the bar along the top lies on the picture, whose tone is
+  // measured there: white text on its dark. The reader's bar lies in the
+  // panel, not on the picture: it keeps the brand's ink, with no halo
+  await page.setViewportSize(PHONE)
+  await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+  // White, with no halo around the text or the icons: it has its contrast
+  const bar = page.locator('.app-head .appbar')
+  expect(
+    await bar.evaluate((e) => [
+      getComputedStyle(e).color,
+      getComputedStyle(e).textShadow,
+      getComputedStyle(e.querySelector('.icon')!).filter,
+    ])
+  ).toEqual(['rgb(255, 255, 255)', 'none', 'none'])
   await phoneOpenMail(page, 'Wallpaper sanderling')
   const readerBar = page.locator('.reader > .toolbar.appbar')
   await expect(readerBar).toBeVisible()
   expect(await readerBar.evaluate((e) => getComputedStyle(e).textShadow)).toBe(
     'none'
   )
-  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.setViewportSize(DESKTOP)
   // None, then Remove, which goes back to the default: none here
   await accountItem(page, 'Background…')
   await dialog.getByRole('button', { name: 'None', exact: true }).click()
   await expect(app(page)).not.toHaveClass(/wallpaper/)
   expect((await alice.mail_background()).kind).toBe(1n)
+  // The tone, at phone width, where the bar lies on the picture
+  await page.setViewportSize(PHONE)
   await pick(page, {
     name: 'day.png',
     mimeType: 'image/png',
@@ -917,30 +956,16 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
   })
   await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
   // A tall picture fills the window's width and is cut at the top and
-  // bottom: its tone is the one of the middle, where the navigation lies on
-  // it, dark here, though most of it is light
+  // bottom: its tone is the one under the bar, dark here, though most of it
+  // is light
   await pick(page, {
     name: 'tower.png',
     mimeType: 'image/png',
     buffer: png(400, 1200, (_, y) =>
-      y >= 400 && y < 800 ? [10, 20, 40] : [240, 240, 230]
+      y < 240 ? [10, 20, 40] : [240, 240, 230]
     ),
   })
   await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
-  // Dark under the navigation but light under the bar along the top:
-  // neither white nor black text suits both, so the brand's ink stays
-  const shown = () =>
-    app(page).evaluate((e) =>
-      getComputedStyle(e).getPropertyValue('--wallpaper-light')
-    )
-  const tower = await shown()
-  await pick(page, {
-    name: 'shore.png',
-    mimeType: 'image/png',
-    buffer: png(320, 180, (x) => (x < 55 ? [10, 20, 40] : [240, 240, 230])),
-  })
-  await expect.poll(shown).not.toBe(tower)
-  await expect(app(page)).toHaveClass(/wallpaper cover on-mixed/)
   await dialog
     .getByRole('button', { name: 'Remove your picture', exact: true })
     .click()
@@ -956,6 +981,9 @@ test('a picture too detailed to fit at full size is kept smaller, and a file wit
   const alice = await asUser(USER_A, env.url, env.backend)
   await accountItem(page, 'Background…')
   const dialog = backgroundDialog(page)
+  // At phone width, where the picture's tone is measured, which tells one
+  // picture taken from the next
+  await page.setViewportSize(PHONE)
   // Noise, which even the lowest quality leaves well over 1 MiB at 2560
   // pixels: a smaller size is tried until it fits
   const noise = (x: number, y: number): [number, number, number] => {
@@ -1178,9 +1206,8 @@ test("on a phone, a deployment's picture that is an SVG without a size of its ow
       })
     )
     await page.reload()
-    // Beside the navigation the measure stays as released: of this SVG it
-    // reads the page's light surface
-    await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
+    // Beside the navigation nothing lies on it: it is not measured
+    await besidePicture(page)
     // The Background dialog's Default shows the picture of the theme chosen
     await accountSummary(page).click()
     await themeOption(page, 'Dark').click()
@@ -1197,9 +1224,9 @@ test("on a phone, a deployment's picture that is an SVG without a size of its ow
     await accountSummary(page).click()
     await themeOption(page, 'System').click()
     await page.keyboard.press('Escape')
-    await expect(app(page)).toHaveClass(/wallpaper cover on-light/)
-    // At phone width only the bar lies on it, measured as dark
-    await page.setViewportSize({ width: 390, height: 844 })
+    await besidePicture(page)
+    // At phone width the bar lies on it, measured as dark
+    await page.setViewportSize(PHONE)
     await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
     expect(
       await page
@@ -1214,13 +1241,13 @@ test("on a phone, a deployment's picture that is an SVG without a size of its ow
     // chosen, a change of the system's setting measures the picture again
     await page.emulateMedia({ colorScheme: 'light' })
     await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
-    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.setViewportSize(DESKTOP)
     await expect(accountSummary(page)).toBeVisible()
     await accountSummary(page).click()
     await themeOption(page, 'Dark').click()
     await expect.poll(() => rootTheme(page)).toBe('dark')
     await page.keyboard.press('Escape')
-    await page.setViewportSize({ width: 390, height: 844 })
+    await page.setViewportSize(PHONE)
     await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
     await page.emulateMedia({ colorScheme: 'dark' })
     await expect(app(page)).toHaveClass(/wallpaper cover on-light/)

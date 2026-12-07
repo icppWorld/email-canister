@@ -1,7 +1,9 @@
 // The picture behind the panels: the one the person chose, or else the
-// deployment's (brand.json's "background"). With one, the navigation and the
-// bar along the top lie on it with no surface of their own, and the page is
-// a rounded, see-through panel over it (styles.css, .app.wallpaper).
+// deployment's (brand.json's "background"). With one, the page is a rounded,
+// see-through panel over it. Wider than a phone, the picture fills only the
+// page's area, beside the navigation and below the bar, which keep their own
+// surfaces; on a phone it fills the window, and the bar along the top lies
+// on it with no surface of its own (styles.css, .app.wallpaper).
 
 import {
   useCallback,
@@ -108,8 +110,7 @@ function luminance(
   image: HTMLImageElement,
   part: Area,
   W: number,
-  H: number,
-  whole: boolean
+  H: number
 ): number | null {
   const { naturalWidth: w, naturalHeight: h } = image
   const canvas = document.createElement('canvas')
@@ -127,18 +128,16 @@ function luminance(
   context.fillStyle = getComputedStyle(document.body).backgroundColor
   context.fillRect(0, 0, 16, 16)
   try {
-    // The part is cut from the picture. A browser draws nothing of a part
-    // cut from an SVG without a size of its own, such as a logo's mark, and
-    // the copy then shows the page's surface; with whole, the part is cut
-    // from a copy of the whole picture, drawn at its own shape first
-    const copy = whole ? wholeCopy(image) : undefined
+    // The part is cut from a copy of the whole picture, drawn at its own
+    // shape first: a browser draws nothing of a part cut from an SVG without
+    // a size of its own, such as a logo's mark
+    const copy = wholeCopy(image)
     if (copy === null) return null
-    const source = copy ?? image
     // The copy's own scale on each axis, as its size is whole pixels
-    const kx = copy ? copy.width / w : 1
-    const ky = copy ? copy.height / h : 1
+    const kx = copy.width / w
+    const ky = copy.height / h
     context.drawImage(
-      source,
+      copy,
       (left + part.x / scale) * kx,
       (top + part.y / scale) * ky,
       (part.width / scale) * kx,
@@ -163,64 +162,52 @@ function luminance(
   }
 }
 
-// The picture's tone where text lies straight on it: the navigation beside
-// the page (navigation pixels wide, none on a phone) and the bar along the
-// top. Light text goes on a dark picture, dark text on a light one; where
-// the two parts differ, or a part cannot be measured, it is mixed and the
-// brand's ink keeps its halo. Only on a phone is the part cut from a copy of
-// the whole picture. Beside the navigation the measure stays as released,
-// which keeps that layout's look: of an SVG without a size of its own, such
-// as a logo's mark, it measures the page's surface.
+// The picture's tone under the bar along the top of a phone's window, the
+// one place text lies straight on it. Light text goes on a dark picture,
+// dark text on a light one; where it cannot be measured, it is mixed and the
+// brand's ink keeps its halo.
 function tone(
   image: HTMLImageElement,
-  navigation: number,
   size: string
 ): 'dark' | 'light' | 'mixed' {
   const [W, H] = size.split('x').map((n) => Math.max(1, Number(n)))
-  // The bar lies beside the navigation
-  const parts: Area[] = [
-    { x: navigation, y: 0, width: W - navigation, height: Math.min(H, BAR) },
-  ]
-  if (navigation > 0)
-    parts.push({ x: 0, y: 0, width: Math.min(W, navigation), height: H })
-  const tones = parts.map((part) => {
-    const measured = luminance(image, part, W, H, navigation === 0)
-    return measured === null ? null : measured < DARK ? 'dark' : 'light'
-  })
-  const first = tones[0]
-  return first && tones.every((t) => t === first) ? first : 'mixed'
+  const measured = luminance(
+    image,
+    { x: 0, y: 0, width: W, height: Math.min(H, BAR) },
+    W,
+    H
+  )
+  return measured === null ? 'mixed' : measured < DARK ? 'dark' : 'light'
 }
 
-// The class and variables .app takes for a background, or none without one,
-// with navigation the width of the navigation beside the page. The URLs are
-// the brand's own paths, which brand.mjs allows only in plain characters, or
-// data: URLs in base64, so a quote cannot end the url() early.
+// The class and variables .app takes for a background, or none without one;
+// with phone, the picture's tone under the bar too. The URLs are the brand's
+// own paths, which brand.mjs allows only in plain characters, or data: URLs
+// in base64, so a quote cannot end the url() early.
 export function useWallpaper(
   background: Background | null,
-  navigation: number
+  phone: boolean
 ): {
   className: string
   style?: CSSProperties
-  // The picture's tone where text lies on it, once known
-  tone?: 'dark' | 'light'
 } {
   const dark = useDark()
   const systemDark = useSystemDark()
   const size = useSyncExternalStore(subscribeResize, windowSize)
   const image = useLoadedImage(
-    background?.fit === 'cover'
+    phone && background?.fit === 'cover'
       ? dark
         ? background.dark
         : background.light
       : undefined
   )
   const measured = useMemo(
-    () => (image ? tone(image, navigation, size) : undefined),
+    () => (image ? tone(image, size) : undefined),
     // The scheme too: a transparent part shows the page's surface, which
     // changes with it even when the picture does not (luminance reads it);
     // and the system's, by which an SVG is drawn (wholeCopy)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [image, navigation, size, dark, systemDark]
+    [image, size, dark, systemDark]
   )
   const light = background?.light
   const darkUrl = background?.dark
@@ -235,7 +222,6 @@ export function useWallpaper(
   )
   if (!background) return { className: '' }
   return {
-    tone: measured === 'mixed' ? undefined : measured,
     className: ['wallpaper', background.fit, measured && `on-${measured}`]
       .filter(Boolean)
       .join(' '),

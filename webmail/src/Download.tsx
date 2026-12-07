@@ -154,7 +154,8 @@ export function ExportDialog({
 }) {
   const box = useRef<HTMLDialogElement>(null)
   const download = useRef<HTMLButtonElement>(null)
-  // Opened from the ☰ drawer, which closed as it did, the focus goes to ☰
+  // Opened from the ☰ drawer, which closed as it did, the focus goes to ☰,
+  // or wider than a phone, should its opener be gone, to the account menu
   useModal(box, focusMenu)
   // Download has the focus, so Enter starts it: after the dialog opened, which
   // focuses its first button, ✕
