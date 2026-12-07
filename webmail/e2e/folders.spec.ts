@@ -2377,27 +2377,37 @@ test("Swipe actions… reads the next member's choice while the last member's ch
   browser,
 }) => {
   const alice = await asAlice()
+  const bob = await asUser(USER_B, env.url, env.backend)
+  // Bob's own choice, not the defaults, so the dialog shows it was read
+  await bob.mail_swipes_set({ left: 2n, right: 4n })
   const { context, page } = await signedInTouch(browser)
   const dialog = page.getByRole('dialog', { name: 'Swipe actions' })
   const storing = await hold(page, 'mail_swipes_set')
+  let held = false
   try {
     await accountItem(page, 'Swipe actions…')
     await expect(dialog.getByLabel('Swipe left')).toBeEnabled()
     await dialog.getByLabel('Swipe left').selectOption('read')
     await storing.seen
+    held = true
     await dialog.getByRole('button', { name: 'Close' }).click()
     await signOut(page)
     await signInAgain(page, USER_B)
     await expect(page.getByTestId('address')).toHaveText(`bob@${DOMAIN}`)
     await accountItem(page, 'Swipe actions…')
     await expect(dialog.getByLabel('Swipe left')).toBeEnabled()
-    await expect(dialog.getByLabel('Swipe left')).toHaveValue('trash')
-    await expect(dialog.getByLabel('Swipe right')).toHaveValue('spam')
+    await expect(dialog.getByLabel('Swipe left')).toHaveValue('keep')
+    await expect(dialog.getByLabel('Swipe right')).toHaveValue('none')
   } finally {
     storing.release()
+    // Alice's held change lands before the defaults are put back
+    if (held) {
+      await expect.poll(async () => (await alice.mail_swipes()).left).toBe(3n)
+    }
     await context.close()
     // The defaults again whatever happens, as the other tests expect
     await alice.mail_swipes_set({ left: 0n, right: 1n })
+    await bob.mail_swipes_set({ left: 0n, right: 1n })
   }
 })
 
