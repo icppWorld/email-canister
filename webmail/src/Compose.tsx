@@ -314,7 +314,9 @@ export function Compose({
             )}
           </div>
           {format === 'text' ? (
+            // Each box its own element, with its own undo and selection
             <textarea
+              key="text"
               aria-label="Message"
               value={body}
               readOnly={reading}
@@ -327,6 +329,7 @@ export function Compose({
             <MessageBody framed={framed} images />
           ) : (
             <textarea
+              key="html"
               className="html-source"
               aria-label="HTML source"
               placeholder="Paste the email's HTML here, or open an HTML file."

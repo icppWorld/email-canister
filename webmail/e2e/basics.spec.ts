@@ -1352,6 +1352,8 @@ test('the switch above the message sends the text or the HTML email pasted as it
   await expect(formatOption(dialog, 'Text')).toBeChecked()
   await expect(open).toHaveCount(0)
   await text.fill('The text, kept aside')
+  // Marked, to tell its element from the HTML source's
+  await text.evaluate((e) => e.setAttribute('data-was', 'text'))
   // HTML email: its source pasted, its file opened from its own button.
   // With no source yet, nothing is sent or previewed: the text stays aside,
   // not sent as an empty message
@@ -1363,6 +1365,8 @@ test('the switch above the message sends the text or the HTML email pasted as it
   await expect(
     dialog.getByRole('button', { name: 'Preview', exact: true })
   ).toBeDisabled()
+  // A box of its own, with its own undo and selection, not the text's
+  await expect(source).not.toHaveAttribute('data-was', 'text')
   await source.fill('  \n ')
   await expect(
     dialog.getByRole('button', { name: 'Send', exact: true })
