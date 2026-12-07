@@ -25,7 +25,9 @@ export type SwipeAction = {
   tone: 'danger' | 'warning' | 'accent'
   leaves: boolean // the message leaves the list
   ask?: string // asked first, for what cannot be undone
-  run: () => Promise<unknown>
+  // Whether the message left the list, for one that leaves: when it did not,
+  // as on a refusal, the row comes back
+  run: () => Promise<boolean>
 }
 
 const EDGE_PX = 20
@@ -47,14 +49,11 @@ type Gesture = {
   moves: { x: number; t: number }[]
 }
 
-// Waits for the time a motion takes, or none when motion is reduced
-const settle = (ms: number) =>
-  new Promise((resolve) =>
-    window.setTimeout(
-      resolve,
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : ms
-    )
-  )
+const reduced = () =>
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+// The time a motion takes, none when motion is reduced
+const motion = (ms: number) => (reduced() ? 0 : ms)
 
 export function SwipeRow({
   className,
@@ -81,9 +80,11 @@ export function SwipeRow({
     }
   }, [])
 
+  // Back in place: moving by itself, unless it is there already or motion
+  // is reduced, when no transition ends
   const reset = () => {
     gesture.current = null
-    setMoving('settle')
+    setMoving(dx === 0 || reduced() ? null : 'settle')
     setDx(0)
   }
 
@@ -101,17 +102,18 @@ export function SwipeRow({
     }
     setMoving('settle')
     setDx(side * li.offsetWidth)
-    await settle(SLIDE_MS)
+    await new Promise((resolve) => window.setTimeout(resolve, motion(SLIDE_MS)))
     if (!live.current) return
+    // Closed, until the list drops the row, which may wait for a reload
     const closing = li.animate(
       [{ height: `${li.offsetHeight}px` }, { height: '0px' }],
-      { duration: CLOSE_MS, fill: 'forwards' }
+      { duration: motion(CLOSE_MS), fill: 'forwards' }
     )
+    let left = false
     try {
-      await action.run()
+      left = await action.run()
     } finally {
-      // Still listed: the action failed, or moved nothing
-      if (live.current) {
+      if (!left && live.current) {
         closing.cancel()
         reset()
       }

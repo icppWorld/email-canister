@@ -2809,10 +2809,16 @@ test("a Sent row's hover actions are Delete and Keep for ever, and on a touch sc
   const row = sent.locator('li.message-row', { hasText: 'Shrike 1' })
   await messageRow(page, 'Shrike 1').hover()
   await expect(row.locator('.row-actions button')).toHaveCount(2)
+  // A refresh already on its way, whose reply holds the message as it was,
+  // does not take the keep back
+  const refresh = await hold(page, 'mail_outbox_list', { late: true })
+  await refresh.seen
   await rowAction(page, 'Shrike 1', 'Keep for ever')
-  await expect(
-    row.getByRole('button', { name: 'Stop keeping: Shrike 1' })
-  ).toHaveAttribute('aria-pressed', 'true')
+  const stop = row.getByRole('button', { name: 'Stop keeping: Shrike 1' })
+  await expect(stop).toHaveAttribute('aria-pressed', 'true')
+  refresh.release()
+  await page.waitForTimeout(1_000)
+  expect(await stop.getAttribute('aria-pressed')).toBe('true')
   const kept = async () =>
     (await box.mail_outbox_list('shrike', { cursor: [], limit: 10n })).items
       .filter((m) => m.kept)
@@ -2827,10 +2833,19 @@ test("a Sent row's hover actions are Delete and Keep for ever, and on a touch sc
   await swipeRow(page, 'Shrike 2', -0.6)
   await expect.poll(() => dialogs.length).toBe(1)
   await expect(sent.getByRole('listitem')).toHaveCount(2)
+  // Deleted, the row stays closed while the list loads again
+  const reload = await hold(page, 'mail_outbox_list')
   await swipeRow(page, 'Shrike 2', -0.6)
   await expect(page.getByTestId('toast').locator('span')).toHaveText(
     '1 sent message deleted'
   )
+  await reload.seen
+  await page.waitForTimeout(500)
+  const closed = await sent
+    .locator('li.message-row', { hasText: 'Shrike 2' })
+    .boundingBox()
+  expect(closed?.height ?? 0).toBe(0)
+  reload.release()
   await expect(sent.getByRole('listitem')).toHaveCount(1)
   expect(dialogs).toEqual([
     'Delete this sent message for good?',

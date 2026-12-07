@@ -584,6 +584,9 @@ li.message-row {
   border-bottom: 1px solid var(--border);
   /* A sideways move is a swipe (Swipe.tsx); upright, a scroll */
   touch-action: pan-y pinch-zoom;
+}
+/* Clipped only while swiped: a focus ring reaches past the row */
+li.message-row.swiping {
   overflow: hidden;
 }
 /* What a swipe moves: the row's box, star, message and actions */
@@ -599,6 +602,10 @@ li.message-row.swiping > .row-face {
 }
 li.message-row.swiping:has(.message:not(.unread)) > .row-face {
   background: var(--surface-muted);
+}
+li.message-row.swiping:has(.pick:checked) > .row-face,
+li.message-row.swiping:has(.message[aria-current='true']) > .row-face {
+  background: var(--selected);
 }
 /* Under a swiped row: the action's colour, with its icon and name on the
    side the row leaves */

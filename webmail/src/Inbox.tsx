@@ -1145,7 +1145,15 @@ export function Inbox({
       icon: action.icon,
       tone,
       leaves,
-      run: () => act(() => action.run([m.uid])),
+      // Left the list unless refused: mail moved meanwhile goes at the reload
+      run: async () => {
+        let done = false
+        await act(async () => {
+          await action.run([m.uid])
+          done = true
+        })
+        return done
+      },
     })
     switch (choice) {
       case 'trash':

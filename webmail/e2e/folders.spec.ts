@@ -2363,6 +2363,8 @@ test("an Inbox row's hover actions are Delete, Spam, Keep for ever, which shows 
   const { context, page } = await signedIn(browser, USER_A)
   await search(page, 'Hovered gadwall')
   const row = page.locator('li.message-row', { hasText: 'Hovered gadwall' })
+  // Not clipped, unless swiped: a focus ring reaches past the row
+  await expect(row).toHaveCSS('overflow', 'visible')
   await messageRow(page, 'Hovered gadwall').hover()
   await expect(row.locator('.row-actions button')).toHaveCount(4)
   await expect(

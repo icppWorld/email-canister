@@ -102,7 +102,7 @@ const box = (local: string, members: bigint): MailboxInfo => ({
 })
 
 // The messages start in the Inbox (folder 0), and move between folders,
-// for a swipe and its Undo
+// for a swipe and its Undo: in all three mailboxes at once, which share them
 const page = async (_local: string, request: { folder: bigint }) => ({
   items: items.filter((item) => item.folder === request.folder),
   cursor: [] as [],
@@ -146,15 +146,20 @@ const answers: Partial<Backend> = {
     trash_days: 30n,
   }),
   mail_blocked: async () => [],
+  // As the canister: mail kept for ever is kept no more once it leaves the
+  // Inbox
   mail_move: async (_local, uids, folder) => {
     const moved = these(uids)
+    const ended = moved.filter((m) => m.kept && folder !== 0n)
     moved.forEach((m) => (m.folder = folder))
-    const done = BigUint64Array.from(moved.map((m) => m.uid))
+    ended.forEach((m) => (m.kept = false))
+    const uidsOf = (list: Summary[]) =>
+      BigUint64Array.from(list.map((m) => m.uid))
     return [
-      BigInt(done.length),
-      done,
+      BigInt(moved.length),
+      uidsOf(moved),
       new BigUint64Array(),
-      new BigUint64Array(),
+      uidsOf(ended),
     ]
   },
   mail_set_flags: async (_local, uids, set, clear) => {

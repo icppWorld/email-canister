@@ -375,9 +375,13 @@ export function Sent({
       : `Delete ${messages(ids.length, 'this sent message', 'sent messages')} for good?` +
           (waiting ? ' Mail waiting to be sent is deleted and not sent.' : '')
   }
-  // asked: the question was asked already, as before a swipe
-  const remove = async (ids: bigint[] | 'all', asked = false) => {
-    if (!asked && !window.confirm(question(ids))) return
+  // asked: the question was asked already, as before a swipe. How many it
+  // deleted.
+  const remove = async (
+    ids: bigint[] | 'all',
+    asked = false
+  ): Promise<number> => {
+    if (!asked && !window.confirm(question(ids))) return 0
     const done: Deleted = { deleted: 0, skipped: 0 }
     let all = ids === 'all' ? [] : ids
     try {
@@ -402,6 +406,7 @@ export function Sent({
       if (done.deleted > 0) onUsage()
       load()
     }
+    return done.deleted
   }
 
   const act = (run: () => Promise<unknown>) => attempt(run, setActionError)
@@ -429,7 +434,13 @@ export function Sent({
         tone: 'danger',
         leaves: true,
         ask: question([m.id]),
-        run: () => act(() => remove([m.id], true)),
+        run: async () => {
+          let deleted = 0
+          await act(async () => {
+            deleted = await remove([m.id], true)
+          })
+          return deleted > 0
+        },
       }
     if (choice === 'keep')
       return {
@@ -437,18 +448,25 @@ export function Sent({
         icon: 'keep',
         tone: 'accent',
         leaves: false,
-        run: () => keepRow(m),
+        run: async () => {
+          await keepRow(m)
+          return false
+        },
       }
     return undefined
   }
 
-  // Shown at once, without a reload
-  const showKept = (id: bigint, kept: boolean) =>
+  // Shown at once, without a reload. A list reply already on its way holds
+  // the message as it was, and is dropped: the next refresh brings the list.
+  const showKept = (id: bigint, kept: boolean) => {
+    latestLoad.current++
+    loading.current = false
     setItems((previous) =>
       previous.map((m) =>
         m.id === id ? { ...m, kept, expires_ns: kept ? [] : m.expires_ns } : m
       )
     )
+  }
 
   const deleteTicked: BulkAction = {
     label: 'Delete',
