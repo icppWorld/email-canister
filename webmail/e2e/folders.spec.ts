@@ -2235,7 +2235,9 @@ test('on a touch screen a swipe left moves a message to Trash and a swipe right 
   )
 
   // Past 40%: to Trash, with Undo
-  await searchShows(page, 'Swiped', 'Swiped', 2)
+  // The same search again loads nothing, and closes any message the mouse
+  // opened
+  await search(page, 'Swiped')
   await swipeRow(page, 'Swiped sanderling', -0.6)
   const note = page.getByTestId('toast')
   await expect(note.locator('span')).toHaveText('Message moved to Trash')
