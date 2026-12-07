@@ -5,17 +5,19 @@ upgraded to this build.
 From v0.5.0, this build takes control.db to its schema, and its pump takes each
 mailbox file to its schema, 11. The mail, its folders and flags, and the blocks stay,
 the pump cleans out expired mail with the upgraded registry, the mailbox
-gains a calendar, and a member can set a background and a theme.
+gains a calendar, and a member can set a background, a theme and swipe
+actions.
 
 From v0.23.0, the last final release with a backend of its own, the mailbox
-files are at this build's schema, 11, and control.db at its version, 6,
-already. The mail, the calendar and its secret address stay, and so do an
-accepted invitation and the organizer an answer goes to, which its sender's
-update still finds, a cancelled invitation's event, which stays deleted, a
-guest's answer, which an answer to a later version follows, a member's
-background and theme, the windows a member set and the mail a member keeps for
-ever, which the first cleanup after the upgrade leaves in the Inbox while it
-moves the rest of the old Inbox mail to Trash.
+files are at this build's schema, 11, already, and control.db at version 6,
+which this build takes to 7, for the swipe actions. The mail, the calendar and
+its secret address stay, and so do an accepted invitation and the organizer an
+answer goes to, which its sender's update still finds, a cancelled
+invitation's event, which stays deleted, a guest's answer, which an answer to
+a later version follows, a member's background and theme, the defaults of the
+swipe actions, which a member can then set, the windows a member set and the
+mail a member keeps for ever, which the first cleanup after the upgrade leaves
+in the Inbox while it moves the rest of the old Inbox mail to Trash.
 
 v0.23.0 adds no stored state of its own: an invitation that an aligned DKIM
 signature keys by its From domain stores that domain where an envelope's
@@ -217,6 +219,19 @@ def test__an_upgrade_from_the_schema_release_keeps_the_mail(
     assert re.search(r"\(0 : nat64\)", call("mail_theme", "()", USER_A))
     assert call("mail_theme_set", "(2 : nat64)", USER_A) == "()"
     assert re.search(r"\(2 : nat64\)", call("mail_theme", "()", USER_A))
+    # control.db's version 7: a member's swipe actions
+    swipes = call("mail_swipes", "()", USER_A)
+    assert (number(swipes, "left"), number(swipes, "right")) == (0, 1)
+    assert (
+        call(
+            "mail_swipes_set",
+            "(record { left = 2 : nat64; right = 4 : nat64 })",
+            USER_A,
+        )
+        == "()"
+    )
+    swipes = call("mail_swipes", "()", USER_A)
+    assert (number(swipes, "left"), number(swipes, "right")) == (2, 4)
 
     # control.db's version 2: new mail finds the mail past its 30 days in
     # Trash, and has the pump delete it. The block still holds.
@@ -318,6 +333,20 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     )
     # The theme stays
     assert re.search(r"\(2 : nat64\)", call("mail_theme", "()", USER_A))
+    # control.db's version 7, which the last release lacks: the defaults,
+    # then a member's own swipe actions
+    swipes = call("mail_swipes", "()", USER_A)
+    assert (number(swipes, "left"), number(swipes, "right")) == (0, 1)
+    assert (
+        call(
+            "mail_swipes_set",
+            "(record { left = 3 : nat64; right = 0 : nat64 })",
+            USER_A,
+        )
+        == "()"
+    )
+    swipes = call("mail_swipes", "()", USER_A)
+    assert (number(swipes, "left"), number(swipes, "right")) == (3, 0)
     assert re.search(r"inbox_days = 7 :", mail("mail_retention", "alice", "()", USER_A))
     # Past the member's 7 days, not the default 30: the kept mail stays, the
     # rest moves to Trash

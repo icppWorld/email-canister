@@ -6,11 +6,13 @@ import {
   type BrowserContext,
   expect,
   type Page,
+  type Route,
   test,
 } from '@playwright/test'
 import { asUser } from './as_user'
 import { env } from './local'
 import {
+  accountItem,
   answer,
   argOf,
   asAlice,
@@ -23,6 +25,7 @@ import {
   FLAG_FLAGGED,
   FLAG_SEEN,
   folder,
+  navButton,
   FOLDER_INBOX,
   FOLDER_SPAM,
   FOLDER_TRASH,
@@ -39,6 +42,7 @@ import {
   refreshList,
   roleColour,
   rowAction,
+  rowBox,
   search,
   searchShows,
   selectAll,
@@ -48,10 +52,12 @@ import {
   spamFromReader,
   stale,
   stopSelecting,
+  swipeRow,
   toastButton,
   uidOf,
   undo,
   USER_A,
+  USER_B,
   waitDrained,
   watch,
 } from './support'
@@ -2011,7 +2017,7 @@ test('Retention sets how long each box keeps mail, and mail about to go shows a 
   await settings.getByLabel('Inbox').selectOption('1')
   await settings.getByLabel('Sent').selectOption('0')
   await settings.getByRole('button', { name: 'Save' }).click()
-  await expect(settings.getByRole('status')).toContainText('Saved')
+  await expect(settings.getByRole('status')).toHaveText('Saved.')
   const kept = await alice.mail_retention('alice')
   expect(kept.inbox_days).toBe(1n)
   expect(kept.sent_days).toBe(0n)
@@ -2162,5 +2168,431 @@ test('a Delete while a Keep is under way, then Undo, keeps the mail again', asyn
   await expect
     .poll(async () => (await alice.mail_get('alice', uid)).summary.kept)
     .toBe(true)
+  await context.close()
+})
+
+// A desktop-sized window on a touch screen: the navigation's folders, and
+// swipes
+const signedInTouch = (browser: Browser) =>
+  signedIn(browser, USER_A, { hasTouch: true })
+
+const face = (page: Page, text: string) =>
+  page.locator('li.message-row', { hasText: text }).locator('.row-face')
+
+test('on a touch screen a swipe left moves a message to Trash and a swipe right to Spam, blocking its sender, each with Undo; a short swipe springs back, and a mouse drag moves nothing', async ({
+  browser,
+}) => {
+  deliver({ subject: 'Swiped sanderling', body: '<p>A sanderling.</p>' })
+  deliver({
+    subject: 'Swiped skua',
+    body: '<p>A skua.</p>',
+    from: 'Skua <skua@sender.example>',
+  })
+  await waitDrained()
+  const { context, page } = await signedInTouch(browser)
+  const dialogs = answer(page)
+  await searchShows(page, 'Swiped', 'Swiped', 2)
+
+  // Held part way: the row follows the finger over the red strip of Delete, to Trash
+  const lift = await swipeRow(page, 'Swiped sanderling', -0.25, { hold: true })
+  const strip = page
+    .locator('li.message-row', { hasText: 'Swiped sanderling' })
+    .locator('.swipe-strip')
+  await expect(strip).toHaveText('Delete')
+  await expect(strip).toHaveCSS('background-color', 'rgb(197, 34, 31)')
+  // Clipped, over the strip, until the row is home again: whether the row
+  // was still moved off when it stopped being swiped
+  const row = page.locator('li.message-row', { hasText: 'Swiped sanderling' })
+  await row.evaluate((li) => {
+    const watched = li as HTMLElement & { offHome?: boolean }
+    new MutationObserver(() => {
+      if (li.classList.contains('swiping')) return
+      const moved = getComputedStyle(li.querySelector('.row-face')!).transform
+      watched.offHome =
+        moved !== 'none' && !/^matrix\(1, 0, 0, 1, 0, 0\)$/.test(moved)
+    }).observe(li, { attributes: true, attributeFilter: ['class'] })
+  })
+  await lift()
+  await expect(row).toHaveJSProperty('offHome', false)
+  // Short of 40% of the row: it springs back, and nothing moves
+  await expect(face(page, 'Swiped sanderling')).not.toHaveAttribute(
+    'style',
+    /translateX\((?!0px)/
+  )
+  await expect(strip).toHaveCount(0)
+  await expect(messageRow(page, 'Swiped sanderling')).toHaveCount(1)
+  // Nor does the swipe open the message
+  await expect(page.getByTestId('subject')).toHaveCount(0)
+
+  // A mouse is no finger
+  const box = await messageRow(page, 'Swiped sanderling').boundingBox()
+  if (!box) throw new Error('no row')
+  await page.mouse.move(box.x + box.width - 40, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 20, box.y + box.height / 2, { steps: 10 })
+  await page.mouse.up()
+  await expect(face(page, 'Swiped sanderling')).not.toHaveAttribute(
+    'style',
+    /translateX/
+  )
+
+  // Past 40%: to Trash, with Undo
+  // The same search again loads nothing, and closes any message the mouse
+  // opened
+  await search(page, 'Swiped')
+  await swipeRow(page, 'Swiped sanderling', -0.6)
+  const note = page.getByTestId('toast')
+  await expect(note.locator('span')).toHaveText('Message moved to Trash')
+  await expect(messageRow(page, 'Swiped sanderling')).toHaveCount(0)
+  await undo(page)
+  await expect(messageRow(page, 'Swiped sanderling')).toHaveCount(1)
+
+  // Held to the right: the amber strip of Spam, edge to edge, with none of
+  // a warning notice's frame
+  const liftSkua = await swipeRow(page, 'Swiped skua', 0.25, { hold: true })
+  const amber = page
+    .locator('li.message-row', { hasText: 'Swiped skua' })
+    .locator('.swipe-strip')
+  try {
+    await expect(amber).toHaveText('Spam')
+    await expect(amber).toHaveCSS('background-color', 'rgb(242, 166, 0)')
+    await expect(amber).toHaveCSS('border-top-width', '0px')
+    await expect(amber).toHaveCSS('border-radius', '0px')
+  } finally {
+    await liftSkua()
+  }
+  await expect(amber).toHaveCount(0)
+
+  // To the right: Spam, which blocks the sender, and Undo takes back both
+  await swipeRow(page, 'Swiped skua', 0.6)
+  await expect(note.locator('span')).toHaveText(
+    'Message moved to Spam and skua@sender.example blocked'
+  )
+  await expect(messageRow(page, 'Swiped skua')).toHaveCount(0)
+  const alice = await asAlice()
+  expect(await blockedAddresses(alice)).toContain('skua@sender.example')
+  await undo(page)
+  await expect(messageRow(page, 'Swiped skua')).toHaveCount(1)
+  expect(await blockedAddresses(alice)).not.toContain('skua@sender.example')
+  expect(dialogs).toEqual([])
+  await context.close()
+})
+
+test('on a touch screen a swipe still moves its message when another folder opens while the row slides out', async ({
+  browser,
+}) => {
+  deliver({ subject: 'Swiped knot', body: '<p>A knot.</p>' })
+  await waitDrained()
+  const { context, page } = await signedInTouch(browser)
+  await expect(messageRow(page, 'Swiped knot')).toHaveCount(1)
+  const trash = await navButton(page, 'Trash').elementHandle()
+  if (!trash) throw new Error('no Trash')
+  await swipeRow(page, 'Swiped knot', -0.6)
+  // Within the slide out: the Inbox's list, and the row, are gone
+  await trash.evaluate((button) => (button as HTMLElement).click())
+  await expect(page.getByTestId('toast').locator('span')).toHaveText(
+    'Message moved to Trash'
+  )
+  await folder(page, 'Inbox')
+  await expect(messageRow(page, 'Swiped knot')).toHaveCount(0)
+  await context.close()
+})
+
+test('on a touch screen a swipe right in Spam is Not spam, Trash has no swipes, and neither has a list with messages ticked', async ({
+  browser,
+}) => {
+  const alice = await asAlice()
+  await alice.mail_block('alice', 'tern@sender.example')
+  deliver({
+    subject: 'Swiped tern',
+    body: '<p>A tern.</p>',
+    from: 'Tern <tern@sender.example>',
+  })
+  deliver({ subject: 'Swiped trashed eider', body: '<p>An eider.</p>' })
+  deliver({ subject: 'Swiped ticked eider', body: '<p>An eider.</p>' })
+  await waitDrained()
+  const { context, page } = await signedInTouch(browser)
+  await folder(page, 'Spam')
+  await expect(messageRow(page, 'Swiped tern')).toHaveCount(1)
+  const lift = await swipeRow(page, 'Swiped tern', 0.25, { hold: true })
+  await expect(
+    page
+      .locator('li.message-row', { hasText: 'Swiped tern' })
+      .locator('.swipe-strip')
+  ).toHaveText('Not spam')
+  await lift()
+  await swipeRow(page, 'Swiped tern', 0.6)
+  await expect(page.getByTestId('toast').locator('span')).toHaveText(
+    'Message moved to the Inbox and tern@sender.example unblocked'
+  )
+  await expect(messageRow(page, 'Swiped tern')).toHaveCount(0)
+  expect(await blockedAddresses(alice)).not.toContain('tern@sender.example')
+
+  // With a box ticked, a swipe moves nothing
+  await folder(page, 'Inbox')
+  await searchShows(page, 'Swiped ticked', 'Swiped ticked', 1)
+  await rowBox(page, 'Swiped ticked eider').check()
+  await swipeRow(page, 'Swiped ticked eider', -0.6)
+  await expect(messageRow(page, 'Swiped ticked eider')).toHaveCount(1)
+  await expect(face(page, 'Swiped ticked eider')).not.toHaveAttribute(
+    'style',
+    /translateX/
+  )
+  await rowBox(page, 'Swiped ticked eider').uncheck()
+
+  // Trash: none either. A touch screen shows no hover actions, so the move
+  // is made from the test.
+  await alice.mail_move(
+    'alice',
+    [await uidOf(alice, 'alice', 'Swiped trashed eider')],
+    FOLDER_TRASH
+  )
+  await folder(page, 'Trash')
+  await expect(messageRow(page, 'Swiped trashed eider')).toHaveCount(1)
+  await swipeRow(page, 'Swiped trashed eider', -0.6)
+  await swipeRow(page, 'Swiped trashed eider', 0.6)
+  await expect(messageRow(page, 'Swiped trashed eider')).toHaveCount(1)
+  await expect(face(page, 'Swiped trashed eider')).not.toHaveAttribute(
+    'style',
+    /translateX/
+  )
+  await context.close()
+})
+
+test('Swipe actions… in the account menu sets what each side does, Keep for ever and None among them', async ({
+  browser,
+}) => {
+  deliver({ subject: 'Chosen whimbrel', body: '<p>A whimbrel.</p>' })
+  await waitDrained()
+  const alice = await asAlice()
+  // The defaults again whatever happens, as the other tests expect
+  try {
+    await chooseSwipes(browser)
+  } finally {
+    await alice.mail_swipes_set({ left: 0n, right: 1n })
+  }
+})
+
+test("Swipe actions… reads the next member's choice while the last member's change is still being stored", async ({
+  browser,
+}) => {
+  const alice = await asAlice()
+  const bob = await asUser(USER_B, env.url, env.backend)
+  const { context, page } = await signedInTouch(browser)
+  const dialog = page.getByRole('dialog', { name: 'Swipe actions' })
+  const storing = await hold(page, 'mail_swipes_set')
+  let held = false
+  try {
+    // Bob's own choice, not the defaults, so the dialog shows it was read
+    await bob.mail_swipes_set({ left: 2n, right: 4n })
+    await accountItem(page, 'Swipe actions…')
+    await expect(dialog.getByLabel('Swipe left')).toBeEnabled()
+    await dialog.getByLabel('Swipe left').selectOption('read')
+    await storing.seen
+    held = true
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await signOut(page)
+    await signInAgain(page, USER_B)
+    await expect(page.getByTestId('address')).toHaveText(`bob@${DOMAIN}`)
+    await accountItem(page, 'Swipe actions…')
+    await expect(dialog.getByLabel('Swipe left')).toBeEnabled()
+    await expect(dialog.getByLabel('Swipe left')).toHaveValue('keep')
+    await expect(dialog.getByLabel('Swipe right')).toHaveValue('none')
+  } finally {
+    storing.release()
+    try {
+      // Alice's held change lands before the defaults are put back
+      if (held) {
+        await expect.poll(async () => (await alice.mail_swipes()).left).toBe(3n)
+      }
+    } finally {
+      // The defaults again whatever happens, as the other tests expect
+      await alice.mail_swipes_set({ left: 0n, right: 1n })
+      await bob.mail_swipes_set({ left: 0n, right: 1n })
+      await context.close()
+    }
+  }
+})
+
+async function chooseSwipes(browser: Browser) {
+  const { context, page } = await signedInTouch(browser)
+  await accountItem(page, 'Swipe actions…')
+  const dialog = page.getByRole('dialog', { name: 'Swipe actions' })
+  // The defaults: Trash to the left, Spam to the right
+  await expect(dialog.getByLabel('Swipe left')).toHaveValue('trash')
+  await expect(dialog.getByLabel('Swipe right')).toHaveValue('spam')
+  await dialog.getByLabel('Swipe left').selectOption('keep')
+  await dialog.getByLabel('Swipe right').selectOption('none')
+  // A choice made with the keyboard keeps the focus where it is
+  const right = dialog.getByLabel('Swipe right')
+  await right.focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(right).toHaveValue('read')
+  await expect(right).toBeFocused()
+  await right.selectOption('none')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toHaveCount(0)
+
+  await searchShows(page, 'Chosen whimbrel', 'Chosen whimbrel', 1)
+  // Left keeps it for ever, and the row stays
+  await swipeRow(page, 'Chosen whimbrel', -0.6)
+  await expect(messageRow(page, 'Chosen whimbrel')).toHaveCount(1)
+  const alice = await asAlice()
+  await expect
+    .poll(async () => {
+      const found = await alice.mail_search('alice', {
+        query: 'Chosen whimbrel',
+        folder: FOLDER_INBOX,
+        cursor: [],
+        limit: 10n,
+      })
+      return found.items[0]?.kept
+    })
+    .toBe(true)
+  // Right does nothing: given the time a move takes, still in the Inbox
+  await swipeRow(page, 'Chosen whimbrel', 0.6)
+  await page.waitForTimeout(2_000)
+  const still = await alice.mail_search('alice', {
+    query: 'Chosen whimbrel',
+    folder: FOLDER_INBOX,
+    cursor: [],
+    limit: 10n,
+  })
+  expect(still.items).toHaveLength(1)
+  await expect(messageRow(page, 'Chosen whimbrel')).toHaveCount(1)
+  await expect(
+    page.getByTestId('toast').filter({ hasText: 'Spam' })
+  ).toHaveCount(0)
+
+  // Kept in the canister for the member, so another browser has them too
+  await expect
+    .poll(async () => {
+      const kept = await alice.mail_swipes()
+      return [kept.left, kept.right]
+    })
+    .toEqual([2n, 4n])
+  await context.close()
+  // Until the stored choice is read, which this browser's copy, the
+  // defaults, stands in for, nothing can be changed: a change would store
+  // the copy's other side
+  const other = await signedInTouch(browser)
+  // This browser's copy, the defaults, as in a browser never used before
+  const fresh = () =>
+    other.page.evaluate(() =>
+      Object.keys(window.localStorage)
+        .filter((key) => key.startsWith('swipes:'))
+        .forEach((key) => window.localStorage.removeItem(key))
+    )
+  const again = other.page.getByRole('dialog', { name: 'Swipe actions' })
+  // A read that fails leaves nothing to change, and says so
+  const reads = (route: Route) =>
+    callsTo(route.request(), 'mail_swipes') &&
+    !callsTo(route.request(), 'mail_swipes_set')
+  const refuse = (route: Route) =>
+    reads(route)
+      ? route.fulfill({ status: 500, body: 'down' })
+      : route.fallback()
+  await other.page.route('**/api/*/canister/*/*', refuse)
+  await fresh()
+  await other.page.reload()
+  await accountItem(other.page, 'Swipe actions…')
+  await expect(again.getByRole('alert')).toHaveText(
+    'Your choice could not be read, so it cannot be changed now. Close this and open it again to try once more.'
+  )
+  await expect(again.getByLabel('Swipe left')).toBeDisabled()
+  await expect(again.getByLabel('Swipe left')).toHaveValue('trash')
+  await expect(again.getByLabel('Swipe right')).toBeDisabled()
+  // Opened again, it reads the stored choice again
+  await other.page.unroute('**/api/*/canister/*/*', refuse)
+  await again.getByRole('button', { name: 'Close' }).click()
+  await accountItem(other.page, 'Swipe actions…')
+  await expect(again.getByLabel('Swipe left')).toBeEnabled()
+  await expect(again.getByLabel('Swipe left')).toHaveValue('keep')
+  await expect(again.getByLabel('Swipe right')).toHaveValue('none')
+  await again.getByRole('button', { name: 'Close' }).click()
+  const reading = await hold(other.page, 'mail_swipes')
+  await fresh()
+  await other.page.reload()
+  await reading.seen
+  await accountItem(other.page, 'Swipe actions…')
+  await expect(again.getByRole('status')).toHaveText('Reading your choice…')
+  await expect(again.getByLabel('Swipe left')).toBeDisabled()
+  await expect(again.getByLabel('Swipe right')).toBeDisabled()
+  reading.release()
+  // Then the first choice has the focus
+  await expect(again.getByLabel('Swipe left')).toBeEnabled()
+  await expect(again.getByLabel('Swipe left')).toBeFocused()
+  await expect(again.getByLabel('Swipe left')).toHaveValue('keep')
+  await expect(again.getByLabel('Swipe right')).toHaveValue('none')
+  // A side changed keeps the other's stored choice
+  await again.getByLabel('Swipe left').selectOption('read')
+  await expect
+    .poll(async () => {
+      const kept = await alice.mail_swipes()
+      return [kept.left, kept.right]
+    })
+    .toEqual([3n, 4n])
+  await other.context.close()
+}
+
+test("an Inbox row's hover actions are Delete, Spam, Keep for ever, which shows when it is on, and Mark read; a Spam row's are Not spam and Delete forever", async ({
+  browser,
+}) => {
+  deliver({
+    subject: 'Hovered gadwall',
+    body: '<p>A gadwall.</p>',
+    from: 'Gadwall <gadwall@sender.example>',
+  })
+  await waitDrained()
+  const { context, page } = await signedIn(browser, USER_A)
+  await searchShows(page, 'Hovered gadwall', 'Hovered gadwall', 1)
+  const row = page.locator('li.message-row', { hasText: 'Hovered gadwall' })
+  // Not clipped, unless swiped: a focus ring reaches past the row
+  await expect(row).toHaveCSS('overflow', 'visible')
+  await messageRow(page, 'Hovered gadwall').hover()
+  await expect(row.locator('.row-actions button')).toHaveCount(4)
+  await expect(
+    row
+      .locator('.row-actions button')
+      .evaluateAll((buttons) => buttons.map((b) => b.getAttribute('title')))
+  ).resolves.toEqual(['Delete', 'Spam', 'Keep for ever', 'Mark read'])
+  // The four fit in the row, right of the sender's name
+  const actions = await row.locator('.row-actions').boundingBox()
+  const area = await row.boundingBox()
+  if (!actions || !area) throw new Error('no actions')
+  expect(actions.x + actions.width).toBeLessThanOrEqual(area.x + area.width)
+  expect(actions.width).toBeLessThan(area.width / 2)
+
+  await rowAction(page, 'Hovered gadwall', 'Keep for ever')
+  const stop = row.getByRole('button', {
+    name: 'Stop keeping: Hovered gadwall',
+  })
+  await expect(stop).toHaveAttribute('aria-pressed', 'true')
+  await rowAction(page, 'Hovered gadwall', 'Stop keeping')
+  await expect(
+    row.getByRole('button', { name: 'Keep for ever: Hovered gadwall' })
+  ).toHaveAttribute('aria-pressed', 'false')
+
+  // Spam from the row blocks the sender, as from the reader
+  await rowAction(page, 'Hovered gadwall', 'Spam')
+  await expect(page.getByTestId('toast').locator('span')).toHaveText(
+    'Message moved to Spam and gadwall@sender.example blocked'
+  )
+  await folder(page, 'Spam')
+  await messageRow(page, 'Hovered gadwall').hover()
+  await expect(row.locator('.row-actions button')).toHaveCount(2)
+  await expect(
+    row
+      .locator('.row-actions button')
+      .evaluateAll((buttons) => buttons.map((b) => b.getAttribute('title')))
+  ).resolves.toEqual(['Not spam', 'Delete forever'])
+  await rowAction(page, 'Hovered gadwall', 'Not spam')
+  await expect(messageRow(page, 'Hovered gadwall')).toHaveCount(0)
+  // The row leaves before the unblock lands; the toast says it has
+  await expect(page.getByTestId('toast').locator('span')).toHaveText(
+    'Message moved to the Inbox and gadwall@sender.example unblocked'
+  )
+  const alice = await asAlice()
+  expect(await blockedAddresses(alice)).not.toContain('gadwall@sender.example')
   await context.close()
 })

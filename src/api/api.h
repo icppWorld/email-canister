@@ -97,6 +97,8 @@ void mail_background_set()
     WASM_SYMBOL_EXPORTED("canister_update mail_background_set");
 void mail_theme() WASM_SYMBOL_EXPORTED("canister_query mail_theme");
 void mail_theme_set() WASM_SYMBOL_EXPORTED("canister_update mail_theme_set");
+void mail_swipes() WASM_SYMBOL_EXPORTED("canister_query mail_swipes");
+void mail_swipes_set() WASM_SYMBOL_EXPORTED("canister_update mail_swipes_set");
 void mail_retention() WASM_SYMBOL_EXPORTED("canister_query mail_retention");
 void mail_retention_set()
     WASM_SYMBOL_EXPORTED("canister_update mail_retention_set");

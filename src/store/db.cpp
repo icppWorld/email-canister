@@ -384,6 +384,15 @@ CREATE TABLE themes(
   theme INTEGER NOT NULL -- 1 light, 2 dark; no row follows the system
 );
 )sql",
+    // Version 7: what a swipe across a message row does in each member's
+    // webmail (swipe_store.h)
+    R"sql(
+CREATE TABLE swipes(
+  principal TEXT PRIMARY KEY,
+  to_left INTEGER NOT NULL, -- 0 Trash, 1 Spam, 2 Keep for ever, 3 Mark
+  to_right INTEGER NOT NULL -- read, 4 none; no row: Trash left, Spam right
+);
+)sql",
 };
 
 // The control.db version that added each box's window

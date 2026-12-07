@@ -76,6 +76,7 @@ import {
   signOut,
   spamFromReader,
   stopSelecting,
+  swipeRow,
   stub,
   uidOf,
   USER_A,
@@ -130,6 +131,7 @@ test('the navigation, beside the page, holds the folders, with the account at it
     /^[\d.]+ [KMG]?B of [\d.]+ [KMG]B used$/,
     EXPORT,
     'Background…',
+    'Swipe actions…',
     // The theme's three options
     /^System\s*Light\s*Dark$/,
     /^Webmail v\d/,
@@ -893,6 +895,34 @@ test('on a touch screen the row box and star are large enough to tap', async ({
   await context.close()
 })
 
+// An icon off the pixel grid has its thin line drawn across two rows of
+// pixels, and looks grainy: a line height in fractions of a pixel, as
+// 14px × 1.45, moves every row below it off the grid
+test("on desktop a list row's star and its hover actions sit on whole pixels", async ({
+  browser,
+}) => {
+  for (const name of ['first', 'second', 'third'])
+    deliver({ subject: `Gridded ${name} wigeon`, body: '<p>A wigeon.</p>' })
+  await waitDrained()
+  const { context, page } = await signedIn(browser, USER_A)
+  await search(page, 'Gridded')
+  const rows = page.locator('li.message-row', { hasText: 'Gridded' })
+  await expect(rows).toHaveCount(3)
+  const onGrid = async (icon: Locator) => {
+    const box = await icon.boundingBox()
+    if (!box) throw new Error('no icon')
+    expect([box.x, box.y]).toEqual([Math.round(box.x), Math.round(box.y)])
+  }
+  for (const row of await rows.all()) {
+    await onGrid(row.locator('button.star svg'))
+    await row.locator('button.message').hover()
+    const actions = row.locator('.row-actions svg')
+    await expect(actions.first()).toBeVisible()
+    for (const icon of await actions.all()) await onGrid(icon)
+  }
+  await context.close()
+})
+
 // The title in the bar along the top, at phone width
 const barTitle = (page: Page) => appBar(page).locator('.appbar-title strong')
 
@@ -1351,28 +1381,35 @@ test('at phone width mail being sent is ticked by neither a tap nor a long press
 
 const PLOVER = '5b'.repeat(32)
 
-test('at phone width the end of a page beside Compose, as Blocked senders, scrolls clear of it', async ({
+test('at phone width the settings pages, as Blocked senders and Retention, have no Compose, which the mail lists keep; wider, every page has it', async ({
   browser,
 }) => {
   joinMailbox('plover', PLOVER)
   const box = await asUser(PLOVER, env.url, env.backend)
-  await Promise.all(
-    Array.from({ length: 20 }, (_, i) =>
-      box.mail_block('plover', `pest${i}@sender.example`)
-    )
-  )
+  await box.mail_block('plover', 'pest@sender.example')
   const { context, page } = await signedInPhone(browser, PLOVER)
+  const compose = page.getByRole('button', { name: 'Compose', exact: true })
+  await expect(compose).toBeVisible()
   await drawerItem(page, 'Blocked senders')
-  const blocked = page.getByRole('region', { name: 'Blocked senders' })
-  const rows = blocked.getByRole('listitem')
-  await expect(rows).toHaveCount(20)
-  await blocked.evaluate((list) => list.scrollTo(0, list.scrollHeight))
-  const last = await rows.last().boundingBox()
-  const compose = await page
-    .getByRole('button', { name: 'Compose' })
-    .boundingBox()
-  if (!last || !compose) throw new Error('no last row or Compose')
-  expect(last.y + last.height).toBeLessThanOrEqual(compose.y)
+  await expect(
+    page.getByRole('region', { name: 'Blocked senders' }).getByRole('listitem')
+  ).toHaveCount(1)
+  await expect(compose).toHaveCount(0)
+  await drawerItem(page, 'Retention')
+  await expect(page.getByRole('region', { name: 'Retention' })).toBeVisible()
+  await expect(compose).toHaveCount(0)
+  await drawerItem(page, 'Sent')
+  await expect(compose).toBeVisible()
+  await drawerItem(page, 'Blocked senders')
+  await expect(compose).toHaveCount(0)
+  // Wider, Compose stays, and opens beside the page
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(compose).toBeVisible()
+  await compose.click()
+  await expect(page.getByRole('dialog', { name: 'New message' })).toBeVisible()
+  await expect(
+    page.getByRole('region', { name: 'Blocked senders' })
+  ).toBeVisible()
   await context.close()
 })
 
@@ -2757,5 +2794,79 @@ test("Sent has Refresh in its bar, which fetches the list and the mailboxes' cou
   await refreshList(page)
   await expect.poll(() => lists.length).toBeGreaterThan(listed)
   await expect.poll(() => counts.length).toBeGreaterThan(counted)
+  await context.close()
+})
+
+const SHRIKE = '5f'.repeat(32)
+
+test("a Sent row's hover actions are Delete and Keep for ever, and on a touch screen a swipe left deletes it for good once asked, a swipe right does nothing", async ({
+  browser,
+}) => {
+  const box = await sentMail('shrike', SHRIKE, ['Shrike 1', 'Shrike 2'])
+  // A pointer that hovers first: a touch screen shows no hover actions
+  const mouse = await signedIn(browser, SHRIKE)
+  let page = mouse.page
+  await folder(page, 'Sent')
+  let sent = page.getByRole('region', { name: 'Sent mail' })
+  await expect(sent.getByRole('listitem')).toHaveCount(2)
+  const row = sent.locator('li.message-row', { hasText: 'Shrike 1' })
+  await messageRow(page, 'Shrike 1').hover()
+  await expect(row.locator('.row-actions button')).toHaveCount(2)
+  // A refresh already on its way, whose reply holds the message as it was,
+  // does not take the keep back
+  const refresh = await hold(page, 'mail_outbox_list', { late: true })
+  await refresh.seen
+  await rowAction(page, 'Shrike 1', 'Keep for ever')
+  const stop = row.getByRole('button', { name: 'Stop keeping: Shrike 1' })
+  await expect(stop).toHaveAttribute('aria-pressed', 'true')
+  refresh.release()
+  await page.waitForTimeout(1_000)
+  expect(await stop.getAttribute('aria-pressed')).toBe('true')
+  const kept = async () =>
+    (await box.mail_outbox_list('shrike', { cursor: [], limit: 10n })).items
+      .filter((m) => m.kept)
+      .map((m) => m.subject)
+  expect(await kept()).toEqual(['Shrike 1'])
+  await mouse.context.close()
+
+  // A touch screen. Spam is no choice in Sent: a swipe right moves nothing.
+  const { context, page: touched } = await signedIn(browser, SHRIKE, {
+    hasTouch: true,
+  })
+  page = touched
+  await folder(page, 'Sent')
+  sent = page.getByRole('region', { name: 'Sent mail' })
+  await expect(sent.getByRole('listitem')).toHaveCount(2)
+  await swipeRow(page, 'Shrike 2', 0.6)
+  await expect(sent.getByRole('listitem')).toHaveCount(2)
+  // Left: asked first, and a No keeps it
+  const dialogs = answer(page, false, true)
+  await swipeRow(page, 'Shrike 2', -0.6)
+  await expect.poll(() => dialogs.length).toBe(1)
+  await expect(sent.getByRole('listitem')).toHaveCount(2)
+  // Deleted: the row stays closed while the delete runs, and is gone from
+  // the list before it loads again
+  const deleting = await hold(page, 'mail_outbox_delete_many')
+  const reload = await hold(page, 'mail_outbox_list')
+  await swipeRow(page, 'Shrike 2', -0.6)
+  await deleting.seen
+  await page.waitForTimeout(500)
+  // Closed, its divider too, and out of reach of the keyboard
+  const closing = sent.locator('li.message-row', { hasText: 'Shrike 2' })
+  const closed = await closing.boundingBox()
+  expect(closed?.height ?? 0).toBe(0)
+  await expect(closing).toHaveJSProperty('inert', true)
+  deleting.release()
+  await expect(page.getByTestId('toast').locator('span')).toHaveText(
+    '1 sent message deleted'
+  )
+  await reload.seen
+  await expect(sent.getByRole('listitem')).toHaveCount(1)
+  reload.release()
+  await expect(sent.getByRole('listitem')).toHaveCount(1)
+  expect(dialogs).toEqual([
+    'Delete this sent message for good?',
+    'Delete this sent message for good?',
+  ])
   await context.close()
 })

@@ -88,29 +88,34 @@ const items: Summary[] = messages.map(
   })
 )
 
-const unseen = BigInt(items.filter((item) => item.flags === 0n).length)
-
 const box = (local: string, members: bigint): MailboxInfo => ({
   local,
   address: `${local}@example.com`,
   members,
   message_count: BigInt(items.length),
-  unseen,
+  // In the Inbox, as they are now
+  unseen: BigInt(
+    items.filter((m) => m.folder === 0n && (m.flags & 1n) === 0n).length
+  ),
   used_bytes: 12_400_000n,
   quota_bytes: 1_000_000_000n,
   uidvalidity: 1n,
 })
 
-// The messages are in the Inbox (folder 0); other folders are empty
+// The messages start in the Inbox (folder 0), and move between folders,
+// for a swipe and its Undo: in all three mailboxes at once, which share them
 const page = async (_local: string, request: { folder: bigint }) => ({
-  items: request.folder === 0n ? items : [],
+  items: items.filter((item) => item.folder === request.folder),
   cursor: [] as [],
 })
+const these = (uids: bigint[]) => items.filter((m) => uids.includes(m.uid))
 
 // The background chosen since the page loaded: the default at first
 let background: StoredBackground = { kind: 0n, mime: '', data: [] }
 // The theme chosen since the page loaded: the system's at first
 let theme = 0n
+// The swipe actions chosen since the page loaded: Trash and Spam at first
+let swipes = { left: 0n, right: 1n }
 
 const answers: Partial<Backend> = {
   mail_me: async () => ({
@@ -144,12 +149,43 @@ const answers: Partial<Backend> = {
     trash_days: 30n,
   }),
   mail_blocked: async () => [],
+  // As the canister: mail kept for ever is kept no more once it leaves the
+  // Inbox
+  mail_move: async (_local, uids, folder) => {
+    const moved = these(uids)
+    const ended = moved.filter((m) => m.kept && folder !== 0n)
+    moved.forEach((m) => (m.folder = folder))
+    ended.forEach((m) => (m.kept = false))
+    const uidsOf = (list: Summary[]) =>
+      BigUint64Array.from(list.map((m) => m.uid))
+    return [
+      BigInt(moved.length),
+      uidsOf(moved),
+      new BigUint64Array(),
+      uidsOf(ended),
+    ]
+  },
+  mail_set_flags: async (_local, uids, set, clear) => {
+    these(uids).forEach((m) => (m.flags = (m.flags | set) & ~clear))
+  },
+  mail_keep: async (_local, uids, kept) => {
+    // Only Inbox mail, as the canister
+    const changed = these(uids).filter((m) => m.folder === 0n)
+    changed.forEach((m) => (m.kept = kept))
+    return BigUint64Array.from(changed.map((m) => m.uid))
+  },
+  mail_block: async () => true,
+  mail_unblock: async () => true,
   mail_cal_list: async () => ({ items: [], cursor: [] }),
   mail_background: async () => background,
   mail_background_set: async (chosen) => {
     background = chosen
   },
   mail_theme: async () => theme,
+  mail_swipes: async () => swipes,
+  mail_swipes_set: async (chosen) => {
+    swipes = chosen
+  },
   mail_theme_set: async (chosen) => {
     theme = chosen
   },

@@ -72,6 +72,8 @@ type Me = record {
 // deployment's default, 1 none, 2 their own picture, in data: a JPEG, PNG or
 // WebP of at most 1 MiB, its type in mime. mime and data are empty otherwise.
 type Background = record { kind : nat64; mime : text; data : blob };
+// What a swipe across a message row does, to the left and to the right
+type Swipes = record { left : nat64; right : nat64 };
 // state: 0 queued, 1 indexed, 2 quarantined. flags: 1 seen, 2 flagged.
 // folder: 0 Inbox, 1 Trash, 2 Spam.
 type Summary = record {
@@ -275,6 +277,13 @@ service : () -> {
     // Sets it. Only a member of a mailbox can, and it is deleted when they
     // are no longer a member of any.
     "mail_theme_set" : (nat64) -> ();
+    // What a swipe across a message row does in the caller's webmail, to
+    // each side: 0 Trash, 1 Spam, 2 Keep for ever, 3 Mark read or unread,
+    // 4 nothing. The default is Trash to the left and Spam to the right.
+    "mail_swipes" : () -> (Swipes) query;
+    // Sets them. Only a member of a mailbox can, and they are deleted when
+    // they are no longer a member of any.
+    "mail_swipes_set" : (Swipes) -> ();
 
     // A mailbox the caller is a member of, named by its local part first
     "mail_list" : (text, FolderRequest) -> (Page) query;

@@ -556,6 +556,13 @@ nav.navigation {
   background-image: linear-gradient(var(--border-strong), var(--border-strong));
   background-size: 3px 100%;
 }
+/* Whole-pixel line heights in a list, not the body's 1.45 of each size, so
+   that every row, and the icons in it, sits on the pixel grid, also below a
+   hint or an error: an icon's thin line off the grid is drawn across two
+   rows of pixels and looks grainy. The smaller text sets its own 16px. */
+.list {
+  line-height: 20px;
+}
 .list ul {
   list-style: none;
   margin: 0;
@@ -574,13 +581,66 @@ button.bare {
 }
 li.message-row {
   position: relative;
+  border-bottom: 1px solid var(--border);
+  /* A sideways move is a swipe (Swipe.tsx); upright, a scroll */
+  touch-action: pan-y pinch-zoom;
+}
+/* Clipped only while swiped: a focus ring reaches past the row */
+li.message-row.swiping {
+  overflow: hidden;
+}
+/* What a swipe moves: the row's box, star, message and actions */
+.row-face {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: flex-start;
-  border-bottom: 1px solid var(--border);
+}
+/* While swiped, the row hides the strip under it with a surface of its own */
+li.message-row.swiping > .row-face {
+  background: var(--surface-raised);
+}
+li.message-row.swiping:has(.message:not(.unread)) > .row-face {
+  background: var(--surface-muted);
+}
+li.message-row.swiping:has(.pick:checked) > .row-face,
+li.message-row.swiping:has(.message[aria-current='true']) > .row-face {
+  background: var(--selected);
+}
+/* Under a swiped row: the action's colour, with its icon and name on the
+   side the row leaves */
+.swipe-strip {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 20px;
+  font-weight: 600;
+  /* None of a .warning notice's frame */
+  border: 0;
+  border-radius: 0;
+}
+.swipe-strip.from-right {
+  flex-direction: row-reverse;
+}
+/* Red for Trash and amber for Spam, as mail apps colour them, in every
+   brand: a greyscale brand's danger and warning are grey */
+.swipe-strip.danger {
+  background: #c5221f;
+  color: #ffffff;
+}
+.swipe-strip.warning {
+  background: #f2a600;
+  color: #1a1a1a;
+}
+.swipe-strip.accent {
+  background: var(--action);
+  color: var(--on-action);
 }
 /* A read message's row on the muted surface, an unread one's on the list's
    own, as common webmail does */
-li.message-row:has(> .message:not(.unread)) {
+li.message-row:has(> .row-face > .message:not(.unread)) {
   background: var(--surface-muted);
 }
 li.message-row:hover {
@@ -608,9 +668,11 @@ button.star {
   padding: 4px 8px;
   color: var(--ink-muted);
 }
-/* In a list row, level with the sender's line */
+/* In a list row, level with the sender's line; a flex box, so that the
+   icon sits where its padding puts it rather than on the font's baseline */
 .message-row button.star {
-  padding: 9px 2px 0 6px;
+  display: flex;
+  padding: 11px 2px 0 6px;
 }
 button.star.on {
   color: var(--warning);
@@ -657,6 +719,7 @@ button.star.on .icon {
   }
 }
 .row-actions button {
+  display: flex;
   padding: 4px;
 }
 .message span {
@@ -670,6 +733,7 @@ button.star.on .icon {
 .date {
   color: var(--ink-muted);
   font-size: 12px;
+  line-height: 16px;
 }
 .subject,
 .preview {
@@ -678,6 +742,7 @@ button.star.on .icon {
 .preview {
   color: var(--ink-muted);
   font-size: 12px;
+  line-height: 16px;
 }
 /* Unread: the sender, subject and date in bold; read, all three at the
    normal weight */
@@ -754,8 +819,9 @@ button.star.on .icon {
 .expiry.soon {
   color: var(--warning);
 }
-/* Keep for ever, pressed, in a reader's toolbar */
-.icon-button.kept.on {
+/* Keep for ever, pressed, in a reader's toolbar or a row's actions */
+.icon-button.kept.on,
+.row-actions .kept.on {
   color: var(--accent);
 }
 /* Above a folder's list: how long it keeps mail */
@@ -765,7 +831,8 @@ button.star.on .icon {
   gap: 4px;
   margin: 0;
   padding: 4px 12px;
-  font-size: 0.85em;
+  font-size: 12px;
+  line-height: 16px;
 }
 .retention select {
   flex: 0 0 auto;
@@ -1211,6 +1278,10 @@ dialog.drawer::backdrop {
 @media (prefers-reduced-motion: reduce) {
   dialog.drawer {
     animation: none;
+  }
+  /* A swiped row moves with the finger alone */
+  .row-face {
+    transition: none !important;
   }
 }
 .navigation-body {
@@ -1742,6 +1813,16 @@ dialog.export-dialog::backdrop {
   margin: 0 0 10px;
   overflow-wrap: anywhere;
 }
+/* Swipe actions (SwipeSettings.tsx): a line for each side, the choices in
+   one column */
+.swipe-dialog label {
+  display: grid;
+  grid-template-columns: 6.5em 1fr;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  white-space: nowrap;
+}
 /* A modal dialog element, placed as the compose window is */
 dialog.dialog.event-dialog {
   inset: auto 18px 18px auto;
@@ -1991,14 +2072,14 @@ dialog.event-dialog::backdrop {
 }
 /* Read rows lie on the panel; unread ones stand out on more of the
    surface */
-.app.wallpaper li.message-row:has(> .message:not(.unread)) {
+.app.wallpaper li.message-row:has(> .row-face > .message:not(.unread)) {
   background: transparent;
 }
-.app.wallpaper li.message-row:has(> .message.unread) {
+.app.wallpaper li.message-row:has(> .row-face > .message.unread) {
   background: var(--panel-row);
 }
 /* :has() as above, so that hover outranks them */
-.app.wallpaper li.message-row:has(> .message):hover {
+.app.wallpaper li.message-row:has(> .row-face > .message):hover {
   background: var(--surface-raised);
 }
 .app.wallpaper li.message-row:has(.pick:checked),

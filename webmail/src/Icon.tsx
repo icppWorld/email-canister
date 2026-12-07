@@ -151,6 +151,8 @@ const PATHS = {
   ],
   moon: ['M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z'],
   menu: ['M4 6h16', 'M4 12h16', 'M4 18h16'],
+  // Swipe actions: Lucide's arrow-left-right
+  swipe: ['M8 3 4 7l4 4', 'M4 7h16', 'm16 21 4-4-4-4', 'M20 17H4'],
   search: ['M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0', 'm21 21-4.34-4.34'],
   select: ['m3 17 2 2 4-4', 'm3 7 2 2 4-4', 'M13 6h8', 'M13 12h8', 'M13 18h8'],
   selectAll: ['M18 6 7 17l-5-5', 'm22 10-7.5 7.5L13 16'],

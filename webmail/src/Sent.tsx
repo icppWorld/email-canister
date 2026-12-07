@@ -14,7 +14,7 @@ import {
 } from './api'
 import { attempt, BATCH, inBatches, MAX_BATCH } from './batch'
 import { usePhone } from './AppBar'
-import { BackButton, IconButton, KeepButton } from './Buttons'
+import { BackButton, IconButton, KeepButton, keepLabel } from './Buttons'
 import {
   ListBar,
   RowPick,
@@ -28,6 +28,8 @@ import { MessageBody } from './MessageBody'
 import { ExpiryMark, RetentionLine } from './Retention'
 import { frameBody, saveFile } from './mime'
 import { Split } from './Splitter'
+import { SwipeRow, type SwipeAction } from './Swipe'
+import type { SwipeChoice, Swipes } from './SwipeSettings'
 import type { Toast } from './Toast'
 
 const REFRESH_MS = 5_000
@@ -54,19 +56,42 @@ const deletedText = ({ deleted, skipped }: Deleted) =>
 async function deleteSent(
   backend: Mailbox,
   ids: bigint[],
-  done: Deleted
+  done: Deleted,
+  gone: Set<bigint>
 ): Promise<void> {
   const { error } = await inBatches(
     ids,
     async (part) => {
       const deleted = await backend.mail_outbox_delete_many(part)
       done.deleted += deleted.length
+      for (const id of deleted) gone.add(id)
       done.skipped += part.length - deleted.length
     },
     MAX_BATCH
   )
   if (error) throw error
 }
+
+// Keeps the message for ever, or stops keeping it once confirmed: past
+// Sent's window it is then deleted for good. Whether it changed.
+async function toggleKeep(
+  backend: Mailbox,
+  summary: OutboxSummary
+): Promise<boolean> {
+  if (
+    summary.kept &&
+    !window.confirm(
+      'Stop keeping this message? Once it is older than Sent keeps mail, it is deleted for good, which may be at once.'
+    )
+  )
+    return false
+  await backend.mail_outbox_keep(summary.id, !summary.kept)
+  return true
+}
+
+// The message as kept for ever or not, when it is message `id`
+const keptAs = (m: OutboxSummary, id: bigint, kept: boolean): OutboxSummary =>
+  m.id === id ? { ...m, kept, expires_ns: kept ? [] : m.expires_ns } : m
 
 function stateLabel(state: bigint): string {
   switch (state) {
@@ -147,16 +172,8 @@ function Details({
   }
 
   const keep = async () => {
-    if (
-      summary.kept &&
-      !window.confirm(
-        'Stop keeping this message? Once it is older than Sent keeps mail, it is deleted for good, which may be at once.'
-      )
-    )
-      return
     try {
-      await backend.mail_outbox_keep(summary.id, !summary.kept)
-      onKept(!summary.kept)
+      if (await toggleKeep(backend, summary)) onKept(!summary.kept)
     } catch (e) {
       setError(errorText(e))
     }
@@ -267,6 +284,7 @@ export function Sent({
   onUsage,
   onRetention,
   retention,
+  swipes,
 }: {
   backend: Mailbox
   principal: string // the reader's own
@@ -279,6 +297,7 @@ export function Sent({
   onUsage: () => void // the mailbox's usage changed
   onRetention: () => void // to the Retention page
   retention: Retention | null // how long each box keeps mail
+  swipes: Swipes // what a swipe to each side does, on a touch screen
 }) {
   const [items, setItems] = useState<OutboxSummary[]>([])
   const [cursor, setCursor] = useState<[] | [bigint]>([])
@@ -294,6 +313,21 @@ export function Sent({
   const [actionError, setActionError] = useState('')
   // Replies can arrive out of order, and only the newest may be shown
   const latestLoad = useRef(0)
+  // Keeps changed here, by message, with the latest load started before each
+  const keptSince = useRef(new Map<bigint, { kept: boolean; load: number }>())
+  // A reply to load `request`, with each keep changed here after it started
+  const withKeeps = (list: OutboxSummary[], request: number) =>
+    list.map((m) => {
+      const keep = keptSince.current.get(m.id)
+      if (!keep) return m
+      // A load started after the keep: the canister's own from now on, also
+      // where another member changed it since
+      if (keep.load < request) {
+        keptSince.current.delete(m.id)
+        return m
+      }
+      return keptAs(m, m.id, keep.kept)
+    })
   const olderShown = useRef(false)
   // The first page is loading: Older mail waits, or it would drop that load
   const loading = useRef(false)
@@ -309,7 +343,7 @@ export function Sent({
       if (request !== latestLoad.current) return
       olderShown.current = false
       failed.current = false
-      setItems(page.items)
+      setItems(withKeeps(page.items, request))
       setCursor(page.cursor)
       setError('')
     } catch (e) {
@@ -340,7 +374,7 @@ export function Sent({
       const page = await backend.mail_outbox_list({ cursor, limit: 50n })
       if (request !== latestLoad.current) return
       olderShown.current = true
-      setItems((previous) => [...previous, ...page.items])
+      setItems((previous) => [...previous, ...withKeeps(page.items, request)])
       setCursor(page.cursor)
     } catch (e) {
       if (request === latestLoad.current) setError(errorText(e))
@@ -352,18 +386,25 @@ export function Sent({
   // the canister replies. The note says what it did, also before a refusal,
   // which shows at once while the list loads again. Each message asked for
   // is unticked, so one kept does not come back ticked.
-  const remove = async (ids: bigint[] | 'all') => {
+  const question = (ids: bigint[] | 'all') => {
     const waiting =
       ids !== 'all' &&
       items.some((m) => m.state === OUTBOX_QUEUED && ids.includes(m.id))
-    const question =
-      ids === 'all'
-        ? 'Delete every message in Sent for good? Mail waiting to be sent ' +
+    return ids === 'all'
+      ? 'Delete every message in Sent for good? Mail waiting to be sent ' +
           'is deleted and not sent; mail being sent is kept.'
-        : `Delete ${messages(ids.length, 'this sent message', 'sent messages')} for good?` +
+      : `Delete ${messages(ids.length, 'this sent message', 'sent messages')} for good?` +
           (waiting ? ' Mail waiting to be sent is deleted and not sent.' : '')
-    if (!window.confirm(question)) return
+  }
+  // asked: the question was asked already, as before a swipe. How many it
+  // deleted.
+  const remove = async (
+    ids: bigint[] | 'all',
+    asked = false
+  ): Promise<number> => {
+    if (!asked && !window.confirm(question(ids))) return 0
     const done: Deleted = { deleted: 0, skipped: 0 }
+    const gone = new Set<bigint>()
     let all = ids === 'all' ? [] : ids
     try {
       if (ids === 'all') {
@@ -378,8 +419,11 @@ export function Sent({
           at = page.cursor
         } while (at.length > 0)
       }
-      await deleteSent(backend, all, done)
+      await deleteSent(backend, all, done, gone)
     } finally {
+      // Gone from the list at once, so that a reply the next load throws
+      // away, as when older mail is shown first, cannot keep them
+      if (gone.size > 0) setItems((list) => list.filter((m) => !gone.has(m.id)))
       ticks.untick(new Set(all))
       if (done.deleted + done.skipped > 0) {
         notify({ text: deletedText(done) })
@@ -387,11 +431,63 @@ export function Sent({
       if (done.deleted > 0) onUsage()
       load()
     }
+    return done.deleted
   }
 
   const act = (run: () => Promise<unknown>) => attempt(run, setActionError)
 
   const selected = items.find((m) => m.id === selectedId) ?? null
+
+  // Keeps a row's message for ever, or stops, as its reader does
+  const keepRow = (m: OutboxSummary) =>
+    act(async () => {
+      if (await toggleKeep(backend, m)) showKept(m.id, !m.kept)
+    })
+
+  // A swipe's action on a row, by the member's choice, where Sent has it:
+  // Trash deletes for good, once asked, and Keep for ever; none while
+  // messages are being selected, or on mail being sent
+  const swipeAction = (
+    choice: SwipeChoice,
+    m: OutboxSummary
+  ): SwipeAction | undefined => {
+    if (select.selecting || m.state === OUTBOX_SENDING) return undefined
+    if (choice === 'trash')
+      return {
+        label: 'Delete',
+        icon: 'trash',
+        tone: 'danger',
+        leaves: true,
+        ask: question([m.id]),
+        run: async () => {
+          let deleted = 0
+          await act(async () => {
+            deleted = await remove([m.id], true)
+          })
+          return deleted > 0
+        },
+      }
+    if (choice === 'keep')
+      return {
+        label: keepLabel(m.kept),
+        icon: 'keep',
+        tone: 'accent',
+        leaves: false,
+        run: async () => {
+          await keepRow(m)
+          return false
+        },
+      }
+    return undefined
+  }
+
+  // Shown at once, without a reload. A list reply that was on its way holds
+  // the message as it was: the keep stays over it, and over any reply to a
+  // load that started before it.
+  const showKept = (id: bigint, kept: boolean) => {
+    keptSince.current.set(id, { kept, load: latestLoad.current })
+    setItems((previous) => previous.map((m) => keptAs(m, id, kept)))
+  }
 
   const deleteTicked: BulkAction = {
     label: 'Delete',
@@ -445,7 +541,12 @@ export function Sent({
             const title = shown(m.subject) || '(no subject)'
             const sending = m.state === OUTBOX_SENDING
             return (
-              <li key={m.id.toString()} className="message-row">
+              <SwipeRow
+                key={m.id.toString()}
+                className="message-row"
+                left={swipeAction(swipes.left, m)}
+                right={swipeAction(swipes.right, m)}
+              >
                 <RowPick
                   ticks={ticks}
                   id={m.id}
@@ -485,9 +586,15 @@ export function Sent({
                       icon="trash"
                       onClick={() => act(() => remove([m.id]))}
                     />
+                    <KeepButton
+                      variant="bare"
+                      name={title}
+                      kept={m.kept}
+                      onClick={() => keepRow(m)}
+                    />
                   </span>
                 )}
-              </li>
+              </SwipeRow>
             )
           })}
         </ul>
@@ -505,15 +612,7 @@ export function Sent({
           key={selected.id.toString()}
           backend={backend}
           summary={selected}
-          onKept={(kept) =>
-            setItems((previous) =>
-              previous.map((m) =>
-                m.id === selected.id
-                  ? { ...m, kept, expires_ns: kept ? [] : m.expires_ns }
-                  : m
-              )
-            )
-          }
+          onKept={(kept) => showKept(selected.id, kept)}
           sentBy={
             shared || selected.sent_by.toText() !== principal
               ? memberName(

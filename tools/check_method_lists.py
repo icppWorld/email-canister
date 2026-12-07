@@ -23,6 +23,8 @@ NO_MAILBOX_METHODS = {
     "mail_background_set",
     "mail_theme",
     "mail_theme_set",
+    "mail_swipes",
+    "mail_swipes_set",
 }
 
 
