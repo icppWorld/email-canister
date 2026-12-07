@@ -437,24 +437,26 @@ export function App() {
   const docked = !phone && !folded
   const rail = !phone && folded
   if (drawer && !phone) setDrawer(false)
-  // The focus in a navigation that goes, as when folded or opened, goes to
-  // the toggle of the one that takes its place, or to ☰ at phone width
-  const shownNavigation = docked ? 'docked' : rail ? 'rail' : 'none'
-  const wasShown = useRef(shownNavigation)
+  // Folded or opened by its toggle, the focus goes to the toggle that takes
+  // its place; the focus in a navigation that goes as the window narrows to
+  // a phone's, to ☰
+  const toggled = useRef(false)
+  const wasDocked = useRef(docked)
   useEffect(() => {
-    const was = wasShown.current
-    wasShown.current = shownNavigation
-    if (
-      was === shownNavigation ||
-      was === 'none' ||
-      document.activeElement !== document.body
+    if (toggled.current)
+      document.querySelector<HTMLElement>('nav.navigation .fold')?.focus()
+    else if (
+      wasDocked.current &&
+      !docked &&
+      document.activeElement === document.body
     )
-      return
-    if (shownNavigation === 'none') focusMenu()
-    else document.querySelector<HTMLElement>('nav.navigation .fold')?.focus()
-  }, [shownNavigation])
+      focusMenu()
+    toggled.current = false
+    wasDocked.current = docked
+  }, [docked, folded])
   const fold = () => {
     store(FOLDED, folded ? 'no' : 'yes')
+    toggled.current = true
     setFolded(!folded)
   }
   const [toast, setToast] = useState<ShownToast | null>(null)
@@ -770,7 +772,6 @@ export function App() {
             className="fold"
             label="Collapse side panel"
             icon="chevronLeft"
-            aria-expanded={true}
             onClick={fold}
           />
         )}
@@ -851,7 +852,6 @@ export function App() {
             className="fold"
             label="Expand side panel"
             icon="chevronRight"
-            aria-expanded={false}
             onClick={fold}
           />
           <ul>

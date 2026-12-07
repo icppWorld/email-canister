@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, test, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Route } from '@playwright/test'
 import { asUser } from './as_user'
 import { env } from './local'
 import {
@@ -1268,6 +1268,10 @@ test('shows mail the gateway refused, with its reason, and sends it again', asyn
   await context.close()
 })
 
+// Compose's switch between the text and an HTML email
+const formatOption = (dialog: Locator, name: 'Text' | 'HTML email') =>
+  dialog.getByRole('radio', { name, exact: true })
+
 test('an HTML file is sent as the message, as it is but for its saved-from mark, after a preview', async ({
   browser,
 }) => {
@@ -1288,9 +1292,11 @@ test('an HTML file is sent as the message, as it is but for its saved-from mark,
     mimeType: 'text/html',
     buffer: Buffer.from(saved),
   })
-  await expect(dialog.getByTestId('html-message')).toHaveText(
-    'HTML message: news.html'
-  )
+  // It becomes the HTML email, shown as its recipients will see it
+  await expect(formatOption(dialog, 'HTML email')).toBeChecked()
+  await expect(
+    dialog.getByRole('button', { name: 'Preview', exact: true })
+  ).toHaveAttribute('aria-pressed', 'true')
   await expect(dialog.getByRole('textbox', { name: 'Message' })).toHaveCount(0)
   // The preview is the reader's own frame, with the file's style sheet
   await expect(dialog.locator('iframe.body')).toHaveAttribute(
@@ -1308,6 +1314,11 @@ test('an HTML file is sent as the message, as it is but for its saved-from mark,
   expect(
     await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)
   ).toBeUndefined()
+  // Its source, as the file holds it, out of the preview
+  await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(
+    dialog.getByRole('textbox', { name: 'HTML source', exact: true })
+  ).toHaveValue(saved)
 
   await send(page)
   await expect(dialog).toHaveCount(0)
@@ -1319,6 +1330,50 @@ test('an HTML file is sent as the message, as it is but for its saved-from mark,
   await expect(page.frameLocator('iframe.body').locator('p.big')).toHaveText(
     'Countdown started'
   )
+  await context.close()
+})
+
+test('the switch above the message sends the text or the HTML email pasted as its source, and each keeps what it holds', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A)
+  await compose(page, 'Pasted newsletter')
+  const dialog = page.getByRole('dialog', { name: 'New message' })
+  const text = dialog.getByRole('textbox', { name: 'Message', exact: true })
+  const source = dialog.getByRole('textbox', {
+    name: 'HTML source',
+    exact: true,
+  })
+  const open = dialog.getByRole('button', {
+    name: 'Open an HTML file…',
+    exact: true,
+  })
+  // Text at first, with no HTML buttons
+  await expect(formatOption(dialog, 'Text')).toBeChecked()
+  await expect(open).toHaveCount(0)
+  await text.fill('The text, kept aside')
+  // HTML email: its source pasted, its file opened from its own button
+  await formatOption(dialog, 'HTML email').check()
+  await expect(text).toHaveCount(0)
+  const html = '<h1 class="news">December news</h1>'
+  await source.fill(html)
+  const chooser = page.waitForEvent('filechooser')
+  await open.click()
+  expect((await chooser).isMultiple()).toBe(false)
+  await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(
+    dialog.frameLocator('iframe.body').locator('h1.news')
+  ).toHaveText('December news')
+  // The text is still there, and the HTML when back
+  await formatOption(dialog, 'Text').check()
+  await expect(text).toHaveValue('The text, kept aside')
+  await formatOption(dialog, 'HTML email').check()
+  await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(source).toHaveValue(html)
+  // The format shown is the one sent
+  await send(page)
+  await expect(dialog).toHaveCount(0)
+  expect((await sentMessage('Pasted newsletter'))?.html_body).toBe(html)
   await context.close()
 })
 
@@ -1349,7 +1404,8 @@ test('only the latest HTML file picked is the message, which stays as it is whil
   await compose(page, 'Latest choice')
   const dialog = page.getByRole('dialog', { name: 'New message' })
   const send = dialog.getByRole('button', { name: 'Send', exact: true })
-  const shown = dialog.getByTestId('html-message')
+  // The file's text, in the preview
+  const shown = dialog.frameLocator('iframe.body').locator('p')
   const pick = (name: string) =>
     dialog.getByLabel('HTML file').setInputFiles({
       name,
@@ -1363,17 +1419,17 @@ test('only the latest HTML file picked is the message, which stays as it is whil
   await expect(send).toBeDisabled()
   await expect(text).toHaveAttribute('readonly', '')
   await release()
-  await expect(shown).toHaveText('HTML message: slow.html')
+  await expect(shown).toHaveText('slow.html')
   await expect(send).toBeEnabled()
 
   // Of two files, the later one
   await pick('slow.html')
   await expect(send).toBeDisabled()
   await pick('fast.html')
-  await expect(shown).toHaveText('HTML message: fast.html')
+  await expect(shown).toHaveText('fast.html')
   await release()
   await page.waitForTimeout(300)
-  await expect(shown).toHaveText('HTML message: fast.html')
+  await expect(shown).toHaveText('fast.html')
   await expect(send).toBeEnabled()
   await context.close()
 })
@@ -1395,7 +1451,7 @@ test('an HTML file that is not UTF-8 is refused, not garbled', async ({
   await expect(dialog.getByRole('alert')).toContainText(
     'cafe.html is not UTF-8'
   )
-  await expect(dialog.getByTestId('html-message')).toHaveCount(0)
+  await expect(formatOption(dialog, 'Text')).toBeChecked()
   // Writing the message instead puts it away
   await dialog
     .getByRole('textbox', { name: 'Message', exact: true })
@@ -1416,9 +1472,7 @@ test('the size counts as the canister does: a quote in an HTML file twice', asyn
     mimeType: 'text/html',
     buffer: Buffer.from(`<p>${'"'.repeat(1_100_000)}</p>`),
   })
-  await expect(dialog.getByTestId('html-message')).toHaveText(
-    'HTML message: quotes.html'
-  )
+  await expect(formatOption(dialog, 'HTML email')).toBeChecked()
   await expect(dialog.getByRole('alert')).toContainText('too large to send')
   await expect(
     dialog.getByRole('button', { name: 'Send', exact: true })
@@ -1443,9 +1497,7 @@ test("picking an HTML file leaves a send's error in place", async ({
     mimeType: 'text/html',
     buffer: Buffer.from('<p>news</p>'),
   })
-  await expect(dialog.getByTestId('html-message')).toHaveText(
-    'HTML message: news.html'
-  )
+  await expect(formatOption(dialog, 'HTML email')).toBeChecked()
   await expect(refused).toContainText('too many recipients')
   await context.close()
 })

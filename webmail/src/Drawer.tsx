@@ -10,9 +10,14 @@ import { useRef, type ReactNode } from 'react'
 import { useModal } from './modal'
 
 // The ☰ of the page shown, as the one the drawer was opened from left with
-// its page
+// its page; wider than a phone, where there is no ☰, the navigation's own
+// toggle
 export const focusMenu = () =>
-  document.querySelector<HTMLElement>('.appbar [aria-label="Menu"]')?.focus()
+  document
+    .querySelector<HTMLElement>(
+      '.appbar [aria-label="Menu"], nav.navigation .fold'
+    )
+    ?.focus()
 
 export function Drawer({
   onClose,

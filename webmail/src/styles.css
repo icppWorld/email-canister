@@ -194,7 +194,7 @@ input[type='checkbox'] {
       1fr
     );
 }
-/* Folded by ☰: a rail of the folders' icons */
+/* Folded by its ‹: a rail of the folders' icons */
 .app.railed {
   grid-template: 'nav head' auto 'nav notices' auto 'nav main' 1fr / 64px minmax(
       0,
@@ -941,6 +941,68 @@ iframe.body {
   flex-direction: column;
   gap: 6px;
   padding: 14px;
+}
+/* What compose sends: the text or an HTML email, as two segments of one
+   control, and in HTML its Preview and Open an HTML file… */
+.compose-format {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin-top: 4px;
+}
+.segmented {
+  display: inline-flex;
+  margin-right: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.segmented label {
+  display: flex;
+  align-items: center;
+  padding: 4px 12px;
+  cursor: pointer;
+  color: var(--ink-muted);
+}
+.segmented label + label {
+  border-left: 1px solid var(--border-strong);
+}
+/* The radio itself is not shown: its segment is */
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.segmented label:has(input:checked) {
+  background: var(--selected);
+  color: var(--ink);
+  font-weight: 600;
+}
+.segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.segmented label:has(input:disabled) {
+  cursor: default;
+}
+/* A button with its name beside its icon */
+button.text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-weight: 400;
+}
+button.text-button[aria-pressed='true'] {
+  background: var(--selected);
+}
+/* An HTML email's source, as written */
+.dialog textarea.html-source {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
 }
 /* The files attached, each with its Remove */
 .attached,
@@ -1849,6 +1911,7 @@ dialog.event-dialog::backdrop {
    along the top lies on it with no surface of its own. A photo covers its
    area; a logo is shown whole in the middle, on the brand's muted surface. */
 .app.wallpaper {
+  position: relative;
   isolation: isolate;
   /* The panel's surface, and an unread row's over it: enough of the surface
      that the picture shows through only faintly */
@@ -1869,10 +1932,22 @@ dialog.event-dialog::backdrop {
   --wall-ink: #111;
   --wall-halo: rgb(255 255 255 / 70%);
 }
+/* The picture's layer takes no cell of its own: placed in the grid's area
+   below the bar, which is its box, from there to the bottom */
 .app.wallpaper::before {
   content: '';
+  position: absolute;
+  inset: 0;
+  grid-column: main;
+  grid-row: notices-start / main-end;
   z-index: -1;
   background: var(--wallpaper-light) center / cover no-repeat;
+}
+.app.wallpaper.contain::before {
+  padding: 5vh 5vw;
+  background-color: var(--surface-muted);
+  background-size: contain;
+  background-origin: content-box;
 }
 /* The dark picture in the dark theme: the member's choice (theme.ts), or
    the system's without one */
@@ -1887,12 +1962,14 @@ dialog.event-dialog::backdrop {
 /* A download's progress and error lie on a panel of their own, as the page
    does, so the error keeps its colour on any picture */
 .app.wallpaper .notices > p {
+  margin: 12px 12px 0;
   border: 0;
   border-radius: 16px;
   background: var(--panel);
   box-shadow: 0 1px 3px rgb(0 0 0 / 15%);
 }
 .app.wallpaper .content {
+  margin: 12px;
   border-radius: 16px;
   /* No overflow of its own: the menus in the page reach past its edge */
   background: var(--panel);
@@ -1914,26 +1991,7 @@ dialog.event-dialog::backdrop {
 .app.wallpaper li.message-row:has(.message[aria-current='true']) {
   background: var(--selected);
 }
-/* Wider than a phone: the picture is the page's grid cell, from below the
-   bar to the bottom */
-@media (min-width: 761px) {
-  .app.wallpaper::before {
-    grid-column: main;
-    grid-row: notices-start / main-end;
-  }
-  .app.wallpaper.contain::before {
-    padding: 5vh 5vw;
-    background-color: var(--surface-muted);
-    background-size: contain;
-    background-origin: content-box;
-  }
-  .app.wallpaper .notices > p {
-    margin: 12px 12px 0;
-  }
-  .app.wallpaper .content {
-    margin: 12px;
-  }
-}
+/* On a phone, the picture fills the window, fixed to it */
 @media (max-width: 760px) {
   .app.wallpaper::before {
     position: fixed;
@@ -1944,7 +2002,8 @@ dialog.event-dialog::backdrop {
   }
   .app.wallpaper.contain::before {
     inset: 10vh 10vw;
-    background-size: contain;
+    padding: 0;
+    background-color: transparent;
   }
   .app.wallpaper .app-head .appbar {
     background: transparent;

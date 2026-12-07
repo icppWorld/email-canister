@@ -217,7 +217,6 @@ test('the navigation, beside the page, holds the folders, with the account at it
     exact: true,
   })
   await expect(collapse).toHaveAttribute('title', 'Collapse side panel')
-  await expect(collapse).toHaveAttribute('aria-expanded', 'true')
   await collapse.click()
   await expect(navigation).toHaveCount(0)
   await expect(drawer(page)).toHaveCount(0)
@@ -227,7 +226,6 @@ test('the navigation, beside the page, holds the folders, with the account at it
     exact: true,
   })
   await expect(expand).toBeFocused()
-  await expect(expand).toHaveAttribute('aria-expanded', 'false')
   await page.keyboard.press('Enter')
   await expect(navigation).toBeVisible()
   await expect(rail(page)).toHaveCount(0)
