@@ -52,11 +52,12 @@ let writes: Promise<void> = Promise.resolve()
 // way to change it: shown at once, then stored. This browser keeps a copy,
 // shown until the stored choice is read, and kept when it cannot be. The
 // promise fails when the choice could not be stored; the lists follow it
-// until the next load.
+// until the next load. Whether the stored choice was read, or could not be:
+// a change made before would keep this browser's copy of the other side.
 export function useSwipes(
   backend: Backend | null,
   principal: string | undefined
-): [Swipes, (next: Swipes) => Promise<void>] {
+): [Swipes, (next: Swipes) => Promise<void>, boolean] {
   const key = principal ? `swipes:${principal}` : null
   const copy = useCallback(() => {
     try {
@@ -68,6 +69,7 @@ export function useSwipes(
   }, [key])
   const [swipes, setSwipes] = useState(copy)
   useEffect(() => setSwipes(copy()), [copy])
+  const [readFrom, setReadFrom] = useState<Backend | null>(null)
   useEffect(() => {
     if (!backend) return
     let live = true
@@ -83,6 +85,9 @@ export function useSwipes(
         },
         () => {} // this browser's copy stays
       )
+      .finally(() => {
+        if (live) setReadFrom(backend)
+      })
     return () => {
       live = false
     }
@@ -104,15 +109,17 @@ export function useSwipes(
     },
     [backend, key]
   )
-  return [swipes, choose]
+  return [swipes, choose, !backend || readFrom === backend]
 }
 
 export function SwipeDialog({
   swipes,
+  ready,
   onChoose,
   onClose,
 }: {
   swipes: Swipes
+  ready: boolean // the stored choice is read: until then, no change
   onChoose: (next: Swipes) => void
   onClose: () => void
 }) {
@@ -124,6 +131,7 @@ export function SwipeDialog({
       {label}
       <select
         value={swipes[key]}
+        disabled={!ready}
         onChange={(e) =>
           onChoose({ ...swipes, [key]: e.target.value as SwipeChoice })
         }

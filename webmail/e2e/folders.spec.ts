@@ -2362,6 +2362,16 @@ test('Swipe actions… in the account menu sets what each side does, Keep for ev
 }) => {
   deliver({ subject: 'Chosen whimbrel', body: '<p>A whimbrel.</p>' })
   await waitDrained()
+  const alice = await asAlice()
+  // The defaults again whatever happens, as the other tests expect
+  try {
+    await chooseSwipes(browser)
+  } finally {
+    await alice.mail_swipes_set({ left: 0n, right: 1n })
+  }
+})
+
+async function chooseSwipes(browser: Browser) {
   const { context, page } = await signedInTouch(browser)
   await accountItem(page, 'Swipe actions…')
   const dialog = page.getByRole('dialog', { name: 'Swipe actions' })
@@ -2419,22 +2429,31 @@ test('Swipe actions… in the account menu sets what each side does, Keep for ev
     })
     .toEqual([2n, 4n])
   await context.close()
+  // Until the stored choice is read, which this browser's copy, the
+  // defaults, stands in for, nothing can be changed: a change would store
+  // the copy's other side
   const other = await signedInTouch(browser)
+  const reading = await hold(other.page, 'mail_swipes')
+  await other.page.reload()
+  await reading.seen
   await accountItem(other.page, 'Swipe actions…')
   const again = other.page.getByRole('dialog', { name: 'Swipe actions' })
+  await expect(again.getByLabel('Swipe left')).toBeDisabled()
+  await expect(again.getByLabel('Swipe right')).toBeDisabled()
+  reading.release()
+  await expect(again.getByLabel('Swipe left')).toBeEnabled()
   await expect(again.getByLabel('Swipe left')).toHaveValue('keep')
   await expect(again.getByLabel('Swipe right')).toHaveValue('none')
-  // The defaults again, as the other tests expect
-  await again.getByLabel('Swipe left').selectOption('trash')
-  await again.getByLabel('Swipe right').selectOption('spam')
+  // A side changed keeps the other's stored choice
+  await again.getByLabel('Swipe left').selectOption('read')
   await expect
     .poll(async () => {
       const kept = await alice.mail_swipes()
       return [kept.left, kept.right]
     })
-    .toEqual([0n, 1n])
+    .toEqual([3n, 4n])
   await other.context.close()
-})
+}
 
 test("an Inbox row's hover actions are Delete, Spam, Keep for ever, which shows when it is on, and Mark read; a Spam row's are Not spam and Delete forever", async ({
   browser,
