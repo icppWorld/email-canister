@@ -2244,6 +2244,19 @@ test('on a touch screen a swipe left moves a message to Trash and a swipe right 
   await undo(page)
   await expect(messageRow(page, 'Swiped sanderling')).toHaveCount(1)
 
+  // Held to the right: the amber strip of Spam, edge to edge, with none of
+  // a warning notice's frame
+  const liftSkua = await swipeRow(page, 'Swiped skua', 0.25, { hold: true })
+  const amber = page
+    .locator('li.message-row', { hasText: 'Swiped skua' })
+    .locator('.swipe-strip')
+  await expect(amber).toHaveText('Spam')
+  await expect(amber).toHaveCSS('background-color', 'rgb(242, 166, 0)')
+  await expect(amber).toHaveCSS('border-top-width', '0px')
+  await expect(amber).toHaveCSS('border-radius', '0px')
+  await liftSkua()
+  await expect(amber).toHaveCount(0)
+
   // To the right: Spam, which blocks the sender, and Undo takes back both
   await swipeRow(page, 'Swiped skua', 0.6)
   await expect(note.locator('span')).toHaveText(
