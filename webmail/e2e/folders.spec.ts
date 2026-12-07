@@ -2174,16 +2174,6 @@ test('a Delete while a Keep is under way, then Undo, keeps the mail again', asyn
 const signedInTouch = (browser: Browser) =>
   signedIn(browser, USER_A, { hasTouch: true })
 
-// Searched, and shown: until the search returns, the list shows the
-// Inbox's other mail, which the found mail then replaces, a swipe under
-// way with it
-async function searchOnly(page: Page, query: string, count: number) {
-  await search(page, query)
-  const rows = page.locator('button.message')
-  await expect(rows).toHaveCount(count)
-  await expect(rows.filter({ hasNotText: query })).toHaveCount(0)
-}
-
 const face = (page: Page, text: string) =>
   page.locator('li.message-row', { hasText: text }).locator('.row-face')
 
@@ -2199,7 +2189,7 @@ test('on a touch screen a swipe left moves a message to Trash and a swipe right 
   await waitDrained()
   const { context, page } = await signedInTouch(browser)
   const dialogs = answer(page)
-  await searchOnly(page, 'Swiped', 2)
+  await searchShows(page, 'Swiped', 'Swiped', 2)
 
   // Held part way: the row follows the finger over the red strip of Delete, to Trash
   const lift = await swipeRow(page, 'Swiped sanderling', -0.25, { hold: true })
@@ -2245,7 +2235,7 @@ test('on a touch screen a swipe left moves a message to Trash and a swipe right 
   )
 
   // Past 40%: to Trash, with Undo
-  await search(page, 'Swiped')
+  await searchShows(page, 'Swiped', 'Swiped', 2)
   await swipeRow(page, 'Swiped sanderling', -0.6)
   const note = page.getByTestId('toast')
   await expect(note.locator('span')).toHaveText('Message moved to Trash')
@@ -2336,7 +2326,7 @@ test('on a touch screen a swipe right in Spam is Not spam, Trash has no swipes, 
 
   // With a box ticked, a swipe moves nothing
   await folder(page, 'Inbox')
-  await searchOnly(page, 'Swiped ticked', 1)
+  await searchShows(page, 'Swiped ticked', 'Swiped ticked', 1)
   await rowBox(page, 'Swiped ticked eider').check()
   await swipeRow(page, 'Swiped ticked eider', -0.6)
   await expect(messageRow(page, 'Swiped ticked eider')).toHaveCount(1)
@@ -2388,7 +2378,7 @@ test('Swipe actions… in the account menu sets what each side does, Keep for ev
   await dialog.getByRole('button', { name: 'Close' }).click()
   await expect(dialog).toHaveCount(0)
 
-  await searchOnly(page, 'Chosen whimbrel', 1)
+  await searchShows(page, 'Chosen whimbrel', 'Chosen whimbrel', 1)
   // Left keeps it for ever, and the row stays
   await swipeRow(page, 'Chosen whimbrel', -0.6)
   await expect(messageRow(page, 'Chosen whimbrel')).toHaveCount(1)
@@ -2439,7 +2429,7 @@ test("an Inbox row's hover actions are Delete, Spam, Keep for ever, which shows 
   })
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
-  await search(page, 'Hovered gadwall')
+  await searchShows(page, 'Hovered gadwall', 'Hovered gadwall', 1)
   const row = page.locator('li.message-row', { hasText: 'Hovered gadwall' })
   // Not clipped, unless swiped: a focus ring reaches past the row
   await expect(row).toHaveCSS('overflow', 'visible')
