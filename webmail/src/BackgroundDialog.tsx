@@ -38,8 +38,7 @@ export function BackgroundDialog({
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   // Opened from the ☰ drawer, which closed as it did, the focus goes to ☰,
-  // or wider than a phone, should its opener be gone, to the navigation's
-  // toggle
+  // or wider than a phone, should its opener be gone, to the account menu
   useModal(box, focusMenu)
   // The focus on the choice in use, after the dialog focused its first button
   const chosen = useRef<HTMLButtonElement>(null)

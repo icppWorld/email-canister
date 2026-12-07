@@ -1352,9 +1352,21 @@ test('the switch above the message sends the text or the HTML email pasted as it
   await expect(formatOption(dialog, 'Text')).toBeChecked()
   await expect(open).toHaveCount(0)
   await text.fill('The text, kept aside')
-  // HTML email: its source pasted, its file opened from its own button
+  // HTML email: its source pasted, its file opened from its own button.
+  // With no source yet, nothing is sent or previewed: the text stays aside,
+  // not sent as an empty message
   await formatOption(dialog, 'HTML email').check()
   await expect(text).toHaveCount(0)
+  await expect(
+    dialog.getByRole('button', { name: 'Send', exact: true })
+  ).toBeDisabled()
+  await expect(
+    dialog.getByRole('button', { name: 'Preview', exact: true })
+  ).toBeDisabled()
+  await source.fill('  \n ')
+  await expect(
+    dialog.getByRole('button', { name: 'Send', exact: true })
+  ).toBeDisabled()
   const html = '<h1 class="news">December news</h1>'
   await source.fill(html)
   const chooser = page.waitForEvent('filechooser')

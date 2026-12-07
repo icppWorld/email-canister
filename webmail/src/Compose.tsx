@@ -132,9 +132,13 @@ export function Compose({
   const bodySize = useMemo(() => jsonSize(htmlBody), [htmlBody])
   // Shown the way the reader shows it, in its sandboxed frame, with its
   // images: it is the sender's own
+  // An HTML email with no source yet has nothing to send or preview: its
+  // box stays, for the source to be pasted, and Send waits
+  const noHtml = format === 'html' && html.trim() === ''
   const framed = useMemo(
-    () => (format === 'html' && preview ? frameBody(htmlBody, []) : null),
-    [format, preview, htmlBody]
+    () =>
+      format === 'html' && preview && !noHtml ? frameBody(htmlBody, []) : null,
+    [format, preview, noHtml, htmlBody]
   )
   const total =
     files.reduce((sum, f) => sum + encodedSize(f), 0) +
@@ -291,7 +295,8 @@ export function Compose({
                 <button
                   type="button"
                   className="text-button"
-                  aria-pressed={preview}
+                  aria-pressed={preview && !noHtml}
+                  disabled={noHtml}
                   onClick={() => setPreview(!preview)}
                 >
                   <Icon name="show" />
@@ -448,7 +453,7 @@ export function Compose({
               label={sending ? 'Sending…' : 'Send'}
               icon="send"
               onClick={send}
-              disabled={sending || tooLarge || reading}
+              disabled={sending || tooLarge || reading || noHtml}
             />
             <IconButton
               label="Attach"
