@@ -2300,9 +2300,13 @@ test('on a touch screen a swipe right in Spam is Not spam, Trash has no swipes, 
   )
   await rowBox(page, 'Swiped ticked eider').uncheck()
 
-  // Trash: none either
-  await search(page, 'Swiped trashed')
-  await rowAction(page, 'Swiped trashed eider', 'Delete')
+  // Trash: none either. A touch screen shows no hover actions, so the move
+  // is made from the test.
+  await alice.mail_move(
+    'alice',
+    [await uidOf(alice, 'alice', 'Swiped trashed eider')],
+    FOLDER_TRASH
+  )
   await folder(page, 'Trash')
   await expect(messageRow(page, 'Swiped trashed eider')).toHaveCount(1)
   await swipeRow(page, 'Swiped trashed eider', -0.6)

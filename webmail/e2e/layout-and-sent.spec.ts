@@ -132,6 +132,7 @@ test('the navigation, beside the page, holds the folders, with the account at it
     /^[\d.]+ [KMG]?B of [\d.]+ [KMG]B used$/,
     EXPORT,
     'Background…',
+    'Swipe actions…',
     // The theme's three options
     /^System\s*Light\s*Dark$/,
     /^Webmail v\d/,
@@ -2806,9 +2807,11 @@ test("a Sent row's hover actions are Delete and Keep for ever, and on a touch sc
   const shrikeOne = (
     await box.mail_outbox_list('shrike', { cursor: [], limit: 10n })
   ).items.find((m) => m.subject === 'Shrike 1')!.id
-  const { context, page } = await signedIn(browser, SHRIKE, { hasTouch: true })
+  // A pointer that hovers first: a touch screen shows no hover actions
+  const mouse = await signedIn(browser, SHRIKE)
+  let page = mouse.page
   await folder(page, 'Sent')
-  const sent = page.getByRole('region', { name: 'Sent mail' })
+  let sent = page.getByRole('region', { name: 'Sent mail' })
   await expect(sent.getByRole('listitem')).toHaveCount(2)
   const row = sent.locator('li.message-row', { hasText: 'Shrike 1' })
   await messageRow(page, 'Shrike 1').hover()
@@ -2840,9 +2843,18 @@ test("a Sent row's hover actions are Delete and Keep for ever, and on a touch sc
     (await box.mail_outbox_list('shrike', { cursor: [], limit: 10n })).items
       .filter((m) => m.kept)
       .map((m) => m.subject)
-  expect(await kept()).toEqual(['Shrike 1'])
+  // Between the lagging replies' own changes
+  await expect.poll(kept).toEqual(['Shrike 1'])
+  await mouse.context.close()
 
-  // Spam is no choice in Sent: a swipe right moves nothing
+  // A touch screen. Spam is no choice in Sent: a swipe right moves nothing.
+  const { context, page: touched } = await signedIn(browser, SHRIKE, {
+    hasTouch: true,
+  })
+  page = touched
+  await folder(page, 'Sent')
+  sent = page.getByRole('region', { name: 'Sent mail' })
+  await expect(sent.getByRole('listitem')).toHaveCount(2)
   await swipeRow(page, 'Shrike 2', 0.6)
   await expect(sent.getByRole('listitem')).toHaveCount(2)
   // Left: asked first, and a No keeps it
