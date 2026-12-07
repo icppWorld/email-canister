@@ -89,7 +89,7 @@ test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(() => freshBackend())
 
-test('the navigation, beside the page, holds the folders, with the account at its foot, and ☰ folds it to a rail of folder icons and back', async ({
+test('the navigation, beside the page, holds the folders, with the account at its foot, and its ‹ folds it to a rail of folder icons, whose › opens it again', async ({
   browser,
 }) => {
   const { context, page } = await signedIn(browser, USER_A)
@@ -239,7 +239,8 @@ test('the navigation, beside the page, holds the folders, with the account at it
     admin.page.getByRole('heading', { name: 'Administration' })
   ).toBeVisible()
   const adminNav = nav(admin.page)
-  await expect(adminNav.getByRole('button')).toHaveText(['Admin'])
+  // Its ‹, an icon with no text, and Admin
+  await expect(adminNav.getByRole('button')).toHaveText(['', 'Admin'])
   await accountSummary(adminNav).click()
   await expect(account(adminNav).getByRole('button')).toHaveText(['Sign out'])
   await expect(account(adminNav)).not.toContainText('used')
@@ -862,6 +863,20 @@ test('on a touch screen the row box and star are large enough to tap', async ({
     if (!box) throw new Error('no field')
     expect(box.height).toBeGreaterThanOrEqual(44)
   }
+  // The Text | HTML email switch, each radio covering its segment, and the
+  // HTML email's buttons with their names
+  await window.getByRole('radio', { name: 'HTML email', exact: true }).check()
+  for (const target of [
+    window.getByRole('radio', { name: 'Text', exact: true }),
+    window.getByRole('radio', { name: 'HTML email', exact: true }),
+    window.getByRole('button', { name: 'Preview', exact: true }),
+    window.getByRole('button', { name: 'Open an HTML file…', exact: true }),
+  ]) {
+    const box = await target.boundingBox()
+    if (!box) throw new Error('no switch or button')
+    expect(box.height).toBeGreaterThanOrEqual(44)
+  }
+  await window.getByRole('radio', { name: 'Text', exact: true }).check()
   await window.getByRole('button', { name: 'Minimise' }).click()
   const restore = await window
     .getByRole('button', { name: 'Restore' })
