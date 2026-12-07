@@ -42,11 +42,20 @@ const choiceOf = (n: bigint): unknown => SWIPE_CHOICES[Number(n)]?.[0]
 const numberOf = (choice: SwipeChoice) =>
   BigInt(SWIPE_CHOICES.findIndex(([value]) => value === choice))
 
-// The choices made in this page and their writes, one after another: a read
-// of the stored choice waits for the writes before it, and gives way to a
-// choice made since it started
-let made = 0
-let writes: Promise<void> = Promise.resolve()
+// Each member's choices made in this page and their writes, one after
+// another: a read of the stored choice waits for that member's writes before
+// it, and gives way to a choice made since it started. Another member's
+// pending write holds nothing up.
+const queues = new Map<string, { made: number; writes: Promise<void> }>()
+const queueOf = (key: string | null) => {
+  const name = key ?? ''
+  let queue = queues.get(name)
+  if (!queue) {
+    queue = { made: 0, writes: Promise.resolve() }
+    queues.set(name, queue)
+  }
+  return queue
+}
 
 // The signed-in member's choice, which the canister keeps for them, and the
 // way to change it: shown at once, then stored. This browser keeps a copy,
@@ -84,12 +93,13 @@ export function useSwipes(
   useEffect(() => {
     if (!backend) return
     let live = true
-    const before = made
-    writes
+    const queue = queueOf(key)
+    const before = queue.made
+    queue.writes
       .then(() => backend.mail_swipes())
       .then((read): SwipesRead => {
         // A choice made since is the one shown and kept
-        if (!live || made !== before) return 'read'
+        if (!live || queue.made !== before) return 'read'
         const chosen = swipesOf(choiceOf(read.left), choiceOf(read.right))
         setSwipes(chosen)
         if (key) store(key, JSON.stringify(chosen))
@@ -106,17 +116,18 @@ export function useSwipes(
   }, [backend, key, attempt])
   const choose = useCallback(
     (next: Swipes) => {
-      made += 1
+      const queue = queueOf(key)
+      queue.made += 1
       setSwipes(next)
       if (key) store(key, JSON.stringify(next))
       if (!backend) return Promise.resolve()
-      const saved = writes.then(() =>
+      const saved = queue.writes.then(() =>
         backend.mail_swipes_set({
           left: numberOf(next.left),
           right: numberOf(next.right),
         })
       )
-      writes = saved.catch(() => {})
+      queue.writes = saved.catch(() => {})
       return saved
     },
     [backend, key]

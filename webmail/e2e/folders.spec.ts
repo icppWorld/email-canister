@@ -57,6 +57,7 @@ import {
   uidOf,
   undo,
   USER_A,
+  USER_B,
   waitDrained,
   watch,
 } from './support'
@@ -2372,6 +2373,34 @@ test('Swipe actions… in the account menu sets what each side does, Keep for ev
   }
 })
 
+test("Swipe actions… reads the next member's choice while the last member's change is still being stored", async ({
+  browser,
+}) => {
+  const alice = await asAlice()
+  const { context, page } = await signedInTouch(browser)
+  const dialog = page.getByRole('dialog', { name: 'Swipe actions' })
+  const storing = await hold(page, 'mail_swipes_set')
+  try {
+    await accountItem(page, 'Swipe actions…')
+    await expect(dialog.getByLabel('Swipe left')).toBeEnabled()
+    await dialog.getByLabel('Swipe left').selectOption('read')
+    await storing.seen
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await signOut(page)
+    await signInAgain(page, USER_B)
+    await expect(page.getByTestId('address')).toHaveText(`bob@${DOMAIN}`)
+    await accountItem(page, 'Swipe actions…')
+    await expect(dialog.getByLabel('Swipe left')).toBeEnabled()
+    await expect(dialog.getByLabel('Swipe left')).toHaveValue('trash')
+    await expect(dialog.getByLabel('Swipe right')).toHaveValue('spam')
+  } finally {
+    storing.release()
+    await context.close()
+    // The defaults again whatever happens, as the other tests expect
+    await alice.mail_swipes_set({ left: 0n, right: 1n })
+  }
+})
+
 async function chooseSwipes(browser: Browser) {
   const { context, page } = await signedInTouch(browser)
   await accountItem(page, 'Swipe actions…')
@@ -2546,6 +2575,10 @@ test("an Inbox row's hover actions are Delete, Spam, Keep for ever, which shows 
   ).resolves.toEqual(['Not spam', 'Delete forever'])
   await rowAction(page, 'Hovered gadwall', 'Not spam')
   await expect(messageRow(page, 'Hovered gadwall')).toHaveCount(0)
+  // The row leaves before the unblock lands; the toast says it has
+  await expect(page.getByTestId('toast').locator('span')).toHaveText(
+    'Message moved to the Inbox and gadwall@sender.example unblocked'
+  )
   const alice = await asAlice()
   expect(await blockedAddresses(alice)).not.toContain('gadwall@sender.example')
   await context.close()
