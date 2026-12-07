@@ -2455,7 +2455,7 @@ async function chooseSwipes(browser: Browser) {
   await other.page.reload()
   await accountItem(other.page, 'Swipe actions…')
   await expect(again.getByRole('alert')).toHaveText(
-    'Your choice could not be read. Reload the page to change it.'
+    'Your choice could not be read, so it cannot be changed now. Try again later.'
   )
   await expect(again.getByLabel('Swipe left')).toBeDisabled()
   await expect(again.getByLabel('Swipe left')).toHaveValue('trash')

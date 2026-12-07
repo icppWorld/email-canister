@@ -84,17 +84,16 @@ export function useSwipes(
     const before = made
     writes
       .then(() => backend.mail_swipes())
-      .then(
-        (read): SwipesRead => {
-          // A choice made since is the one shown and kept
-          if (!live || made !== before) return 'read'
-          const chosen = swipesOf(choiceOf(read.left), choiceOf(read.right))
-          setSwipes(chosen)
-          if (key) store(key, JSON.stringify(chosen))
-          return 'read' as const
-        },
-        () => 'failed' as const // this browser's copy stays
-      )
+      .then((read): SwipesRead => {
+        // A choice made since is the one shown and kept
+        if (!live || made !== before) return 'read'
+        const chosen = swipesOf(choiceOf(read.left), choiceOf(read.right))
+        setSwipes(chosen)
+        if (key) store(key, JSON.stringify(chosen))
+        return 'read'
+      })
+      // Also a reply that is no answer: this browser's copy stays
+      .catch((): SwipesRead => 'failed')
       .then((read) => {
         if (live) setEnded({ backend, key, read })
       })
@@ -199,7 +198,8 @@ export function SwipeDialog({
         )}
         {ready === 'failed' && (
           <p className="error" role="alert">
-            Your choice could not be read. Reload the page to change it.
+            Your choice could not be read, so it cannot be changed now. Try
+            again later.
           </p>
         )}
         {side('left', 'Swipe left')}
