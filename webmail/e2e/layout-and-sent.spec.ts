@@ -206,17 +206,32 @@ test('the navigation, beside the page, holds the folders, with the account at it
   ).toBeVisible()
   await expect(navigation).toBeVisible()
   await expect(drawer(page)).toHaveCount(0)
-  // ☰ folds it to the rail and back, with no drawer over the page
-  const menuButton = page.getByRole('button', { name: 'Menu', exact: true })
-  await expect(menuButton).toHaveAttribute('aria-expanded', 'true')
-  await menuButton.click()
+  // No ☰ in the bar beside it: its own ‹ folds it to the rail, whose ›
+  // opens it again, with no drawer over the page; the focus goes from one
+  // to the other
+  await expect(
+    page.getByRole('button', { name: 'Menu', exact: true })
+  ).toHaveCount(0)
+  const collapse = navigation.getByRole('button', {
+    name: 'Collapse side panel',
+    exact: true,
+  })
+  await expect(collapse).toHaveAttribute('title', 'Collapse side panel')
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true')
+  await collapse.click()
   await expect(navigation).toHaveCount(0)
-  await expect(menuButton).toHaveAttribute('aria-expanded', 'false')
   await expect(drawer(page)).toHaveCount(0)
   await expect(rail(page)).toBeVisible()
-  await menuButton.click()
+  const expand = rail(page).getByRole('button', {
+    name: 'Expand side panel',
+    exact: true,
+  })
+  await expect(expand).toBeFocused()
+  await expect(expand).toHaveAttribute('aria-expanded', 'false')
+  await page.keyboard.press('Enter')
   await expect(navigation).toBeVisible()
   await expect(rail(page)).toHaveCount(0)
+  await expect(collapse).toBeFocused()
   await context.close()
 
   // A controller with no mailbox has Admin there, and an account with Sign
@@ -232,8 +247,11 @@ test('the navigation, beside the page, holds the folders, with the account at it
   await expect(account(adminNav)).not.toContainText('used')
   await admin.page.keyboard.press('Escape')
   // Folded, its rail holds Admin and the account
-  await admin.page.getByRole('button', { name: 'Menu', exact: true }).click()
-  await expect(rail(admin.page).getByRole('button')).toHaveCount(1)
+  await admin.page
+    .getByRole('button', { name: 'Collapse side panel', exact: true })
+    .click()
+  // Its › and Admin
+  await expect(rail(admin.page).getByRole('button')).toHaveCount(2)
   await expect(
     rail(admin.page).getByRole('button', { name: 'Admin', exact: true })
   ).toHaveAttribute('aria-current', 'true')
@@ -248,9 +266,10 @@ test('folded, the navigation is a rail of folder icons beside the page, never ov
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
   await expect(page.getByTestId('address')).toHaveText(`alice@${DOMAIN}`)
-  const menuButton = page.getByRole('button', { name: 'Menu', exact: true })
   await navItem(page, 'Sent')
-  await menuButton.click()
+  await page
+    .getByRole('button', { name: 'Collapse side panel', exact: true })
+    .click()
   await expect(nav(page)).toHaveCount(0)
   // Beside the page, not over it: the list starts where the rail ends
   const folders = rail(page)
@@ -288,7 +307,7 @@ test('folded, the navigation is a rail of folder icons beside the page, never ov
     await expect.poll(() => tint(button)).toBe(selected)
   }
   await page.mouse.move(600, 400)
-  // ☰ never opens a drawer over the page wider than a phone
+  // No drawer over the page wider than a phone
   await expect(drawer(page)).toHaveCount(0)
 
   // Kept in this browser
@@ -296,7 +315,9 @@ test('folded, the navigation is a rail of folder icons beside the page, never ov
   await expect(page.getByTestId('address')).toHaveText(`alice@${DOMAIN}`)
   await expect(rail(page)).toBeVisible()
   await expect(nav(page)).toHaveCount(0)
-  await menuButton.click()
+  await rail(page)
+    .getByRole('button', { name: 'Expand side panel', exact: true })
+    .click()
   await expect(nav(page)).toBeVisible()
   await page.reload()
   await expect(nav(page)).toBeVisible()
@@ -309,7 +330,7 @@ test('folded, the navigation is a rail of folder icons beside the page, never ov
   await context.close()
 })
 
-test("at a wider width the list's bar spans the reader too, a ticked box makes it the selection bar, which keeps ☰, and its ✕ unticks them all", async ({
+test("at a wider width the list's bar spans the reader too, a ticked box makes it the selection bar, which stays as the navigation folds, and its ✕ unticks them all", async ({
   browser,
 }) => {
   for (const n of [1, 2]) {
@@ -334,11 +355,14 @@ test("at a wider width the list's bar spans the reader too, a ticked box makes i
   await expect(bar).toContainText('1 selected')
   // The box keeps the focus, for the next one
   await expect(box).toBeFocused()
-  // ☰ stays in the bar: it folds the navigation away and back
-  const menuButton = bar.getByRole('button', { name: 'Menu', exact: true })
-  await menuButton.click()
+  // The navigation folds away and back, and the selection stays
+  await nav(page)
+    .getByRole('button', { name: 'Collapse side panel', exact: true })
+    .click()
   await expect(nav(page)).toHaveCount(0)
-  await menuButton.click()
+  await rail(page)
+    .getByRole('button', { name: 'Expand side panel', exact: true })
+    .click()
   await expect(nav(page)).toBeVisible()
   await expect(bar).toContainText('1 selected')
   // Every action is in the bar, where there is room

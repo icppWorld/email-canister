@@ -1,9 +1,9 @@
-// Each page's bar along the top: ☰ for the navigation, which opens the
-// drawer (Drawer.tsx) at phone width, or folds the one beside the page to its
-// rail of folder icons and back, then the page's
-// title over the open mailbox's address, then the page's own actions. A mode,
-// such as selecting messages, puts its own title in their place, and its own
-// button after ☰, or in ☰'s place at phone width where room is short; or, as
+// Each page's bar along the top: at phone width ☰, which opens the
+// navigation's drawer (Drawer.tsx), then the page's title over the open
+// mailbox's address, then the page's own actions. Wider, the navigation is
+// beside the page, with its own toggle, and the bar has no ☰. A mode, such as
+// selecting messages, puts its own title in their place, and its own button
+// first, in ☰'s place at phone width; or, as
 // the search field does at phone width, it takes the whole bar. Every
 // bar is drawn in App's place for it, above the page, so a list's spans the
 // list and the reader beside it as any other page's does.
@@ -41,22 +41,14 @@ export const usePhone = mediaQueryHook('(max-width: 760px)')
 export const PageBar = createContext<{
   title: string
   address: string
-  menu: () => void // what ☰ does
-  expanded?: boolean // the navigation beside the page: open or folded
+  menu: () => void // what ☰ does: opens the drawer
   slot: HTMLElement | null // where the bar is drawn
 }>({ title: '', address: '', menu: () => {}, slot: null })
 
-// ☰, for the navigation
+// ☰, for the navigation's drawer
 function MenuButton() {
   const page = useContext(PageBar)
-  return (
-    <IconButton
-      label="Menu"
-      icon="menu"
-      aria-expanded={page.expanded}
-      onClick={page.menu}
-    />
-  )
+  return <IconButton label="Menu" icon="menu" onClick={page.menu} />
 }
 
 export function AppBar({
@@ -67,7 +59,7 @@ export function AppBar({
   ref,
   children,
 }: {
-  lead?: ReactNode // a mode's button: after ☰, or at phone width in its place
+  lead?: ReactNode // a mode's button: first, in ☰'s place at phone width
   title?: string // a mode's own, in place of the page's title and address
   bare?: boolean // only the children, with no ☰ or title
   label?: string // a mode's bar is a toolbar of that name
@@ -86,7 +78,7 @@ export function AppBar({
     >
       {!bare && (
         <>
-          {(lead === undefined || !phone) && <MenuButton />}
+          {phone && lead === undefined && <MenuButton />}
           {lead}
           <div className="appbar-title">
             <strong>{title ?? page.title}</strong>
