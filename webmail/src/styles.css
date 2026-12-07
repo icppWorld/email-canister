@@ -1932,20 +1932,19 @@ dialog.event-dialog::backdrop {
      that the picture shows through only faintly */
   --panel: color-mix(in srgb, var(--surface) 90%, transparent);
   --panel-row: color-mix(in srgb, var(--surface) 70%, transparent);
-  /* Text straight on the picture, with a halo that keeps it apart from the
-     picture's detail. Until the picture's tone is known, and for a logo on
-     the brand's surface, the brand's ink */
+  /* Text straight on the picture. Until the picture's tone is known, and
+     for a logo on the brand's surface, the brand's ink, with a halo that
+     keeps it apart from the picture's detail */
   --wall-ink: var(--ink);
   --wall-halo: var(--surface);
 }
-/* On a dark photo, white text; on a light one, black, whatever the scheme */
+/* On a dark photo, white text; on a light one, black, whatever the scheme,
+   with no halo: the text has its contrast */
 .app.wallpaper.on-dark {
   --wall-ink: #fff;
-  --wall-halo: rgb(0 0 0 / 55%);
 }
 .app.wallpaper.on-light {
   --wall-ink: #111;
-  --wall-halo: rgb(255 255 255 / 70%);
 }
 /* The picture's layer takes no cell of its own: placed in the grid's area
    below the bar, which is its box, from there to the bottom */
@@ -2033,6 +2032,12 @@ dialog.event-dialog::backdrop {
   }
   .app.wallpaper .app-head .appbar .icon {
     filter: drop-shadow(0 0 1.5px var(--wall-halo));
+  }
+  .app.wallpaper:is(.on-dark, .on-light) .app-head .appbar {
+    text-shadow: none;
+  }
+  .app.wallpaper:is(.on-dark, .on-light) .app-head .appbar .icon {
+    filter: none;
   }
   /* What has a surface of its own keeps the brand's ink and no halo: the
      search field and the menus */

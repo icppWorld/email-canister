@@ -926,6 +926,15 @@ test("each member's background is their own, kept as a smaller JPEG, and stays a
   // panel, not on the picture: it keeps the brand's ink, with no halo
   await page.setViewportSize(PHONE)
   await expect(app(page)).toHaveClass(/wallpaper cover on-dark/)
+  // White, with no halo around the text or the icons: it has its contrast
+  const bar = page.locator('.app-head .appbar')
+  expect(
+    await bar.evaluate((e) => [
+      getComputedStyle(e).color,
+      getComputedStyle(e).textShadow,
+      getComputedStyle(e.querySelector('.icon')!).filter,
+    ])
+  ).toEqual(['rgb(255, 255, 255)', 'none', 'none'])
   await phoneOpenMail(page, 'Wallpaper sanderling')
   const readerBar = page.locator('.reader > .toolbar.appbar')
   await expect(readerBar).toBeVisible()
