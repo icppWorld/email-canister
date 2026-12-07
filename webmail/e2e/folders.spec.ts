@@ -2174,6 +2174,16 @@ test('a Delete while a Keep is under way, then Undo, keeps the mail again', asyn
 const signedInTouch = (browser: Browser) =>
   signedIn(browser, USER_A, { hasTouch: true })
 
+// Searched, and shown: until the search returns, the list shows the
+// Inbox's other mail, which the found mail then replaces, a swipe under
+// way with it
+async function searchOnly(page: Page, query: string, count: number) {
+  await search(page, query)
+  const rows = page.locator('button.message')
+  await expect(rows).toHaveCount(count)
+  await expect(rows.filter({ hasNotText: query })).toHaveCount(0)
+}
+
 const face = (page: Page, text: string) =>
   page.locator('li.message-row', { hasText: text }).locator('.row-face')
 
@@ -2189,10 +2199,7 @@ test('on a touch screen a swipe left moves a message to Trash and a swipe right 
   await waitDrained()
   const { context, page } = await signedInTouch(browser)
   const dialogs = answer(page)
-  // Until the search returns, the list shows the Inbox, which it then
-  // replaces, a swipe under way with it
-  await search(page, 'Swiped')
-  await expect(page.locator('button.message')).toHaveCount(2)
+  await searchOnly(page, 'Swiped', 2)
 
   // Held part way: the row follows the finger over the red strip of Delete, to Trash
   const lift = await swipeRow(page, 'Swiped sanderling', -0.25, { hold: true })
@@ -2239,7 +2246,6 @@ test('on a touch screen a swipe left moves a message to Trash and a swipe right 
 
   // Past 40%: to Trash, with Undo
   await search(page, 'Swiped')
-  await expect(page.locator('button.message')).toHaveCount(2)
   await swipeRow(page, 'Swiped sanderling', -0.6)
   const note = page.getByTestId('toast')
   await expect(note.locator('span')).toHaveText('Message moved to Trash')
@@ -2382,8 +2388,7 @@ test('Swipe actions… in the account menu sets what each side does, Keep for ev
   await dialog.getByRole('button', { name: 'Close' }).click()
   await expect(dialog).toHaveCount(0)
 
-  await search(page, 'Chosen whimbrel')
-  await expect(page.locator('button.message')).toHaveCount(1)
+  await searchOnly(page, 'Chosen whimbrel', 1)
   // Left keeps it for ever, and the row stays
   await swipeRow(page, 'Chosen whimbrel', -0.6)
   await expect(messageRow(page, 'Chosen whimbrel')).toHaveCount(1)
