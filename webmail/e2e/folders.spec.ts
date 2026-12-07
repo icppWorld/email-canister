@@ -2455,11 +2455,19 @@ async function chooseSwipes(browser: Browser) {
   await other.page.reload()
   await accountItem(other.page, 'Swipe actions…')
   await expect(again.getByRole('alert')).toHaveText(
-    'Your choice could not be read, so it cannot be changed now. Try again later.'
+    'Your choice could not be read, so it cannot be changed now. Close this and open it again to try once more.'
   )
   await expect(again.getByLabel('Swipe left')).toBeDisabled()
   await expect(again.getByLabel('Swipe left')).toHaveValue('trash')
+  await expect(again.getByLabel('Swipe right')).toBeDisabled()
+  // Opened again, it reads the stored choice again
   await other.page.unroute('**/api/*/canister/*/*', refuse)
+  await again.getByRole('button', { name: 'Close' }).click()
+  await accountItem(other.page, 'Swipe actions…')
+  await expect(again.getByLabel('Swipe left')).toBeEnabled()
+  await expect(again.getByLabel('Swipe left')).toHaveValue('keep')
+  await expect(again.getByLabel('Swipe right')).toHaveValue('none')
+  await again.getByRole('button', { name: 'Close' }).click()
   const reading = await hold(other.page, 'mail_swipes')
   await fresh()
   await other.page.reload()

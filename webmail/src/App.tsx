@@ -509,7 +509,10 @@ export function App() {
   const back = useWallpaper(backgroundOf(backgroundChoice), phone)
   const [choosingBackground, setChoosingBackground] = useState(false)
   // What a swipe to each side does in a mail list, on a touch screen
-  const [swipes, chooseSwipes, swipesRead] = useSwipes(backend, principal)
+  const [swipes, chooseSwipes, swipesRead, readSwipesAgain] = useSwipes(
+    backend,
+    principal
+  )
   const [choosingSwipes, setChoosingSwipes] = useState(false)
   // Light, dark or as the system is set, which the person chooses too
   const [theme, chooseTheme] = useThemeChoice(backend)
@@ -757,7 +760,12 @@ export function App() {
         me.mailboxes.length > 0 ? () => setChoosingBackground(true) : undefined
       }
       onSwipes={
-        me.mailboxes.length > 0 ? () => setChoosingSwipes(true) : undefined
+        me.mailboxes.length > 0
+          ? () => {
+              readSwipesAgain() // after a read that failed
+              setChoosingSwipes(true)
+            }
+          : undefined
       }
       theme={theme}
       onTheme={

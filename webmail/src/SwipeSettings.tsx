@@ -60,7 +60,7 @@ export type SwipesRead = 'reading' | 'read' | 'failed'
 export function useSwipes(
   backend: Backend | null,
   principal: string | undefined
-): [Swipes, (next: Swipes) => Promise<void>, SwipesRead] {
+): [Swipes, (next: Swipes) => Promise<void>, SwipesRead, () => void] {
   const key = principal ? `swipes:${principal}` : null
   const copy = useCallback(() => {
     try {
@@ -72,10 +72,13 @@ export function useSwipes(
   }, [key])
   const [swipes, setSwipes] = useState(copy)
   useEffect(() => setSwipes(copy()), [copy])
+  // Each read again, after one that failed
+  const [attempt, setAttempt] = useState(0)
   // The last read's end, for the backend and member it was for
   const [ended, setEnded] = useState<{
     backend: Backend
     key: string | null
+    attempt: number
     read: SwipesRead
   } | null>(null)
   useEffect(() => {
@@ -95,12 +98,12 @@ export function useSwipes(
       // Also a reply that is no answer: this browser's copy stays
       .catch((): SwipesRead => 'failed')
       .then((read) => {
-        if (live) setEnded({ backend, key, read })
+        if (live) setEnded({ backend, key, attempt, read })
       })
     return () => {
       live = false
     }
-  }, [backend, key])
+  }, [backend, key, attempt])
   const choose = useCallback(
     (next: Swipes) => {
       made += 1
@@ -120,10 +123,16 @@ export function useSwipes(
   )
   const read: SwipesRead = !backend
     ? 'read'
-    : ended?.backend === backend && ended.key === key
+    : ended?.backend === backend &&
+        ended.key === key &&
+        ended.attempt === attempt
       ? ended.read
       : 'reading'
-  return [swipes, choose, read]
+  // Reads the stored choice again, when it could not be read
+  const retry = useCallback(() => {
+    if (read === 'failed') setAttempt((n) => n + 1)
+  }, [read])
+  return [swipes, choose, read, retry]
 }
 
 export function SwipeDialog({
@@ -198,8 +207,8 @@ export function SwipeDialog({
         )}
         {ready === 'failed' && (
           <p className="error" role="alert">
-            Your choice could not be read, so it cannot be changed now. Try
-            again later.
+            Your choice could not be read, so it cannot be changed now. Close
+            this and open it again to try once more.
           </p>
         )}
         {side('left', 'Swipe left')}
