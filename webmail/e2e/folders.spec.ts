@@ -2332,6 +2332,13 @@ test('Swipe actions… in the account menu sets what each side does, Keep for ev
   await expect(dialog.getByLabel('Swipe right')).toHaveValue('spam')
   await dialog.getByLabel('Swipe left').selectOption('keep')
   await dialog.getByLabel('Swipe right').selectOption('none')
+  // A choice made with the keyboard keeps the focus where it is
+  const right = dialog.getByLabel('Swipe right')
+  await right.focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(right).toHaveValue('read')
+  await expect(right).toBeFocused()
+  await right.selectOption('none')
   await dialog.getByRole('button', { name: 'Close' }).click()
   await expect(dialog).toHaveCount(0)
 

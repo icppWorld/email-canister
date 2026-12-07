@@ -313,15 +313,14 @@ export function Sent({
   const latestLoad = useRef(0)
   // Keeps changed here, by message, with the latest load started before each
   const keptSince = useRef(new Map<bigint, { kept: boolean; load: number }>())
-  // A reply to load `request`, with each keep changed here over it until a
-  // later load shows it
+  // A reply to load `request`, with each keep changed here after it started
   const withKeeps = (list: OutboxSummary[], request: number) =>
     list.map((m) => {
       const keep = keptSince.current.get(m.id)
       if (!keep) return m
-      // A reply to a later load that shows the keep: the canister's own
-      // from now on. One that does not may come from a replica behind it.
-      if (keep.load < request && m.kept === keep.kept) {
+      // A load started after the keep: the canister's own from now on, also
+      // where another member changed it since
+      if (keep.load < request) {
         keptSince.current.delete(m.id)
         return m
       }

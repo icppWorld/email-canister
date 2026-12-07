@@ -6,7 +6,6 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { errorText } from './api'
 import { IconButton } from './Buttons'
 import { focusMenu } from './Drawer'
 import { useModal } from './modal'
@@ -40,7 +39,7 @@ function swipesOf(left: unknown, right: unknown): Swipes {
 // to change it
 export function useSwipes(
   principal: string | undefined
-): [Swipes, (next: Swipes) => Promise<void>] {
+): [Swipes, (next: Swipes) => void] {
   const key = principal ? `swipes:${principal}` : null
   const read = useCallback(() => {
     try {
@@ -53,7 +52,7 @@ export function useSwipes(
   const [swipes, setSwipes] = useState(read)
   useEffect(() => setSwipes(read()), [read])
   const choose = useCallback(
-    async (next: Swipes) => {
+    (next: Swipes) => {
       setSwipes(next)
       if (key) store(key, JSON.stringify(next))
     },
@@ -68,34 +67,19 @@ export function SwipeDialog({
   onClose,
 }: {
   swipes: Swipes
-  onChoose: (next: Swipes) => Promise<void>
+  onChoose: (next: Swipes) => void
   onClose: () => void
 }) {
   const box = useRef<HTMLDialogElement>(null)
   useModal(box, focusMenu)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const choose = async (next: Swipes) => {
-    setError('')
-    setBusy(true)
-    try {
-      await onChoose(next)
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
 
   const side = (key: keyof Swipes, label: string) => (
     <label>
       {label}
       <select
         value={swipes[key]}
-        disabled={busy}
         onChange={(e) =>
-          choose({ ...swipes, [key]: e.target.value as SwipeChoice })
+          onChoose({ ...swipes, [key]: e.target.value as SwipeChoice })
         }
       >
         {SWIPE_CHOICES.map(([value, name]) => (
@@ -127,20 +111,10 @@ export function SwipeDialog({
         <p className="hint">
           On a touch screen, swipe a message in a list to the left or right. In
           Spam, Spam takes it back to the Inbox. Keep for ever works in the
-          Inbox and Sent.
+          Inbox and Sent. Kept in this browser.
         </p>
         {side('left', 'Swipe left')}
         {side('right', 'Swipe right')}
-        {busy && (
-          <p className="hint" role="status">
-            Saving…
-          </p>
-        )}
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
       </div>
     </dialog>
   )

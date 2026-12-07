@@ -75,7 +75,6 @@ import {
   signedInPhone,
   signOut,
   spamFromReader,
-  stale,
   stopSelecting,
   swipeRow,
   stub,
@@ -2804,9 +2803,6 @@ test("a Sent row's hover actions are Delete and Keep for ever, and on a touch sc
   browser,
 }) => {
   const box = await sentMail('shrike', SHRIKE, ['Shrike 1', 'Shrike 2'])
-  const shrikeOne = (
-    await box.mail_outbox_list('shrike', { cursor: [], limit: 10n })
-  ).items.find((m) => m.subject === 'Shrike 1')!.id
   // A pointer that hovers first: a touch screen shows no hover actions
   const mouse = await signedIn(browser, SHRIKE)
   let page = mouse.page
@@ -2826,25 +2822,11 @@ test("a Sent row's hover actions are Delete and Keep for ever, and on a touch sc
   refresh.release()
   await page.waitForTimeout(1_000)
   expect(await stop.getAttribute('aria-pressed')).toBe('true')
-  // Nor does the reply of a replica that lags behind the keep
-  await stale(
-    page,
-    'mail_outbox_list',
-    () => box.mail_outbox_keep('shrike', shrikeOne, false),
-    () => box.mail_outbox_keep('shrike', shrikeOne, true)
-  )
-  const lagging = page.waitForResponse((r) =>
-    callsTo(r.request(), 'mail_outbox_list')
-  )
-  await lagging
-  await page.waitForTimeout(500)
-  expect(await stop.getAttribute('aria-pressed')).toBe('true')
   const kept = async () =>
     (await box.mail_outbox_list('shrike', { cursor: [], limit: 10n })).items
       .filter((m) => m.kept)
       .map((m) => m.subject)
-  // Between the lagging replies' own changes
-  await expect.poll(kept).toEqual(['Shrike 1'])
+  expect(await kept()).toEqual(['Shrike 1'])
   await mouse.context.close()
 
   // A touch screen. Spam is no choice in Sent: a swipe right moves nothing.
