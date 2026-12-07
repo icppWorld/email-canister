@@ -893,6 +893,34 @@ test('on a touch screen the row box and star are large enough to tap', async ({
   await context.close()
 })
 
+// An icon off the pixel grid has its thin line drawn across two rows of
+// pixels, and looks grainy: a line height in fractions of a pixel, as
+// 14px × 1.45, moves every row below it off the grid
+test("on desktop a list row's star and its hover actions sit on whole pixels", async ({
+  browser,
+}) => {
+  for (const name of ['first', 'second', 'third'])
+    deliver({ subject: `Gridded ${name} wigeon`, body: '<p>A wigeon.</p>' })
+  await waitDrained()
+  const { context, page } = await signedIn(browser, USER_A)
+  await search(page, 'Gridded')
+  const rows = page.locator('li.message-row', { hasText: 'Gridded' })
+  await expect(rows).toHaveCount(3)
+  const onGrid = async (icon: Locator) => {
+    const box = await icon.boundingBox()
+    if (!box) throw new Error('no icon')
+    expect([box.x, box.y]).toEqual([Math.round(box.x), Math.round(box.y)])
+  }
+  for (const row of await rows.all()) {
+    await onGrid(row.locator('button.star svg'))
+    await row.locator('button.message').hover()
+    const actions = row.locator('.row-actions svg')
+    await expect(actions.first()).toBeVisible()
+    for (const icon of await actions.all()) await onGrid(icon)
+  }
+  await context.close()
+})
+
 // The title in the bar along the top, at phone width
 const barTitle = (page: Page) => appBar(page).locator('.appbar-title strong')
 
