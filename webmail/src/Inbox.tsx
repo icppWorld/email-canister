@@ -90,7 +90,6 @@ type Action = {
   label: string
   icon: IconName
   danger?: true // it cannot be undone
-  pressed?: boolean // a toggle's state, as Keep for ever's
   // read: the reader's copy of the message, newer than the list's
   run: (uids: bigint[], read?: Summary | null) => Promise<unknown>
 }
@@ -1098,6 +1097,11 @@ export function Inbox({
     icon: 'star',
     run: (uids) => flag(uids, FLAG_FLAGGED, 0n),
   }
+  const keepOne = (m: Summary): Action => ({
+    label: keepLabel(m.kept),
+    icon: 'keep',
+    run: (uids) => keep(uids, !m.kept),
+  })
   const keepAll: Action = {
     label: 'Keep for ever',
     icon: 'keep',
@@ -1132,50 +1136,31 @@ export function Inbox({
   ): SwipeAction | undefined => {
     if (folder === 'trash' || select.selecting) return undefined
     const unread = (m.flags & FLAG_SEEN) === 0n
+    const swiped = (
+      action: Action,
+      tone: SwipeAction['tone'],
+      leaves: boolean
+    ): SwipeAction => ({
+      label: action.label,
+      icon: action.icon,
+      tone,
+      leaves,
+      run: () => act(() => action.run([m.uid])),
+    })
     switch (choice) {
       case 'trash':
-        return {
-          label: 'Trash',
-          icon: 'trash',
-          tone: 'danger',
-          leaves: true,
-          run: () => act(() => move([m.uid], 'trash')),
-        }
+        return swiped(toTrash, 'danger', true)
       case 'spam':
         return folder === 'spam'
-          ? {
-              label: 'Not spam',
-              icon: 'inbox',
-              tone: 'accent',
-              leaves: true,
-              run: () => act(() => judge([m.uid], 'inbox')),
-            }
-          : {
-              label: 'Spam',
-              icon: 'spam',
-              tone: 'warning',
-              leaves: true,
-              run: () => act(() => judge([m.uid], 'spam')),
-            }
+          ? swiped(restore, 'accent', true)
+          : swiped(toSpam, 'warning', true)
       case 'keep':
         // As in the reader: in the Inbox, once the message is parsed
         return folder === 'inbox' && m.state !== MESSAGE_QUEUED
-          ? {
-              label: keepLabel(m.kept),
-              icon: 'keep',
-              tone: 'accent',
-              leaves: false,
-              run: () => act(() => keep([m.uid], !m.kept)),
-            }
+          ? swiped(keepOne(m), 'accent', false)
           : undefined
       case 'read':
-        return {
-          label: unread ? 'Mark read' : 'Mark unread',
-          icon: unread ? 'mailOpen' : 'mail',
-          tone: 'accent',
-          leaves: false,
-          run: () => act(() => (unread ? markRead : markUnread).run([m.uid])),
-        }
+        return swiped(unread ? markRead : markUnread, 'accent', false)
       default:
         return undefined
     }
@@ -1279,22 +1264,17 @@ export function Inbox({
                 : m.subject || '(no subject)'
             const flagged = (m.flags & FLAG_FLAGGED) !== 0n
             const unread = (m.flags & FLAG_SEEN) === 0n
-            // Keep for ever once the message is parsed, as in the reader
-            const keepRow: Action[] =
-              m.state === MESSAGE_QUEUED
-                ? []
-                : [
-                    {
-                      label: keepLabel(m.kept),
-                      icon: 'keep',
-                      pressed: m.kept,
-                      run: (uids) => keep(uids, !m.kept),
-                    },
-                  ]
-            const rowActions =
-              folder === 'inbox'
-                ? [toTrash, toSpam, ...keepRow, unread ? markRead : markUnread]
-                : actions
+            // On hover: a message's own action in the row
+            const rowButton = (action: Action) => (
+              <IconButton
+                key={action.icon}
+                variant="bare"
+                label={action.label}
+                name={title}
+                icon={action.icon}
+                onClick={() => act(() => action.run([m.uid]))}
+              />
+            )
             return (
               <SwipeRow
                 key={m.uid.toString()}
@@ -1335,24 +1315,24 @@ export function Inbox({
                 </button>
                 {/* On hover, for a pointer; the boxes and the reader do the same */}
                 <span className="row-actions">
-                  {rowActions.map((action) => (
-                    <IconButton
-                      key={action.icon}
-                      variant="bare"
-                      className={
-                        action.pressed === undefined
-                          ? undefined
-                          : action.pressed
-                            ? 'kept on'
-                            : 'kept'
-                      }
-                      aria-pressed={action.pressed}
-                      label={action.label}
-                      name={title}
-                      icon={action.icon}
-                      onClick={() => act(() => action.run([m.uid]))}
-                    />
-                  ))}
+                  {folder === 'inbox' ? (
+                    <>
+                      {rowButton(toTrash)}
+                      {rowButton(toSpam)}
+                      {/* Once the message is parsed, as in the reader */}
+                      {m.state !== MESSAGE_QUEUED && (
+                        <KeepButton
+                          variant="bare"
+                          name={title}
+                          kept={m.kept}
+                          onClick={() => act(() => keep([m.uid], !m.kept))}
+                        />
+                      )}
+                      {rowButton(unread ? markRead : markUnread)}
+                    </>
+                  ) : (
+                    actions.map(rowButton)
+                  )}
                 </span>
               </SwipeRow>
             )

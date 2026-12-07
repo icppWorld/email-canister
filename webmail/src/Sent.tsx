@@ -408,6 +408,12 @@ export function Sent({
 
   const selected = items.find((m) => m.id === selectedId) ?? null
 
+  // Keeps a row's message for ever, or stops, as its reader does
+  const keepRow = (m: OutboxSummary) =>
+    act(async () => {
+      if (await toggleKeep(backend, m)) showKept(m.id, !m.kept)
+    })
+
   // A swipe's action on a row, by the member's choice, where Sent has it:
   // Trash deletes for good, once asked, and Keep for ever; none while
   // messages are being selected, or on mail being sent
@@ -431,10 +437,7 @@ export function Sent({
         icon: 'keep',
         tone: 'accent',
         leaves: false,
-        run: () =>
-          act(async () => {
-            if (await toggleKeep(backend, m)) showKept(m.id, !m.kept)
-          }),
+        run: () => keepRow(m),
       }
     return undefined
   }
@@ -544,19 +547,11 @@ export function Sent({
                       icon="trash"
                       onClick={() => act(() => remove([m.id]))}
                     />
-                    <IconButton
+                    <KeepButton
                       variant="bare"
-                      className={m.kept ? 'kept on' : 'kept'}
-                      aria-pressed={m.kept}
-                      label={keepLabel(m.kept)}
                       name={title}
-                      icon="keep"
-                      onClick={() =>
-                        act(async () => {
-                          if (await toggleKeep(backend, m))
-                            showKept(m.id, !m.kept)
-                        })
-                      }
+                      kept={m.kept}
+                      onClick={() => keepRow(m)}
                     />
                   </span>
                 )}

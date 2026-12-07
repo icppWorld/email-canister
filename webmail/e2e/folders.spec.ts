@@ -2191,12 +2191,12 @@ test('on a touch screen a swipe left moves a message to Trash and a swipe right 
   await search(page, 'Swiped')
   await expect(messageRow(page, 'Swiped sanderling')).toHaveCount(1)
 
-  // Held part way: the row follows the finger over the red strip of Trash
+  // Held part way: the row follows the finger over the red strip of Delete, to Trash
   const lift = await swipeRow(page, 'Swiped sanderling', -0.25, { hold: true })
   const strip = page
     .locator('li.message-row', { hasText: 'Swiped sanderling' })
     .locator('.swipe-strip')
-  await expect(strip).toHaveText('Trash')
+  await expect(strip).toHaveText('Delete')
   await expect(strip).toHaveCSS('background-color', 'rgb(197, 34, 31)')
   await lift()
   // Short of 40% of the row: it springs back, and nothing moves

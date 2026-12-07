@@ -82,13 +82,19 @@ export const keepLabel = (kept: boolean) =>
 // is kept
 export function KeepButton({
   kept,
+  name,
+  variant,
   onClick,
 }: {
   kept: boolean
+  name?: string // which message, where there are several
+  variant?: 'bare' // in a list row
   onClick: () => void
 }) {
   return (
     <IconButton
+      variant={variant}
+      name={name}
       className={kept ? 'kept on' : 'kept'}
       label={keepLabel(kept)}
       icon="keep"

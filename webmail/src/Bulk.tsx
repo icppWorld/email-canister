@@ -104,7 +104,7 @@ export function RowPick({
 // How long a row is held to start selection mode, and how far the pointer
 // may move meanwhile, as a scroll moves it further
 const LONG_PRESS_MS = 500
-const LONG_PRESS_SLOP = 10
+export const LONG_PRESS_SLOP = 10
 
 // Selection mode, at phone width: a long press on a row starts it with that
 // row ticked, as does the browser's own long press on a touch screen, or a

@@ -16,6 +16,7 @@ import {
   type ReactNode,
 } from 'react'
 
+import { LONG_PRESS_SLOP } from './Bulk'
 import { Icon, type IconName } from './Icon'
 
 export type SwipeAction = {
@@ -27,7 +28,6 @@ export type SwipeAction = {
   run: () => Promise<unknown>
 }
 
-const LOCK_PX = 10
 const EDGE_PX = 20
 const COMMIT_SHARE = 0.4
 // A flick: this fast over the last moves, and this far
@@ -137,7 +137,9 @@ export function SwipeRow({
     const across = e.clientX - g.x
     const down = e.clientY - g.y
     if (!g.lock) {
-      if (Math.max(Math.abs(across), Math.abs(down)) < LOCK_PX) return
+      // As far as a long press may move, so that the move that locks the
+      // direction also ends its wait, before the row takes the pointer
+      if (Math.hypot(across, down) <= LONG_PRESS_SLOP) return
       if (Math.abs(down) >= Math.abs(across)) {
         gesture.current = null // a scroll
         return

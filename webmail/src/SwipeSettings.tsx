@@ -15,9 +15,9 @@ import { store, stored } from './storage'
 export type SwipeChoice = 'trash' | 'spam' | 'keep' | 'read' | 'none'
 export type Swipes = { left: SwipeChoice; right: SwipeChoice }
 
-export const DEFAULT_SWIPES: Swipes = { left: 'trash', right: 'spam' }
+const DEFAULT_SWIPES: Swipes = { left: 'trash', right: 'spam' }
 
-export const SWIPE_CHOICES: [SwipeChoice, string][] = [
+const SWIPE_CHOICES: [SwipeChoice, string][] = [
   ['trash', 'Trash'],
   ['spam', 'Spam'],
   ['keep', 'Keep for ever'],
@@ -29,7 +29,7 @@ const isChoice = (value: unknown): value is SwipeChoice =>
   SWIPE_CHOICES.some(([choice]) => choice === value)
 
 // A stored pair, or the default for anything else
-export function swipesOf(left: unknown, right: unknown): Swipes {
+function swipesOf(left: unknown, right: unknown): Swipes {
   return {
     left: isChoice(left) ? left : DEFAULT_SWIPES.left,
     right: isChoice(right) ? right : DEFAULT_SWIPES.right,

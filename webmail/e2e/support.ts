@@ -312,17 +312,20 @@ export async function swipeRow(
       type,
       touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
     })
-  await touch('touchStart', start)
-  const steps = 12
-  for (let step = 1; step <= steps; step++) {
-    await touch('touchMove', start + (share * box.width * step) / steps)
-    await page.waitForTimeout(50)
-  }
   const lift = async () => {
     await touch('touchEnd', 0)
     await cdp.detach()
   }
-  if (!hold) await lift()
+  await touch('touchStart', start)
+  try {
+    const steps = 12
+    for (let step = 1; step <= steps; step++) {
+      await touch('touchMove', start + (share * box.width * step) / steps)
+      await page.waitForTimeout(50)
+    }
+  } finally {
+    if (!hold) await lift()
+  }
   return lift
 }
 
