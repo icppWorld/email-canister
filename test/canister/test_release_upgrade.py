@@ -10,14 +10,14 @@ actions.
 
 From v0.23.0, the last final release with a backend of its own, the mailbox
 files are at this build's schema, 11, already, and control.db at version 6,
-which this build takes to 7, for the swipe actions. The mail, the calendar and its secret address stay, and so do an
-accepted invitation and the organizer an answer goes to, which its sender's
-update still finds, a cancelled invitation's event, which stays deleted, a
-guest's answer, which an answer to a later version follows, a member's
-background and theme, the defaults of the swipe actions, which a member
-can then set, the windows a member set and the mail a member keeps for
-ever, which the first cleanup after the upgrade leaves in the Inbox while it
-moves the rest of the old Inbox mail to Trash.
+which this build takes to 7, for the swipe actions. The mail, the calendar and
+its secret address stay, and so do an accepted invitation and the organizer an
+answer goes to, which its sender's update still finds, a cancelled
+invitation's event, which stays deleted, a guest's answer, which an answer to
+a later version follows, a member's background and theme, the defaults of the
+swipe actions, which a member can then set, the windows a member set and the
+mail a member keeps for ever, which the first cleanup after the upgrade leaves
+in the Inbox while it moves the rest of the old Inbox mail to Trash.
 
 v0.23.0 adds no stored state of its own: an invitation that an aligned DKIM
 signature keys by its From domain stores that domain where an envelope's
