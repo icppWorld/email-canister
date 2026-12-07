@@ -2250,11 +2250,14 @@ test('on a touch screen a swipe left moves a message to Trash and a swipe right 
   const amber = page
     .locator('li.message-row', { hasText: 'Swiped skua' })
     .locator('.swipe-strip')
-  await expect(amber).toHaveText('Spam')
-  await expect(amber).toHaveCSS('background-color', 'rgb(242, 166, 0)')
-  await expect(amber).toHaveCSS('border-top-width', '0px')
-  await expect(amber).toHaveCSS('border-radius', '0px')
-  await liftSkua()
+  try {
+    await expect(amber).toHaveText('Spam')
+    await expect(amber).toHaveCSS('background-color', 'rgb(242, 166, 0)')
+    await expect(amber).toHaveCSS('border-top-width', '0px')
+    await expect(amber).toHaveCSS('border-radius', '0px')
+  } finally {
+    await liftSkua()
+  }
   await expect(amber).toHaveCount(0)
 
   // To the right: Spam, which blocks the sender, and Undo takes back both
@@ -2392,8 +2395,16 @@ test('Swipe actions… in the account menu sets what each side does, Keep for ev
       return found.items[0]?.kept
     })
     .toBe(true)
-  // Right does nothing
+  // Right does nothing: given the time a move takes, still in the Inbox
   await swipeRow(page, 'Chosen whimbrel', 0.6)
+  await page.waitForTimeout(2_000)
+  const still = await alice.mail_search('alice', {
+    query: 'Chosen whimbrel',
+    folder: FOLDER_INBOX,
+    cursor: [],
+    limit: 10n,
+  })
+  expect(still.items).toHaveLength(1)
   await expect(messageRow(page, 'Chosen whimbrel')).toHaveCount(1)
   await expect(
     page.getByTestId('toast').filter({ hasText: 'Spam' })
