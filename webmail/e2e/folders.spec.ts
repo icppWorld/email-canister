@@ -2189,8 +2189,10 @@ test('on a touch screen a swipe left moves a message to Trash and a swipe right 
   await waitDrained()
   const { context, page } = await signedInTouch(browser)
   const dialogs = answer(page)
+  // Until the search returns, the list shows the Inbox, which it then
+  // replaces, a swipe under way with it
   await search(page, 'Swiped')
-  await expect(messageRow(page, 'Swiped sanderling')).toHaveCount(1)
+  await expect(page.locator('button.message')).toHaveCount(2)
 
   // Held part way: the row follows the finger over the red strip of Delete, to Trash
   const lift = await swipeRow(page, 'Swiped sanderling', -0.25, { hold: true })
@@ -2237,6 +2239,7 @@ test('on a touch screen a swipe left moves a message to Trash and a swipe right 
 
   // Past 40%: to Trash, with Undo
   await search(page, 'Swiped')
+  await expect(page.locator('button.message')).toHaveCount(2)
   await swipeRow(page, 'Swiped sanderling', -0.6)
   const note = page.getByTestId('toast')
   await expect(note.locator('span')).toHaveText('Message moved to Trash')
@@ -2380,6 +2383,7 @@ test('Swipe actions… in the account menu sets what each side does, Keep for ev
   await expect(dialog).toHaveCount(0)
 
   await search(page, 'Chosen whimbrel')
+  await expect(page.locator('button.message')).toHaveCount(1)
   // Left keeps it for ever, and the row stays
   await swipeRow(page, 'Chosen whimbrel', -0.6)
   await expect(messageRow(page, 'Chosen whimbrel')).toHaveCount(1)
