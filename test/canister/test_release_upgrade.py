@@ -326,6 +326,8 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
         )
         == "()"
     )
+    swipes = call("mail_swipes", "()", USER_A)
+    assert (number(swipes, "left"), number(swipes, "right")) == (2, 4)
 
     assert upgrade(identity) == ""
     wait_until(lambda: not busy(), "alice's mailbox")
