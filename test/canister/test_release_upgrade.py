@@ -8,21 +8,21 @@ the pump cleans out expired mail with the upgraded registry, the mailbox
 gains a calendar, and a member can set a background, a theme and swipe
 actions.
 
-From v0.23.0, the last final release with a backend of its own, the mailbox
-files are at this build's schema, 11, already, and control.db at version 6,
-which this build takes to 7, for the swipe actions. The mail, the calendar and
-its secret address stay, and so do an accepted invitation and the organizer an
-answer goes to, which its sender's update still finds, a cancelled
-invitation's event, which stays deleted, a guest's answer, which an answer to
-a later version follows, a member's background and theme, the defaults of the
-swipe actions, which a member can then set, the windows a member set and the
-mail a member keeps for ever, which the first cleanup after the upgrade leaves
-in the Inbox while it moves the rest of the old Inbox mail to Trash.
+From v0.25.0, the last final release with a backend of its own, the mailbox
+files are at this build's schema, 11, and control.db at its version, 7,
+already. The mail, the calendar and its secret address stay, and so do an
+accepted invitation and the organizer an answer goes to, which its sender's
+update still finds, a cancelled invitation's event, which stays deleted, a
+guest's answer, which an answer to a later version follows, a member's
+background, theme and swipe actions, which they can then change, the windows a
+member set and the mail a member keeps for ever, which the first cleanup after
+the upgrade leaves in the Inbox while it moves the rest of the old Inbox mail
+to Trash.
 
-v0.23.0 adds no stored state of its own: an invitation that an aligned DKIM
-signature keys by its From domain stores that domain where an envelope's
-goes. Such an invitation is not made or checked here, as the release's wasm
-has no hook to give it a key and a local replica fetches none.
+An invitation that an aligned DKIM signature keys by its From domain stores
+that domain where an envelope's goes. Such an invitation is not made or
+checked here, as the release's wasm has no hook to give it a key and a local
+replica fetches none.
 
 v0.5.0 exports over 2000 items. A replica with the IC's limit of 1100 exports
 refuses it, and its test then fails.
@@ -92,8 +92,8 @@ SCHEMA_RELEASE = (
 # The last final release with a backend of its own, moved to each such
 # release once it is published
 LAST_RELEASE = (
-    "v0.23.0",
-    "16c7890b407db7fcb96d583675c9a91e267cb146ee0a113522654e9caf86d67c",
+    "v0.25.0",
+    "71fd3d4123273b99a1d336315cf7630945aa00786bbca2537d3c2fff385be935",
 )
 REPO = "icppWorld/email-canister"
 
@@ -317,6 +317,17 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     )
     # A member's theme, set on the last release
     assert call("mail_theme_set", "(2 : nat64)", USER_A) == "()"
+    # A member's swipe actions, set on the last release
+    assert (
+        call(
+            "mail_swipes_set",
+            "(record { left = 2 : nat64; right = 4 : nat64 })",
+            USER_A,
+        )
+        == "()"
+    )
+    swipes = call("mail_swipes", "()", USER_A)
+    assert (number(swipes, "left"), number(swipes, "right")) == (2, 4)
 
     assert upgrade(identity) == ""
     wait_until(lambda: not busy(), "alice's mailbox")
@@ -333,10 +344,9 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     )
     # The theme stays
     assert re.search(r"\(2 : nat64\)", call("mail_theme", "()", USER_A))
-    # control.db's version 7, which the last release lacks: the defaults,
-    # then a member's own swipe actions
+    # The swipe actions stay, and the member can change them
     swipes = call("mail_swipes", "()", USER_A)
-    assert (number(swipes, "left"), number(swipes, "right")) == (0, 1)
+    assert (number(swipes, "left"), number(swipes, "right")) == (2, 4)
     assert (
         call(
             "mail_swipes_set",
