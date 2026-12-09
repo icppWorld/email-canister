@@ -1135,8 +1135,10 @@ function EventDialog({
     const guests = withTyped()
     if (!guests) return
     // Without the rooms the choice is not known: a new event would miss the
-    // mailbox's preset, and a stored meeting its room's name
-    if ((isNew || initial.meeting) && rooms === null && !picked.current) {
+    // mailbox's preset, and a stored meeting its room's name. Rooms that
+    // failed to load hold up only a new event: a stored meeting keeps its link
+    const unknown = isNew || (initial.meeting !== null && roomsLoading)
+    if (unknown && rooms === null && !picked.current) {
       setError(
         roomsLoading
           ? 'The meeting rooms are still loading. Save again in a moment.'

@@ -1920,14 +1920,6 @@ dialog.event-dialog::backdrop {
   font-size: 0.875rem;
 }
 /* An event's video meeting: its Join, and what to do at meeting time */
-.meeting-link {
-  display: flex;
-  gap: 6px;
-}
-.meeting-link input {
-  flex: 1;
-  min-width: 0;
-}
 .meeting-join {
   display: flex;
   align-items: center;

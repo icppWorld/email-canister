@@ -2534,6 +2534,11 @@ test('an event waits for the meeting rooms, and rooms that fail to load show no 
   await meetingPicker(failed.page).selectOption('none')
   await dialog(failed.page).getByRole('button', { name: 'Save' }).click()
   await expect(dialog(failed.page)).toBeHidden()
+  // A stored meeting keeps its link, and its event saves
+  await month(failed.page).getByRole('button', { name: /Early/ }).click()
+  await dialog(failed.page).getByLabel('Title').fill('Early, moved')
+  await dialog(failed.page).getByRole('button', { name: 'Save' }).click()
+  await expect(dialog(failed.page)).toBeHidden()
   await failed.context.close()
 })
 

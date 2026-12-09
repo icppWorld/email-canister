@@ -762,7 +762,7 @@ bool meeting_host(const std::string &host) {
 // A meeting's https link (RFC 7986 5.11), as a guest may open it: a host a
 // browser can open, with an optional port but no user name, which could make
 // one site's link look like another's, and then only the characters a URI
-// has (RFC 3986 2), none of them a quote, a space or a control character.
+// has (RFC 3986 2), none of them a double quote, a space or a control character.
 // "" when it is none.
 std::string conference_link(const std::string &value) {
   const std::string scheme = "https://";
