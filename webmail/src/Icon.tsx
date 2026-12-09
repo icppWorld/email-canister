@@ -1,6 +1,6 @@
 // Lucide icons (lucide.dev, ISC licence), drawn in the surrounding text colour.
-// At 18px, with a thin line of 1.5 on their 24-unit grid; smaller ones
-// (styles.css) are for a line of text.
+// At 18px, with a thin line of 1.5 on their 24-unit grid; only the line above
+// a folder's list has smaller ones (styles.css).
 
 // Shapes that several icons share
 const SHIELD =

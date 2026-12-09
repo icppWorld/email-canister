@@ -898,31 +898,57 @@ test('on a touch screen the row box and star are large enough to tap', async ({
 // An icon off the pixel grid has its thin line drawn across two rows of
 // pixels, and looks grainy: a line height in fractions of a pixel, as
 // 14px × 1.45, moves every row below it off the grid. Inside the icon the
-// same holds for its own 24-unit grid: the hover actions are drawn at 18px,
-// where more of their lines land solid than at 16px (styles.css)
-test("on desktop a list row's star and its hover actions sit on whole pixels", async ({
+// same holds for its own 24-unit grid: a row's icons are drawn at 18px, where
+// more of their lines land solid than at 16px (styles.css). An icon after a
+// line of text starts at a fraction of a pixel, which Chromium rounds when it
+// paints it, so only its size is checked; the rows below it are on the grid
+test("on desktop a list row's icons and its hover actions sit on whole pixels", async ({
   browser,
 }) => {
-  for (const name of ['first', 'second', 'third'])
+  for (const name of ['first', 'second'])
     deliver({ subject: `Gridded ${name} wigeon`, body: '<p>A wigeon.</p>' })
+  // Delivered last, so listed first, with the rows below it checked
+  deliver({
+    subject: 'Gridded third wigeon',
+    contentType: 'multipart/mixed; boundary=b',
+    body:
+      `--b\r\nContent-Type: text/plain\r\n\r\nA wigeon.\r\n` +
+      `--b\r\nContent-Type: text/plain; name="wigeon.txt"\r\nContent-Disposition: attachment; filename="wigeon.txt"\r\n\r\nx\r\n--b--\r\n`,
+  })
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
   await search(page, 'Gridded')
   const rows = page.locator('li.message-row', { hasText: 'Gridded' })
   await expect(rows).toHaveCount(3)
-  const onGrid = async (icon: Locator) => {
+  await rowAction(page, 'Gridded second wigeon', 'Keep for ever')
+  // Off the row: a hovered row hides its date, the mark with it
+  await page.mouse.move(0, 0)
+  const sized = async (icon: Locator) => {
     const box = await icon.boundingBox()
     if (!box) throw new Error('no icon')
-    expect([box.x, box.y]).toEqual([Math.round(box.x), Math.round(box.y)])
+    expect([box.width, box.height]).toEqual([18, 18])
     return box
   }
+  const onGrid = async (icon: Locator) => {
+    const box = await sized(icon)
+    expect([box.x, box.y]).toEqual([Math.round(box.x), Math.round(box.y)])
+  }
+  await sized(
+    messageRow(page, 'Gridded third wigeon').getByRole('img', {
+      name: 'Has attachments',
+    })
+  )
+  await sized(
+    messageRow(page, 'Gridded second wigeon').getByRole('img', {
+      name: 'Kept for ever',
+    })
+  )
   for (const row of await rows.all()) {
     await onGrid(row.locator('button.star svg'))
     await row.locator('button.message').hover()
     const actions = row.locator('.row-actions svg')
     await expect(actions.first()).toBeVisible()
-    for (const icon of await actions.all())
-      expect((await onGrid(icon)).width).toBe(18)
+    for (const icon of await actions.all()) await onGrid(icon)
   }
   await context.close()
 })
@@ -2767,11 +2793,17 @@ test('sent mail is kept for ever, and stopping that asks first, since it may the
     .click()
   const stop = reader(page).getByRole('button', { name: 'Stop keeping' })
   await expect(stop).toHaveAttribute('aria-pressed', 'true')
-  await expect(
-    messageRow(page, 'Kept kittiwake').getByRole('img', {
-      name: 'Kept for ever',
-    })
-  ).toBeVisible()
+  const mark = messageRow(page, 'Kept kittiwake').getByRole('img', {
+    name: 'Kept for ever',
+  })
+  await expect(mark).toBeVisible()
+  // The mark's 18px leaves the row's last line at 16px, and the rows below
+  // it on whole pixels
+  expect((await mark.boundingBox())?.height).toBe(18)
+  expect(
+    (await messageRow(page, 'Kept kittiwake').locator('.preview').boundingBox())
+      ?.height
+  ).toBe(16)
   expect((await box.mail_outbox_get('kittiwake', id)).summary.kept).toBe(true)
 
   // Declined, it stays kept
