@@ -115,7 +115,6 @@ input[type='checkbox'] {
 /* In a line of text, or among a list row's */
 .message .icon,
 .message-row .star .icon,
-.row-actions .icon,
 .retention-line .icon,
 .expiry .icon {
   width: 16px;
@@ -721,6 +720,15 @@ button.star.on .icon {
 .row-actions button {
   display: flex;
   padding: 4px;
+}
+/* At 18px, a unit of the icons' 24-unit grid is 3/4 of a pixel, so their
+   straight lines fall on a whole or half pixel and draw solid. At 16px a
+   unit is 2/3 of a pixel, and a line such as the trash can's lid is spread
+   over two rows of pixels at half strength, grainy on a screen of one pixel
+   per CSS pixel */
+.row-actions .icon {
+  width: 18px;
+  height: 18px;
 }
 .message span {
   overflow: hidden;
