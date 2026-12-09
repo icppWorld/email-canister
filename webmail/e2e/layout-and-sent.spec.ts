@@ -921,6 +921,8 @@ test("on desktop a list row's icons and its hover actions sit on whole pixels", 
   const rows = page.locator('li.message-row', { hasText: 'Gridded' })
   await expect(rows).toHaveCount(3)
   await rowAction(page, 'Gridded second wigeon', 'Keep for ever')
+  // Off the row: a hovered row hides its date, the mark with it
+  await page.mouse.move(0, 0)
   const sized = async (icon: Locator) => {
     const box = await icon.boundingBox()
     if (!box) throw new Error('no icon')
