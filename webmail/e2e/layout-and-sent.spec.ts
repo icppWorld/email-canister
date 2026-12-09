@@ -900,20 +900,21 @@ test('on a touch screen the row box and star are large enough to tap', async ({
 // 14px × 1.45, moves every row below it off the grid. Inside the icon the
 // same holds for its own 24-unit grid: a row's icons are drawn at 18px, where
 // more of their lines land solid than at 16px (styles.css). An icon after a
-// line of text starts at a fraction of a pixel, which the browser rounds
-// when it paints it, so only its size is checked
+// line of text starts at a fraction of a pixel, which Chromium rounds when it
+// paints it, so only its size is checked; the rows below it are on the grid
 test("on desktop a list row's icons and its hover actions sit on whole pixels", async ({
   browser,
 }) => {
+  for (const name of ['first', 'second'])
+    deliver({ subject: `Gridded ${name} wigeon`, body: '<p>A wigeon.</p>' })
+  // Delivered last, so listed first, with the rows below it checked
   deliver({
-    subject: 'Gridded first wigeon',
+    subject: 'Gridded third wigeon',
     contentType: 'multipart/mixed; boundary=b',
     body:
       `--b\r\nContent-Type: text/plain\r\n\r\nA wigeon.\r\n` +
       `--b\r\nContent-Type: text/plain; name="wigeon.txt"\r\nContent-Disposition: attachment; filename="wigeon.txt"\r\n\r\nx\r\n--b--\r\n`,
   })
-  for (const name of ['second', 'third'])
-    deliver({ subject: `Gridded ${name} wigeon`, body: '<p>A wigeon.</p>' })
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
   await search(page, 'Gridded')
@@ -931,7 +932,7 @@ test("on desktop a list row's icons and its hover actions sit on whole pixels", 
     expect([box.x, box.y]).toEqual([Math.round(box.x), Math.round(box.y)])
   }
   await sized(
-    messageRow(page, 'Gridded first wigeon').getByRole('img', {
+    messageRow(page, 'Gridded third wigeon').getByRole('img', {
       name: 'Has attachments',
     })
   )

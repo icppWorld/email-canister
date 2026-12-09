@@ -816,9 +816,10 @@ button.star.on .icon {
   display: inline-flex;
   margin-right: 4px;
   color: var(--ink-muted);
-  /* In a line of 16px, the date's or a Sent row's: the 18px icon reaches a
-     pixel past it on each side, so that the line, and every row below it,
-     keeps its height in whole pixels */
+  /* In a line of 16px, the date's or a Sent row's: the 18px icon is centred
+     on it and its outer row of pixels on each side, blank in these icons, is
+     cut, so that the line, and every row below it, keeps its height in whole
+     pixels */
   height: 16px;
   align-items: center;
   vertical-align: top;
