@@ -2326,6 +2326,10 @@ test('a direct chat with me needs an OpenChat user id, and a pasted link must be
     'http://meet.example/room',
     'javascript:alert(1)',
     'https://oc.app@meet.example/room',
+    // Hosts and ports a browser cannot open
+    'https://a.123/room',
+    'https://999.1.1.1/room',
+    'https://meet.example:99999/room',
   ]) {
     await dialog(page).getByLabel('Meeting link').fill(bad)
     await dialog(page).getByRole('button', { name: 'Save' }).click()
@@ -2345,6 +2349,18 @@ test('a direct chat with me needs an OpenChat user id, and a pasted link must be
     'https://meet.example/r/1'
   )
   await expect(dialog(page)).toContainText('Opens meet.example.')
+
+  // Someone else's direct chat is not the organizer's own
+  const other = 'https://oc.app/user/ryjl3-tyaaa-aaaaa-aaaba-cai'
+  await dialog(page).getByLabel('Meeting link').fill(other)
+  await dialog(page).getByRole('button', { name: 'Save' }).click()
+  await expect(dialog(page)).toBeHidden()
+  await event.click()
+  await expect(meetingPicker(page)).toHaveValue('paste')
+  await expect(dialog(page)).toContainText(
+    'Opens oc.app. Open the chat, then press Start or Join.'
+  )
+  await expect(dialog(page)).not.toContainText('A direct chat with you')
   await context.close()
 })
 
@@ -2361,8 +2377,14 @@ test("a mailbox's rooms are members only unless the invite code is given, and se
   await rooms.getByLabel('Room link').fill('https://evil.example/group/x')
   await rooms.getByRole('button', { name: 'Save room' }).click()
   await expect(rooms.getByRole('alert')).toContainText(
-    'Paste the OpenChat link of a group or a community channel'
+    'Paste the OpenChat link of a group, a community channel or a user'
   )
+  // The name's limit is in bytes, which a letter beyond A to Z takes more of
+  await rooms.getByLabel('Room name').fill('é'.repeat(33))
+  await rooms.getByLabel('Room link').fill(TOWER)
+  await rooms.getByRole('button', { name: 'Save room' }).click()
+  await expect(rooms.getByRole('alert')).toContainText('at most 64 bytes')
+  await rooms.getByLabel('Room name').fill('Tower')
   // Pasted with its invite code, it is members only at first
   await rooms.getByLabel('Room link').fill(`${TOWER}?code=1a2b3c`)
   const give = rooms.getByLabel('Give guests the invite code')
@@ -2402,12 +2424,68 @@ test("a mailbox's rooms are members only unless the invite code is given, and se
   await expect(meetingPicker(page)).toHaveValue(`room:${tower}`)
   await dialog(page).getByRole('button', { name: 'Close' }).click()
 
-  // Deleted, it is gone from the list and from the preset
+  // Deleted, it is gone from the list, and new events start with no
+  // meeting rather than with a room the mailbox did not choose
+  // With a room of everyone's, which a preset not chosen would start with
+  adminRoom('Team channel', TEAM)
   await page.getByRole('button', { name: 'Meeting rooms' }).click()
   await list.getByRole('button', { name: 'Delete room: Tower' }).click()
   await expect(rooms).toContainText('No rooms yet.')
-  expect((await alice.mail_meeting_rooms('alice')).preset.kind).toBe(0n)
+  expect((await alice.mail_meeting_rooms('alice')).preset.kind).toBe(1n)
+  await rooms.getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('button', { name: 'New event', exact: true }).click()
+  await expect(meetingPicker(page)).toHaveValue('none')
   await context.close()
+})
+
+// The webmail's query of the meeting rooms, which a test holds or fails
+const queries = /\/api\/v\d\/canister\/[^/]+\/query$/
+const roomsQuery = (body: Buffer | null) =>
+  body !== null && body.includes('mail_meeting_rooms')
+
+test('a new event waits for the meeting rooms, and rooms that fail to load show no list', async ({
+  browser,
+}) => {
+  await noRooms()
+  const team = adminRoom('Team channel', TEAM)
+  const { context, page } = await signedIn(browser, USER_A)
+
+  // Held: a save before they come would miss the mailbox's first room
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(queries, async (route) => {
+    if (roomsQuery(route.request().postDataBuffer())) await held
+    await route.fallback()
+  })
+  await openCalendar(page)
+  await page.getByRole('button', { name: 'New event', exact: true }).click()
+  await dialog(page).getByLabel('Title').fill('Early')
+  await dialog(page).getByLabel('Start date').fill(third)
+  await dialog(page).getByRole('button', { name: 'Save' }).click()
+  await expect(dialog(page).getByRole('alert')).toHaveText(
+    'The meeting rooms are still loading. Save again in a moment.'
+  )
+  release()
+  await expect(meetingPicker(page)).toHaveValue(`room:${team}`)
+  await dialog(page).getByRole('button', { name: 'Save' }).click()
+  await expect(dialog(page)).toBeHidden()
+  expect(await storedEvent()).toContain(`VALUE=URI:${TEAM}`)
+  await context.close()
+
+  // Failed: the error shows, and neither a list nor a wait for one
+  const failed = await signedIn(browser, USER_A)
+  await failed.page.route(queries, (route) =>
+    roomsQuery(route.request().postDataBuffer())
+      ? route.abort()
+      : route.fallback()
+  )
+  await openCalendar(failed.page)
+  await failed.page.getByRole('button', { name: 'Meeting rooms' }).click()
+  const rooms = failed.page.getByRole('dialog', { name: 'Meeting rooms' })
+  await expect(rooms.getByRole('alert')).toBeVisible({ timeout: 30_000 })
+  await expect(rooms).not.toContainText('Loading the rooms')
+  await expect(rooms).not.toContainText('None.')
+  await failed.context.close()
 })
 
 test("a received invitation's meeting link shows Join with its host, a bad one none", async ({

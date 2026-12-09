@@ -632,6 +632,7 @@ export function AdminPanel({ backend }: { backend: Backend }) {
         <RoomEditor
           label="Everyone’s meeting rooms"
           rooms={rooms}
+          failed={roomsError !== ''}
           put={(room) => backend.admin_meeting_room_put(room)}
           remove={(id) => backend.admin_meeting_room_delete(id)}
           onChanged={loadRooms}

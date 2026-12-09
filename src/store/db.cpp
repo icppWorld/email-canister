@@ -398,7 +398,7 @@ CREATE TABLE swipes(
     // (meeting_store.h)
     R"sql(
 CREATE TABLE meeting_rooms(
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT, -- never reused: an edit names its room
   mailbox INTEGER NOT NULL, -- 0: the deployment's, which an admin sets up
   name TEXT NOT NULL,
   link TEXT NOT NULL -- with ?code= only when guests get the invite code

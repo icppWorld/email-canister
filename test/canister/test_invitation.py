@@ -330,7 +330,13 @@ def conference_lines(output: str) -> List[str]:
         "CONFERENCE;VALUE=URI:https://meet.example/<script>",
         "CONFERENCE;VALUE=URI:https://meet.example/é",
         "CONFERENCE;VALUE=URI:https:///room",
+        # A port past 65535, or a host a browser cannot open
         "CONFERENCE;VALUE=URI:https://meet.example:99999/room",
+        "CONFERENCE;VALUE=URI:https://a.123/room",
+        "CONFERENCE;VALUE=URI:https://999.1.1.1/room",
+        "CONFERENCE;VALUE=URI:https://1.2.3.4.5/room",
+        "CONFERENCE;VALUE=URI:https://meet..example/room",
+        "CONFERENCE;VALUE=URI:https://meet.0x1/room",
         "CONFERENCE;VALUE=URI:https://meet.example/" + "x" * 500,
     ],
 )

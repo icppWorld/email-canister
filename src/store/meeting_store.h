@@ -60,7 +60,8 @@ std::optional<std::vector<MeetingRoom>> meeting_rooms(int64_t scope);
 // The room's id, or "" and the reason in `refused`.
 int64_t put_meeting_room(int64_t scope, MeetingRoom room, std::string &refused);
 
-// Deletes the scope's room, and the presets that name it. "" or the reason.
+// Deletes the scope's room, and sets the presets that name it to none. ""
+// or the reason.
 std::string delete_meeting_room(int64_t scope, int64_t id);
 
 std::optional<MeetingPreset> meeting_preset(int64_t mailbox);

@@ -213,7 +213,13 @@ const answers: Partial<Backend> = {
     return id
   },
   mail_meeting_room_delete: async (_local, id) => {
-    rooms = { ...rooms, mailbox: rooms.mailbox.filter((r) => r.id !== id) }
+    // As the backend: a preset that named it starts with no meeting
+    const named = rooms.preset.kind === 3n && rooms.preset.room === id
+    rooms = {
+      ...rooms,
+      mailbox: rooms.mailbox.filter((r) => r.id !== id),
+      preset: named ? { kind: 1n, room: 0n } : rooms.preset,
+    }
   },
   mail_meeting_preset_set: async (_local, preset) => {
     rooms = { ...rooms, preset }

@@ -730,11 +730,40 @@ void add_guests(const Component &event, Invitation &out) {
   out.lines.insert(out.lines.end(), kept.begin(), kept.end());
 }
 
-// A meeting's https link (RFC 7986 5.11), as a guest may open it: a host of
-// letters, digits, dots and hyphens, with an optional port but no user name,
-// which could make one site's link look like another's, and then only the
-// characters a URI has (RFC 3986 2), none of them a quote, a space or a
-// control character. "" when it is none.
+// A host a browser can open: labels of letters, digits and hyphens, none of
+// them empty or starting with a hyphen. A browser reads a host whose last
+// label starts with a digit as an IPv4 address (WHATWG URL 3.5), so such a
+// host is one only as four numbers of at most 255.
+bool meeting_host(const std::string &host) {
+  std::vector<std::string> labels;
+  size_t start = 0;
+  for (size_t dot = host.find('.');; dot = host.find('.', start)) {
+    labels.push_back(host.substr(start, dot - start));
+    if (dot == std::string::npos) break;
+    start = dot + 1;
+  }
+  const auto label = [](const std::string &l) {
+    return !l.empty() && l.front() != '-' &&
+           std::all_of(l.begin(), l.end(), [](char c) {
+             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                    (c >= '0' && c <= '9') || c == '-';
+           });
+  };
+  if (!std::all_of(labels.begin(), labels.end(), label)) return false;
+  const char last = labels.back().front();
+  if (last < '0' || last > '9') return true;
+  const auto byte = [](const std::string &l) {
+    return digits(l) && l.size() <= 3 && (l.size() == 1 || l.front() != '0') &&
+           number(l) <= 255;
+  };
+  return labels.size() == 4 && std::all_of(labels.begin(), labels.end(), byte);
+}
+
+// A meeting's https link (RFC 7986 5.11), as a guest may open it: a host a
+// browser can open, with an optional port but no user name, which could make
+// one site's link look like another's, and then only the characters a URI
+// has (RFC 3986 2), none of them a quote, a space or a control character.
+// "" when it is none.
 std::string conference_link(const std::string &value) {
   const std::string scheme = "https://";
   if (value.size() > k_max_conference || value.size() <= scheme.size() ||
@@ -744,16 +773,11 @@ std::string conference_link(const std::string &value) {
   const size_t host_end = rest.find_first_of("/?#");
   const std::string authority = rest.substr(0, host_end);
   const size_t colon = authority.find(':');
-  const std::string host = authority.substr(0, colon);
-  const auto host_character = [](char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-           (c >= '0' && c <= '9') || c == '.' || c == '-';
-  };
-  if (host.empty() || host.front() == '.' || host.front() == '-' ||
-      !std::all_of(host.begin(), host.end(), host_character) ||
-      (colon != std::string::npos && (!digits(authority.substr(colon + 1)) ||
-                                      authority.size() - colon - 1 > 5)))
-    return "";
+  if (!meeting_host(authority.substr(0, colon))) return "";
+  if (colon != std::string::npos) {
+    const std::string port = authority.substr(colon + 1);
+    if (!digits(port) || port.size() > 5 || number(port) > 65535) return "";
+  }
   const std::string_view allowed = "-._~:/?#[]@!$&'()*+,;=%";
   const bool plain = std::all_of(rest.begin(), rest.end(), [&](char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||

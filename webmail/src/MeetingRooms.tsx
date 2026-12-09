@@ -20,12 +20,14 @@ const shownLink = (link: string) => withoutCode(link).replace(/^https:\/\//, '')
 export function RoomEditor({
   label,
   rooms,
+  failed,
   put,
   remove,
   onChanged,
 }: {
   label: string // the list's name
-  rooms: MeetingRoom[] | null // null while they load
+  rooms: MeetingRoom[] | null // null while they load, or when they failed
+  failed: boolean // they failed to load: the error shows elsewhere
   put: (room: MeetingRoom) => Promise<unknown>
   remove: (id: bigint) => Promise<unknown>
   onChanged: () => void // after a change, also one refused
@@ -77,7 +79,7 @@ export function RoomEditor({
   return (
     <div className="meeting-rooms">
       {rooms === null ? (
-        <p className="hint">Loading the rooms…</p>
+        !failed && <p className="hint">Loading the rooms…</p>
       ) : rooms.length === 0 ? (
         <p className="hint">No rooms yet.</p>
       ) : (

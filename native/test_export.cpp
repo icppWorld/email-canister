@@ -86,6 +86,17 @@ void test_export(MockIC &) {
         "(\"bob\", record { inbox_days = 1; sent_days = 1; spam_days = 1; "
         "trash_days = 1 })",
         USER_B, "downloading:");
+  TRAPS("a download holds off a new meeting room", mail_meeting_room_put,
+        "(\"bob\", record { id = 0 : nat64; name = \"Team\"; link = "
+        "\"https://oc.app/group/ryjl3-tyaaa-aaaaa-aaaba-cai\" })",
+        USER_B, "downloading:");
+  TRAPS("a download holds off deleting a meeting room",
+        mail_meeting_room_delete, "(\"bob\", 1 : nat64)", USER_B,
+        "downloading:");
+  TRAPS("a download holds off a change of the meeting preset",
+        mail_meeting_preset_set,
+        "(\"bob\", record { kind = 1 : nat64; room = 0 : nat64 })", USER_B,
+        "downloading:");
 
   CALL(test, mail_export_thaw, "(\"bob\", " + started + ")", USER_B);
   TRAPS("after the download a chunk is refused", mail_export_chunk,

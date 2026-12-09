@@ -43,8 +43,8 @@ import {
 import {
   type Choice,
   choiceOf,
+  directLink,
   hostOf,
-  isDirect,
   meetingFor,
   openchatIdOf,
   presetChoice,
@@ -590,6 +590,7 @@ export function Calendar({
           fields={editing.fields}
           isNew={editing.isNew}
           rooms={rooms}
+          roomsLoading={rooms === null && !roomsError}
           onClose={() => setEditing(null)}
           onSaved={(movedTo) => {
             setChanges((n) => n + 1)
@@ -1018,6 +1019,7 @@ function EventDialog({
   fields: initial,
   isNew,
   rooms,
+  roomsLoading,
   onClose,
   onSaved,
 }: {
@@ -1026,6 +1028,7 @@ function EventDialog({
   fields: EventFields
   isNew: boolean
   rooms: MeetingRooms | null // null until they load
+  roomsLoading: boolean // the rooms are on their way, not failed
 
   onClose: () => void
   // With the start date when a save moved the event, so that its month shows
@@ -1131,6 +1134,12 @@ function EventDialog({
   const save = (told: boolean) => {
     const guests = withTyped()
     if (!guests) return
+    // A new event saved before the rooms came would miss the mailbox's
+    // preset: the choice it starts with is not known yet
+    if (isNew && roomsLoading && !picked.current) {
+      setError('The meeting rooms are still loading. Save again in a moment.')
+      return
+    }
     if (meeting === undefined) {
       setError(
         'Paste a meeting link that starts with https://, as the meeting app gives it.'
@@ -1433,8 +1442,13 @@ function EventDialog({
           <JoinMeeting
             link={meeting.link}
             // The organizer of a direct-chat meeting: its link opens a chat
-            // with themselves
-            organizing={!f.invitation && isDirect(meeting.link)}
+            // with themselves. Another member's, or one pasted, opens a chat
+            // with someone else
+            organizing={
+              !f.invitation &&
+              !!rooms?.openchat &&
+              meeting.link === directLink(rooms.openchat)
+            }
           />
         )}
         {asking && (
@@ -1835,12 +1849,13 @@ function MeetingRoomsDialog({
         <RoomEditor
           label={`Rooms of ${address}`}
           rooms={rooms && rooms.mailbox}
+          failed={loadError !== ''}
           put={(room) => backend.mail_meeting_room_put(room)}
           remove={(id) => backend.mail_meeting_room_delete(id)}
           onChanged={reload}
         />
         <h3 className="share-settings">Everyone’s rooms</h3>
-        {rooms && rooms.deployment.length > 0 ? (
+        {rooms === null ? null : rooms.deployment.length > 0 ? (
           <ul className="room-list" aria-label="Everyone’s rooms">
             {rooms.deployment.map((r) => (
               <li key={String(r.id)}>

@@ -41,29 +41,52 @@ export function openchatIdOf(typed: string): string | null {
 export function roomProblem(name: string, link: string): string {
   const trimmed = name.trim()
   if (!trimmed || bytes(trimmed) > MAX_ROOM_NAME)
-    return `Give the room a name of at most ${MAX_ROOM_NAME} characters.`
+    return `Give the room a name of at most ${MAX_ROOM_NAME} bytes: fewer letters for letters beyond A to Z.`
   // eslint-disable-next-line no-control-regex -- control characters are the point
   if (/[\u0000-\u001f\u007f"]/.test(trimmed))
-    return 'A room’s name has no quotes.'
+    return 'A room’s name has no quotes, tabs or line breaks.'
   if (link.length > MAX_ROOM_LINK || !ROOM_LINK.test(link))
-    return 'Paste the OpenChat link of a group or a community channel, as its Share or Invite menu gives it, such as https://oc.app/group/…'
+    return 'Paste the OpenChat link of a group, a community channel or a user, as its Share or Invite menu gives it, such as https://oc.app/group/…'
   return ''
 }
 
-// A meeting link a guest may open, as the backend keeps one of a received
-// invitation: https, a host of letters, digits, dots and hyphens, with no user
-// name, which could make one site's link look like another's, and only the
-// characters a URI has
-export function meetingLink(link: string): boolean {
-  const found = /^https:\/\/([A-Za-z0-9.-]+)(?::[0-9]{1,5})?(?:[/?#]|$)/i.exec(
-    link
+// A host a browser can open: labels of letters, digits and hyphens, none of
+// them empty or starting with a hyphen. A browser reads a host whose last
+// label starts with a digit as an IPv4 address, so such a host is one only as
+// four numbers of at most 255.
+function meetingHost(host: string): boolean {
+  const labels = host.split('.')
+  if (!labels.every((l) => /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(l))) return false
+  if (!/^[0-9]/.test(labels[labels.length - 1])) return true
+  return (
+    labels.length === 4 &&
+    labels.every((l) => /^(?:0|[1-9][0-9]{0,2})$/.test(l) && Number(l) <= 255)
   )
+}
+
+// A meeting link a guest may open, as the backend keeps one of a received
+// invitation (invitation.cpp): https, a host a browser can open, with an
+// optional port but no user name, which could make one site's link look like
+// another's, and only the characters a URI has
+export function meetingLink(link: string): boolean {
+  const found = /^https:\/\/([^/?#:]*)(?::([0-9]{1,5}))?(?:[/?#]|$)/i.exec(link)
   return (
     found !== null &&
-    !/^[.-]/.test(found[1]) &&
+    meetingHost(found[1]) &&
+    (found[2] === undefined || Number(found[2]) <= 65535) &&
     link.length <= MAX_MEETING_LINK &&
-    /^[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/.test(link)
+    /^[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/.test(link) &&
+    parses(link)
   )
+}
+
+// Whether the browser reads it as a URL, as the Join button does
+function parses(link: string): boolean {
+  try {
+    return new URL(link).protocol === 'https:'
+  } catch {
+    return false
+  }
 }
 
 // Where the link goes, as a Join button shows it
@@ -124,7 +147,3 @@ export function meetingFor(
   const room = roomsOf(rooms).find((r) => roomChoice(r) === choice)
   return room ? { link: room.link, label: room.name } : null
 }
-
-// A direct chat's link: the organizer's own Join would open their own chat
-export const isDirect = (link: string) =>
-  link.startsWith('https://oc.app/user/')

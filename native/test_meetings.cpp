@@ -146,6 +146,19 @@ void test_meetings(MockIC &mock_ic) {
         wren_room);
     expect(test, CALL(test, mail_meeting_rooms, in("wren", "()"), USER_C),
            "name = \"ATT\"");
+    // A deleted room's id goes to no new room, so that an edit from a list
+    // read before the delete cannot change another room
+    const std::string gone =
+        id_of(CALL(test, mail_meeting_room_put,
+                   in("wren", room("0", "Gone", GROUP)), USER_C));
+    CALL(test, mail_meeting_room_delete, in("wren", "(" + gone + " : nat64)"),
+         USER_C);
+    const std::string next =
+        id_of(CALL(test, mail_meeting_room_put,
+                   in("wren", room("0", "Next", GROUP)), USER_C));
+    check(test, next != gone, "a deleted room's id was given out again");
+    CALL(test, mail_meeting_room_delete, in("wren", "(" + next + " : nat64)"),
+         USER_C);
   }
   {
     const std::string test = "a room's name and link are checked";
@@ -194,11 +207,12 @@ void test_meetings(MockIC &mock_ic) {
     CALL(test, mail_meeting_preset_set, in("teal", preset("2", "0")), USER_A);
     expect(test, CALL(test, mail_meeting_rooms, in("teal", "()"), USER_A),
            "kind = 2 ");
-    // Deleting the room it names takes the preset back to none chosen
+    // Deleting the room it names takes the preset to no meeting, not to a
+    // room the mailbox did not choose
     CALL(test, admin_meeting_room_delete, "(" + admin_room + " : nat64)",
          CONTROLLER);
     expect(test, CALL(test, mail_meeting_rooms, in("wren", "()"), USER_C),
-           "kind = 0 ");
+           "kind = 1 ");
     expect(test, CALL(test, mail_meeting_rooms, in("teal", "()"), USER_A),
            "kind = 2 ");
   }

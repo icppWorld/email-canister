@@ -82,7 +82,7 @@ type MeetingRoom = record { id : nat64; name : text; link : text };
 // The room a mailbox's new events start with. kind: 0 not chosen (the first
 // of the deployment's rooms, or none without one), 1 none, 2 a direct chat
 // with the member who makes the event, 3 room, the deployment's or the
-// mailbox's.
+// mailbox's. Deleting the room sets the presets that name it to 1.
 type MeetingPreset = record { kind : nat64; room : nat64 };
 // What a member's Video meeting picker offers: their own OpenChat user id,
 // "" without one, the deployment's rooms, the mailbox's, and its preset

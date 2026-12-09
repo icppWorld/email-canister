@@ -156,12 +156,14 @@ std::string delete_meeting_room(int64_t scope, int64_t id) {
       !remove.integer(1, id).integer(2, scope).done())
     return "the room could not be deleted";
   if (db::changes(db::control()) == 0) return "no such room";
-  // The mailboxes that started with it start as if they chose none
-  db::Stmt presets(db::control(),
-                   "DELETE FROM meeting_presets WHERE kind = ? AND room = ?");
+  // The mailboxes that started with it now start with no meeting, rather
+  // than with a room they did not choose
+  db::Stmt presets(db::control(), "UPDATE meeting_presets SET kind = ?, "
+                                  "room = 0 WHERE kind = ? AND room = ?");
   if (!presets ||
-      !presets.integer(1, static_cast<int64_t>(PresetKind::k_room))
-           .integer(2, id)
+      !presets.integer(1, static_cast<int64_t>(PresetKind::k_none))
+           .integer(2, static_cast<int64_t>(PresetKind::k_room))
+           .integer(3, id)
            .done() ||
       !transaction.commit())
     return "the room could not be deleted";

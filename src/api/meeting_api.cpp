@@ -98,6 +98,7 @@ void mail_meeting_room_put() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
   RoomIn in;
   const store::Entry entry = read_mailbox(ic_api, {in.record()});
+  require_writable_file(entry); // as every member's change is
   ic_api.to_wire(CandidTypeNat64{put_room(entry.id, in)});
 }
 
@@ -105,6 +106,7 @@ void mail_meeting_room_delete() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
   uint64_t id = 0;
   const store::Entry entry = read_mailbox(ic_api, {CandidTypeNat64{&id}});
+  require_writable_file(entry); // as every member's change is
   delete_room(entry.id, id);
   ic_api.to_wire();
 }
@@ -117,6 +119,7 @@ void mail_meeting_preset_set() {
   in.append("kind", CandidTypeNat64{&kind});
   in.append("room", CandidTypeNat64{&room});
   const store::Entry entry = read_mailbox(ic_api, {in});
+  require_writable_file(entry); // as every member's change is
   if (kind > static_cast<uint64_t>(store::k_last_preset_kind))
     IC_API::trap("no such kind of preset");
   const std::string refused = store::set_meeting_preset(
