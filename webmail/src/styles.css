@@ -112,11 +112,13 @@ input[type='checkbox'] {
   flex: none;
   vertical-align: -4px;
 }
-/* In a line of text, or a list row's star */
-.message .icon,
-.message-row .star .icon,
-.retention-line .icon,
-.expiry .icon {
+/* Icons keep their own 18px (Icon.tsx), in a list row too: at 16px a unit
+   of their 24-unit grid is 2/3 of a pixel, so on a screen of one pixel per
+   CSS pixel most of their straight lines are spread over two rows of pixels
+   at half strength, and look grainy. At 18px a unit is 3/4 of a pixel and
+   more of them land solid. Only the line above a folder's list, of 16px,
+   keeps a smaller one */
+.retention-line .icon {
   width: 16px;
   height: 16px;
   vertical-align: -3px;
@@ -671,7 +673,7 @@ button.star {
    icon sits where its padding puts it rather than on the font's baseline */
 .message-row button.star {
   display: flex;
-  padding: 11px 2px 0 6px;
+  padding: 10px 2px 0 6px;
 }
 button.star.on {
   color: var(--warning);
@@ -717,12 +719,7 @@ button.star.on .icon {
     visibility: hidden;
   }
 }
-/* The icons keep their own 18px (Icon.tsx), not a line of text's 16px: at
-   16px a unit of their 24-unit grid is 2/3 of a pixel, so on a screen of one
-   pixel per CSS pixel most of their straight lines, the trash can's lid
-   among them, are spread over two rows of pixels at half strength, and look
-   grainy. At 18px a unit is 3/4 of a pixel and more of them land solid.
-   Padding of 3px keeps the buttons at 24px */
+/* With the icons' 18px, 24px buttons */
 .row-actions button {
   display: flex;
   padding: 3px;
@@ -1506,7 +1503,7 @@ button.fab {
   }
   .message-row button.star {
     align-items: flex-start;
-    padding: 9px 0 0;
+    padding: 8px 0 0;
   }
   .menu summary {
     min-width: 44px;
