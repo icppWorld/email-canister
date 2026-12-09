@@ -2442,7 +2442,12 @@ test("a mailbox's rooms are members only unless the invite code is given, and se
   // The mailbox's new events start with it
   // The dialog stays open until the rooms are read again after the change
   const release = await holdRooms(page)
+  const reading = page.waitForRequest(
+    (r) => queries.test(r.url()) && roomsQuery(r.postDataBuffer())
+  )
   await rooms.getByLabel('New events start with').selectOption(`3:${tower}`)
+  // The preset is stored and the rooms are being read again: still busy
+  await reading
   await expect(rooms.getByRole('button', { name: 'Close' })).toBeDisabled()
   release()
   await expect(rooms.getByRole('button', { name: 'Close' })).toBeEnabled()
