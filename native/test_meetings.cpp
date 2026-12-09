@@ -59,6 +59,12 @@ void test_meetings(MockIC &mock_ic) {
     using store::valid_room_link;
     check(test, valid_room_link("https://oc.app/user/" + USER_ID), "a user");
     check(test, valid_room_link(GROUP), "a group");
+    check(test,
+          valid_room_link(
+              "https://oc.app/chats/group/ryjl3-tyaaa-aaaaa-aaaba-cai"),
+          "a group as OpenChat's Copy url gives it");
+    check(test, valid_room_link("https://oc.app/chats/user/" + USER_ID),
+          "a direct chat as OpenChat's Copy url gives it");
     check(test, valid_room_link(GROUP + "?code=1a2b3c4d5e6f"), "invite code");
     check(test, valid_room_link(CHANNEL), "a channel");
     check(test, valid_room_link(CHANNEL + "?code=abc"), "a channel's code");
@@ -75,6 +81,9 @@ void test_meetings(MockIC &mock_ic) {
              std::string("https://oc.app/community/dgegb-daaaa/channel/"),
              std::string("https://oc.app/community/dgegb-daaaa/channel/x1"),
              std::string("https://oc.app/hotgroups"),
+             std::string(
+                 "https://oc.app/chats/community/dgegb-daaaa/channel/1"),
+             std::string("https://oc.app/chats/chats/group/ryjl3-tyaaa"),
              GROUP + "?code=",
              GROUP + "?code=a b",
              GROUP + "?code=a&x=1",

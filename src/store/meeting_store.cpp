@@ -71,10 +71,14 @@ bool valid_room_link(const std::string &link) {
     if (!take(code, "?code=") || !alphanumeric(code) || code.size() > 32)
       return false;
   }
+  // A group or a user as OpenChat's Copy url gives it, under chats/, or
+  // without
+  const bool chats = take(rest, "chats/");
   const std::string_view kind = segment(rest);
   if (!take(rest, "/") || !valid_openchat_id(std::string(segment(rest))))
     return false;
   if (kind == "user" || kind == "group") return rest.empty();
+  if (chats) return false;
   if (kind != "community" || !take(rest, "/channel/")) return false;
   return digits(rest);
 }

@@ -8,7 +8,13 @@ import { type FormEvent, useState } from 'react'
 import { type MeetingRoom } from './api'
 import { attempt } from './batch'
 import { IconButton } from './Buttons'
-import { hasCode, MAX_ROOMS, roomProblem, withoutCode } from './meetings'
+import {
+  hasCode,
+  MAX_ROOMS,
+  roomLinkOf,
+  roomProblem,
+  withoutCode,
+} from './meetings'
 
 // What a room's invite code does once guests get it
 export const INVITE_WARNING =
@@ -69,7 +75,7 @@ export function RoomEditor({
   const save = async (e: FormEvent) => {
     e.preventDefault()
     if (!editing) return
-    const typed = link.trim()
+    const typed = roomLinkOf(link)
     // Members only: the link without its invite code
     const stored = invite ? typed : withoutCode(typed)
     const why = roomProblem(name, stored)
@@ -132,7 +138,7 @@ export function RoomEditor({
             OpenChat link
             <input
               aria-label="Room link"
-              placeholder="https://oc.app/group/…"
+              placeholder="https://oc.app/chats/group/…"
               disabled={busy}
               value={link}
               onChange={(e) => {

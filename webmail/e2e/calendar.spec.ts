@@ -2151,7 +2151,8 @@ test('an invitation that repeats shows on each of its dates', async ({
 // the mailbox, set up by alice, and her own OpenChat user id. Each test
 // starts with none of them.
 const TEAM = 'https://oc.app/community/dgegb-daaaa-aaaar-arlhq-cai/channel/7'
-const TOWER = 'https://oc.app/group/ryjl3-tyaaa-aaaaa-aaaba-cai'
+// As OpenChat's Copy url gives a group's link
+const TOWER = 'https://oc.app/chats/group/ryjl3-tyaaa-aaaaa-aaaba-cai'
 const OPENCHAT_USER = '3skqk-iqaaa-aaaaf-aaa3q-cai'
 
 async function noRooms(): Promise<void> {
@@ -2305,7 +2306,7 @@ test('a direct chat with me needs an OpenChat user id, and a pasted link must be
     'An OpenChat user id looks like'
   )
   // The profile link is taken for the id
-  await id.fill(`https://oc.app/user/${OPENCHAT_USER}`)
+  await id.fill(`https://oc.app/chats/user/${OPENCHAT_USER}`)
   await rooms.getByRole('button', { name: 'Save OpenChat user id' }).click()
   await expect(rooms.getByRole('status')).toHaveText(
     'Your OpenChat user id is saved.'
@@ -2319,7 +2320,7 @@ test('a direct chat with me needs an OpenChat user id, and a pasted link must be
     await dialog(p).getByLabel('Start date').fill(third)
     await meetingPicker(p).selectOption('direct')
   })
-  const direct = `https://oc.app/user/${OPENCHAT_USER}`
+  const direct = `https://oc.app/chats/user/${OPENCHAT_USER}`
   expect(await storedEvent()).toContain(`LABEL=OpenChat;VALUE=URI:${direct}`)
   // Its organizer's Join would open a chat with themselves: they are told
   // where the call starts
@@ -2361,7 +2362,7 @@ test('a direct chat with me needs an OpenChat user id, and a pasted link must be
   await expect(dialog(page)).toContainText('Opens meet.example.')
 
   // Someone else's direct chat is not the organizer's own
-  const other = 'https://oc.app/user/ryjl3-tyaaa-aaaaa-aaaba-cai'
+  const other = 'https://oc.app/chats/user/ryjl3-tyaaa-aaaaa-aaaba-cai'
   await dialog(page).getByLabel('Meeting link').fill(other)
   await dialog(page).getByRole('button', { name: 'Save' }).click()
   await expect(dialog(page)).toBeHidden()
@@ -2568,6 +2569,27 @@ test('before the meeting rooms load, a stored meeting stays as it is and a new e
     'LABEL=meet.example;VALUE=URI:https://meet.example/r/2'
   )
   await failed.context.close()
+})
+
+test("a channel's invite link, as OpenChat gives it, is stored without the inviter's id", async ({
+  browser,
+}) => {
+  await noRooms()
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  await page.getByRole('button', { name: 'Meeting rooms' }).click()
+  const rooms = page.getByRole('dialog', { name: 'Meeting rooms' })
+  await rooms.getByRole('button', { name: 'Add room' }).click()
+  await rooms.getByLabel('Room name').fill('Public')
+  await rooms.getByLabel('Room link').fill(`${TEAM}/?ref=${OPENCHAT_USER}`)
+  await rooms.getByRole('button', { name: 'Save room' }).click()
+  const list = rooms.getByRole('list', { name: 'Rooms of alice@' + DOMAIN })
+  await expect(list).toContainText('Public')
+  const alice = await asAlice()
+  expect(
+    (await alice.mail_meeting_rooms('alice')).mailbox.map((r) => r.link)
+  ).toEqual([TEAM])
+  await context.close()
 })
 
 test('an invite code taken off is not given out while the rooms cannot be read again', async ({

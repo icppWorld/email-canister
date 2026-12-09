@@ -75,8 +75,8 @@ type Background = record { kind : nat64; mime : text; data : blob };
 // What a swipe across a message row does, to the left and to the right
 type Swipes = record { left : nat64; right : nat64 };
 // A video meeting room for calendar events: an OpenChat chat, named by its
-// link, https://oc.app/ and user/<id>, group/<id> or
-// community/<id>/channel/<n>, with ?code=<invite code> only when guests get
+// link, https://oc.app/ and user/<id>, group/<id> (each also under chats/,
+// as OpenChat's Copy url gives it) or community/<id>/channel/<n>, with ?code=<invite code> only when guests get
 // the invite code. id 0 adds one.
 type MeetingRoom = record { id : nat64; name : text; link : text };
 // The room a mailbox's new events start with. kind: 0 not chosen (the first

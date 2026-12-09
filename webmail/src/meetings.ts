@@ -17,18 +17,31 @@ const MAX_MEETING_LINK = 512 // as an invitation keeps one (invitation.cpp)
 const ID = '[a-z0-9]{1,5}(?:-[a-z0-9]{1,5})*'
 const OPENCHAT_ID = new RegExp(`^${ID}$`)
 const ROOM_LINK = new RegExp(
-  `^https://oc\\.app/(?:user/${ID}|group/${ID}|community/${ID}/channel/[0-9]{1,39})(?:\\?code=[A-Za-z0-9]{1,32})?$`
+  `^https://oc\\.app/(?:(?:chats/)?(?:user|group)/${ID}|community/${ID}/channel/[0-9]{1,39})(?:\\?code=[A-Za-z0-9]{1,32})?$`
 )
-const PROFILE_LINK = new RegExp(`^https://oc\\.app/user/(${ID})/?$`)
+const PROFILE_LINK = new RegExp(`^https://oc\\.app/(?:chats/)?user/(${ID})/?$`)
 
 const bytes = (s: string) => new TextEncoder().encode(s).length
+
+// A room's link as pasted, made plain: OpenChat's invite links end in /
+// and ?ref= with the inviter's user id, which guests need not be given. Any
+// invite code stays
+export function roomLinkOf(pasted: string): string {
+  const [path, query = ''] = pasted.trim().split('?', 2)
+  const kept = query
+    .split('&')
+    .filter((p) => p !== '' && !p.startsWith('ref='))
+    .join('&')
+  return path.replace(/\/$/, '') + (kept ? `?${kept}` : '')
+}
 
 // A room's link without its invite code: members only
 export const withoutCode = (link: string) => link.replace(/\?code=.*$/, '')
 export const hasCode = (link: string) => link.includes('?code=')
 
-// The link that opens a direct chat with the OpenChat user
-export const directLink = (id: string) => `https://oc.app/user/${id}`
+// The link that opens a direct chat with the OpenChat user, as OpenChat's
+// Copy url gives it
+export const directLink = (id: string) => `https://oc.app/chats/user/${id}`
 
 // An OpenChat user id, typed as it is or as the user's profile link, or null
 export function openchatIdOf(typed: string): string | null {
@@ -46,7 +59,7 @@ export function roomProblem(name: string, link: string): string {
   if (/[\u0000-\u001f\u007f"]/.test(trimmed))
     return 'A room’s name has no quotes, tabs or line breaks.'
   if (link.length > MAX_ROOM_LINK || !ROOM_LINK.test(link))
-    return 'Paste the OpenChat link of a group, a community channel or a user, as its Share or Invite menu gives it, such as https://oc.app/group/…'
+    return 'Paste the OpenChat link of a group, a community channel or a user, as its menu’s Copy url gives it, such as https://oc.app/chats/group/…'
   return ''
 }
 
