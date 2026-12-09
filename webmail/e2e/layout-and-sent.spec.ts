@@ -2790,11 +2790,17 @@ test('sent mail is kept for ever, and stopping that asks first, since it may the
     .click()
   const stop = reader(page).getByRole('button', { name: 'Stop keeping' })
   await expect(stop).toHaveAttribute('aria-pressed', 'true')
-  await expect(
-    messageRow(page, 'Kept kittiwake').getByRole('img', {
-      name: 'Kept for ever',
-    })
-  ).toBeVisible()
+  const mark = messageRow(page, 'Kept kittiwake').getByRole('img', {
+    name: 'Kept for ever',
+  })
+  await expect(mark).toBeVisible()
+  // The mark's 18px leaves the row's last line at 16px, and the rows below
+  // it on whole pixels
+  expect((await mark.boundingBox())?.height).toBe(18)
+  expect(
+    (await messageRow(page, 'Kept kittiwake').locator('.preview').boundingBox())
+      ?.height
+  ).toBe(16)
   expect((await box.mail_outbox_get('kittiwake', id)).summary.kept).toBe(true)
 
   // Declined, it stays kept
