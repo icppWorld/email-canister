@@ -2581,7 +2581,14 @@ test("a channel's invite link, as OpenChat gives it, is stored without the invit
   const rooms = page.getByRole('dialog', { name: 'Meeting rooms' })
   await rooms.getByRole('button', { name: 'Add room' }).click()
   await rooms.getByLabel('Room name').fill('Public')
-  await rooms.getByLabel('Room link').fill(`${TEAM}/?ref=${OPENCHAT_USER}`)
+  // With a code after the inviter's id, the code is still seen, and is not
+  // given to guests unless that is chosen
+  await rooms
+    .getByLabel('Room link')
+    .fill(`${TEAM}/?ref=${OPENCHAT_USER}&code=K9`)
+  await expect(
+    rooms.getByLabel('Give guests the invite code')
+  ).not.toBeChecked()
   await rooms.getByRole('button', { name: 'Save room' }).click()
   const list = rooms.getByRole('list', { name: 'Rooms of alice@' + DOMAIN })
   await expect(list).toContainText('Public')

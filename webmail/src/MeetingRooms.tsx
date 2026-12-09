@@ -87,7 +87,7 @@ export function RoomEditor({
     if (await run(() => put(room))) setEditing(null)
   }
 
-  const coded = hasCode(link.trim())
+  const coded = hasCode(roomLinkOf(link))
   return (
     <div className="meeting-rooms">
       {rooms === null ? (
@@ -145,7 +145,7 @@ export function RoomEditor({
                 const next = e.target.value
                 // A link pasted or changed with an invite code starts as
                 // members only: giving out a code is chosen for that code
-                if (hasCode(next.trim())) setInvite(false)
+                if (hasCode(roomLinkOf(next))) setInvite(false)
                 setLink(next)
               }}
             />
