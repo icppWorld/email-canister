@@ -112,7 +112,7 @@ input[type='checkbox'] {
   flex: none;
   vertical-align: -4px;
 }
-/* In a line of text, or among a list row's */
+/* In a line of text, or a list row's star */
 .message .icon,
 .message-row .star .icon,
 .retention-line .icon,
