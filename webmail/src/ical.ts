@@ -279,8 +279,12 @@ function editable(event: ICAL.Event): boolean {
     const parameters = Object.keys(p.toJSON()[1] as object)
     const allowed = PARAMETERS[p.name] ?? VALUE_ONLY
     if (!parameters.every((name) => allowed.has(name))) return false
-    // A meeting the form can show: an https link it would write again
+    // A meeting the form can show: an https link it would write again, and
+    // a video one, as it writes FEATURE
     if (meeting && !meetingOf(component)) return false
+    const feature = meeting ? p.getParameter('feature') : undefined
+    if (feature !== undefined && String(feature).toUpperCase() !== 'VIDEO')
+      return false
   }
   if (!seen.has('dtend')) return false
   const created = component.getFirstPropertyValue('created') as ICAL.Time | null

@@ -24,13 +24,17 @@ export function RoomEditor({
   put,
   remove,
   onChanged,
+  onBusy,
 }: {
   label: string // the list's name
   rooms: MeetingRoom[] | null // null while they load, or when they failed
   failed: boolean // they failed to load: the error shows elsewhere
   put: (room: MeetingRoom) => Promise<unknown>
   remove: (id: bigint) => Promise<unknown>
-  onChanged: () => void // after a change, also one refused
+  // After a change, also one refused: the rooms read again, which the
+  // editor waits for, so that no list from before it is used meanwhile
+  onChanged: () => Promise<unknown>
+  onBusy?: (busy: boolean) => void // while a change and its reload run
 }) {
   // The room in the form, id 0 for a new one
   const [editing, setEditing] = useState<MeetingRoom | null>(null)
@@ -50,13 +54,15 @@ export function RoomEditor({
 
   const run = async (change: () => Promise<unknown>) => {
     setBusy(true)
+    onBusy?.(true)
     let done = false
     await attempt(async () => {
       await change()
       done = true
     }, setError)
+    await onChanged()
     setBusy(false)
-    onChanged()
+    onBusy?.(false)
     return done
   }
 
@@ -117,6 +123,7 @@ export function RoomEditor({
             Name
             <input
               aria-label="Room name"
+              disabled={busy}
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -126,6 +133,7 @@ export function RoomEditor({
             <input
               aria-label="Room link"
               placeholder="https://oc.app/group/…"
+              disabled={busy}
               value={link}
               onChange={(e) => {
                 const next = e.target.value
@@ -141,6 +149,7 @@ export function RoomEditor({
               <input
                 type="checkbox"
                 checked={invite}
+                disabled={busy}
                 onChange={(e) => setInvite(e.target.checked)}
               />
               Give guests the invite code

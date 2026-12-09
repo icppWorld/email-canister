@@ -303,7 +303,11 @@ export function Calendar({
       setRooms(found)
       setRoomsError('')
     } catch (e) {
-      if (request === latestRooms.current) setRoomsError(errorText(e))
+      if (request !== latestRooms.current) return
+      // Rooms from before are not used: a room changed since, its invite
+      // code taken off say, would still go into new events
+      setRooms(null)
+      setRoomsError(errorText(e))
     }
   }, [backend])
   useEffect(() => {
@@ -1141,7 +1145,9 @@ function EventDialog({
     if (!guests) return
     if (meeting === undefined) {
       setError(
-        'Paste a meeting link that starts with https://, as the meeting app gives it.'
+        choice === 'paste'
+          ? 'Paste a meeting link that starts with https://, as the meeting app gives it.'
+          : 'The Video meeting picked is gone. Pick another.'
       )
       return
     }
@@ -1757,12 +1763,14 @@ function MeetingRoomsDialog({
   address: string
   rooms: MeetingRooms | null
   error: string
-  reload: () => void
+  reload: () => Promise<void>
   setOpenchat: (id: string) => Promise<void>
   onClose: () => void
 }) {
   const [typed, setTyped] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // A room's change in the editor, with the rooms read again after it
+  const [editorBusy, setEditorBusy] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
   const openchat = typed ?? rooms?.openchat ?? ''
@@ -1807,7 +1815,7 @@ function MeetingRoomsDialog({
     <Dialog
       label="Meeting rooms"
       title="Meeting rooms"
-      busy={busy}
+      busy={busy || editorBusy}
       onClose={onClose}
     >
       <div className="compose-body share">
@@ -1856,6 +1864,7 @@ function MeetingRoomsDialog({
           put={(room) => backend.mail_meeting_room_put(room)}
           remove={(id) => backend.mail_meeting_room_delete(id)}
           onChanged={reload}
+          onBusy={setEditorBusy}
         />
         <h3 className="share-settings">Everyone’s rooms</h3>
         {rooms === null ? null : rooms.deployment.length > 0 ? (

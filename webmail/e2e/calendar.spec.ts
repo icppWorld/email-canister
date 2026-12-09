@@ -1155,6 +1155,16 @@ test('an event another app wrote beyond the form opens read-only', async ({
         `EXDATE;TZID=America/Los_Angeles:${ymd(0, 25)}T060000`,
       ],
     ],
+    // A meeting other than a video one, which a save would make one
+    [
+      'Audio',
+      26,
+      [
+        `DTSTART:${ymd(0, 26)}T090000Z`,
+        `DTEND:${ymd(0, 26)}T100000Z`,
+        'CONFERENCE;VALUE=URI;FEATURE=AUDIO:https://meet.example/a',
+      ],
+    ],
   ]
   for (const [title, day, lines] of cases) {
     await putRaw(
@@ -2288,7 +2298,7 @@ test('a direct chat with me needs an OpenChat user id, and a pasted link must be
   await openCalendar(page)
   const rooms = page.getByRole('dialog', { name: 'Meeting rooms' })
   await page.getByRole('button', { name: 'Meeting rooms' }).click()
-  const id = rooms.getByLabel('OpenChat user id')
+  const id = rooms.getByLabel('OpenChat user id', { exact: true })
   await id.fill('not an id')
   await rooms.getByRole('button', { name: 'Save OpenChat user id' }).click()
   await expect(rooms.getByRole('alert')).toContainText(
@@ -2387,10 +2397,21 @@ test("a mailbox's rooms are members only unless the invite code is given, and se
   await rooms.getByLabel('Room name').fill('Tower')
   // Pasted with its invite code, it is members only at first
   await rooms.getByLabel('Room link').fill(`${TOWER}?code=1a2b3c`)
+  // Held while it saves, so that no edit made meanwhile is lost
+  let saved = () => {}
+  const saving = new Promise<void>((resolve) => (saved = resolve))
+  await page.route(updateCalls, async (route) => {
+    await saving
+    await route.fallback()
+  })
   const give = rooms.getByLabel('Give guests the invite code')
   await expect(give).not.toBeChecked()
   await expect(rooms).toContainText('Members only:')
   await rooms.getByRole('button', { name: 'Save room' }).click()
+  await expect(rooms.getByLabel('Room name')).toBeDisabled()
+  await expect(rooms.getByLabel('Room link')).toBeDisabled()
+  saved()
+  await page.unroute(updateCalls)
   const list = rooms.getByRole('list', { name: 'Rooms of alice@' + DOMAIN })
   await expect(list).toContainText('members only')
   const alice = await asAlice()
@@ -2445,6 +2466,9 @@ test("a mailbox's rooms are members only unless the invite code is given, and se
   await expect(meetingPicker(page)).toHaveValue('none')
   await context.close()
 })
+
+// The webmail's update calls, which a test holds
+const updateCalls = /\/api\/v\d\/canister\/[^/]+\/call$/
 
 // The webmail's query of the meeting rooms, which a test holds or fails
 const queries = /\/api\/v\d\/canister\/[^/]+\/query$/
@@ -2533,6 +2557,73 @@ test('before the meeting rooms load, a stored meeting stays as it is and a new e
     'LABEL=meet.example;VALUE=URI:https://meet.example/r/2'
   )
   await failed.context.close()
+})
+
+test('an invite code taken off is not given out while the rooms cannot be read again', async ({
+  browser,
+}) => {
+  await noRooms()
+  const alice = await asAlice()
+  const id = await alice.mail_meeting_room_put('alice', {
+    id: 0n,
+    name: 'Tower',
+    link: `${TOWER}?code=1a2b3c`,
+  })
+  await alice.mail_meeting_preset_set('alice', { kind: 3n, room: id })
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  await page.getByRole('button', { name: 'Meeting rooms' }).click()
+  const rooms = page.getByRole('dialog', { name: 'Meeting rooms' })
+  const list = rooms.getByRole('list', { name: 'Rooms of alice@' + DOMAIN })
+  await expect(list).toContainText('invite link')
+
+  // Members only from now on, and the rooms cannot be read again
+  await page.route(queries, (route) =>
+    roomsQuery(route.request().postDataBuffer())
+      ? route.abort()
+      : route.fallback()
+  )
+  await list.getByRole('button', { name: 'Edit room: Tower' }).click()
+  await rooms.getByLabel('Give guests the invite code').uncheck()
+  await rooms.getByRole('button', { name: 'Save room' }).click()
+  await expect(rooms.getByRole('alert')).toBeVisible({ timeout: 30_000 })
+  expect((await alice.mail_meeting_rooms('alice')).mailbox[0].link).toBe(TOWER)
+  await rooms.getByRole('button', { name: 'Close' }).click()
+
+  // A new event has no room from the list read before
+  await addEvent(page, 'Later', async (p) => {
+    await dialog(p).getByLabel('Start date').fill(third)
+    await expect(meetingPicker(p)).toHaveValue('none')
+  })
+  expect(await storedEvent()).not.toContain('code=')
+  await context.close()
+})
+
+test('a room deleted while the rooms load again is not dropped from an event unsaid', async ({
+  browser,
+}) => {
+  await noRooms()
+  const team = adminRoom('Team channel', TEAM)
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  await page.getByRole('button', { name: 'New event', exact: true }).click()
+  await expect(meetingPicker(page)).toHaveValue(`room:${team}`)
+  await dialog(page).getByRole('button', { name: 'Close' }).click()
+
+  // Deleted while the bar's Refresh reads the rooms again
+  const release = await holdRooms(page)
+  backend('admin_meeting_room_delete', `(${team} : nat64)`)
+  await refreshList(page)
+  await page.getByRole('button', { name: 'New event', exact: true }).click()
+  await dialog(page).getByLabel('Title').fill('Gone')
+  await dialog(page).getByLabel('Start date').fill(third)
+  await meetingPicker(page).selectOption(`room:${team}`)
+  release()
+  await dialog(page).getByRole('button', { name: 'Save' }).click()
+  await expect(dialog(page).getByRole('alert')).toHaveText(
+    'The Video meeting picked is gone. Pick another.'
+  )
+  await context.close()
 })
 
 test("a received invitation's meeting link shows Join with its host, a bad one none", async ({

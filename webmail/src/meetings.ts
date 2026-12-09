@@ -129,7 +129,7 @@ export function choiceOf(
 }
 
 // The meeting the choice gives, or null; undefined when a pasted link is no
-// link a guest may open
+// link a guest may open, or the room or direct chat chosen is gone
 export function meetingFor(
   choice: Choice,
   rooms: MeetingRooms | null,
@@ -139,11 +139,11 @@ export function meetingFor(
   if (choice === 'direct')
     return rooms?.openchat
       ? { link: directLink(rooms.openchat), label: 'OpenChat' }
-      : null
+      : undefined
   if (choice === 'paste') {
     const link = pasted.trim()
     return meetingLink(link) ? { link, label: hostOf(link) } : undefined
   }
   const room = roomsOf(rooms).find((r) => roomChoice(r) === choice)
-  return room ? { link: room.link, label: room.name } : null
+  return room ? { link: room.link, label: room.name } : undefined
 }
