@@ -2512,6 +2512,20 @@ test('an event waits for the meeting rooms, and rooms that fail to load show no 
   await expect(rooms.getByRole('alert')).toBeVisible({ timeout: 30_000 })
   await expect(rooms).not.toContainText('Loading the rooms')
   await expect(rooms).not.toContainText('None.')
+  await rooms.getByRole('button', { name: 'Close' }).click()
+  // Nor does a save guess the meeting: the member picks it
+  await failed.page
+    .getByRole('button', { name: 'New event', exact: true })
+    .click()
+  await dialog(failed.page).getByLabel('Title').fill('Unknown')
+  await dialog(failed.page).getByLabel('Start date').fill(third)
+  await dialog(failed.page).getByRole('button', { name: 'Save' }).click()
+  await expect(dialog(failed.page).getByRole('alert')).toHaveText(
+    'The meeting rooms could not load. Pick the Video meeting yourself, or try again later.'
+  )
+  await meetingPicker(failed.page).selectOption('none')
+  await dialog(failed.page).getByRole('button', { name: 'Save' }).click()
+  await expect(dialog(failed.page)).toBeHidden()
   await failed.context.close()
 })
 

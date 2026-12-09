@@ -1134,10 +1134,14 @@ function EventDialog({
   const save = (told: boolean) => {
     const guests = withTyped()
     if (!guests) return
-    // Before the rooms come the choice is not known yet: a new event would
-    // miss the mailbox's preset, and a stored meeting its room's name
-    if ((isNew || initial.meeting) && roomsLoading && !picked.current) {
-      setError('The meeting rooms are still loading. Save again in a moment.')
+    // Without the rooms the choice is not known: a new event would miss the
+    // mailbox's preset, and a stored meeting its room's name
+    if ((isNew || initial.meeting) && rooms === null && !picked.current) {
+      setError(
+        roomsLoading
+          ? 'The meeting rooms are still loading. Save again in a moment.'
+          : 'The meeting rooms could not load. Pick the Video meeting yourself, or try again later.'
+      )
       return
     }
     if (meeting === undefined) {
