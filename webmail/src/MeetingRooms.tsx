@@ -5,7 +5,8 @@
 
 import { type FormEvent, useState } from 'react'
 
-import { errorText, type MeetingRoom } from './api'
+import { type MeetingRoom } from './api'
+import { attempt } from './batch'
 import { IconButton } from './Buttons'
 import { hasCode, MAX_ROOMS, roomProblem, withoutCode } from './meetings'
 
@@ -47,17 +48,13 @@ export function RoomEditor({
 
   const run = async (change: () => Promise<unknown>) => {
     setBusy(true)
-    setError('')
     let done = false
-    try {
+    await attempt(async () => {
       await change()
       done = true
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-      onChanged()
-    }
+    }, setError)
+    setBusy(false)
+    onChanged()
     return done
   }
 

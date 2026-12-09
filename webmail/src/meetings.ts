@@ -77,7 +77,7 @@ export type Choice = 'none' | 'direct' | 'paste' | `room:${string}`
 export const roomsOf = (rooms: MeetingRooms | null): MeetingRoom[] =>
   rooms ? [...rooms.deployment, ...rooms.mailbox] : []
 
-const roomChoice = (room: MeetingRoom): Choice => `room:${room.id}`
+export const roomChoice = (room: MeetingRoom): Choice => `room:${room.id}`
 
 // A new event's choice: the mailbox's preset, else its first deployment room,
 // else none

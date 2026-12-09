@@ -16,9 +16,10 @@
 
 namespace {
 
-void require_controller(IC_API &ic_api) {
-  CandidTypePrincipal caller = ic_api.get_caller();
-  if (!ic_api.is_controller(caller)) IC_API::trap("controllers only");
+// A room's id as stored: an id past INT64_MAX names no room
+int64_t room_id(uint64_t id) {
+  if (id > static_cast<uint64_t>(INT64_MAX)) IC_API::trap("no such room");
+  return static_cast<int64_t>(id);
 }
 
 CandidTypeRecord room_value(const store::MeetingRoom &room) {
@@ -56,8 +57,7 @@ struct RoomIn {
   }
 
   store::MeetingRoom room() const {
-    if (id > static_cast<uint64_t>(INT64_MAX)) IC_API::trap("no such room");
-    return store::MeetingRoom{static_cast<int64_t>(id), name, link};
+    return store::MeetingRoom{room_id(id), name, link};
   }
 };
 
@@ -69,9 +69,7 @@ uint64_t put_room(int64_t scope, const RoomIn &in) {
 }
 
 void delete_room(int64_t scope, uint64_t id) {
-  if (id > static_cast<uint64_t>(INT64_MAX)) IC_API::trap("no such room");
-  const std::string refused =
-      store::delete_meeting_room(scope, static_cast<int64_t>(id));
+  const std::string refused = store::delete_meeting_room(scope, room_id(id));
   if (!refused.empty()) IC_API::trap(refused);
 }
 
@@ -121,10 +119,9 @@ void mail_meeting_preset_set() {
   const store::Entry entry = read_mailbox(ic_api, {in});
   if (kind > static_cast<uint64_t>(store::k_last_preset_kind))
     IC_API::trap("no such kind of preset");
-  if (room > static_cast<uint64_t>(INT64_MAX)) IC_API::trap("no such room");
   const std::string refused = store::set_meeting_preset(
       entry.id, store::MeetingPreset{static_cast<store::PresetKind>(kind),
-                                     static_cast<int64_t>(room)});
+                                     room_id(room)});
   if (!refused.empty()) IC_API::trap(refused);
   ic_api.to_wire();
 }

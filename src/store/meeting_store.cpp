@@ -44,8 +44,6 @@ std::string_view segment(std::string_view &s) {
   return out;
 }
 
-bool valid_scope(int64_t scope) { return scope >= 0; }
-
 } // namespace
 
 bool valid_openchat_id(const std::string &id) {
@@ -111,15 +109,16 @@ std::optional<std::vector<MeetingRoom>> meeting_rooms(int64_t scope) {
 
 int64_t put_meeting_room(int64_t scope, MeetingRoom room,
                          std::string &refused) {
-  refused = valid_scope(scope) ? refuse_room(room) : "no such scope";
+  refused = scope >= 0 ? refuse_room(room) : "no such scope";
   if (!refused.empty()) return 0;
   if (room.id == 0) {
-    const std::optional<std::vector<MeetingRoom>> rooms = meeting_rooms(scope);
-    if (!rooms) {
+    db::Stmt count(db::control(),
+                   "SELECT count(*) FROM meeting_rooms WHERE mailbox = ?");
+    if (!count || !count.integer(1, scope).row()) {
       refused = "the rooms could not be read";
       return 0;
     }
-    if (rooms->size() >= k_max_rooms) {
+    if (count.column_integer(0) >= static_cast<int64_t>(k_max_rooms)) {
       refused = "there are at most " + std::to_string(k_max_rooms) + " rooms";
       return 0;
     }

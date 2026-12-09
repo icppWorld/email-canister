@@ -91,11 +91,14 @@ const WRITTEN = new Set([
   'conference',
 ])
 
-// The parameters it writes on a guest's line; the backend writes a guest's
-// answer into PARTSTAT
-const GUEST_PARAMETERS = new Set(['partstat', 'rsvp'])
-// And on a meeting's
-const MEETING_PARAMETERS = new Set(['value', 'feature', 'label'])
+// The parameters it writes on a guest's line, where the backend writes a
+// guest's answer into PARTSTAT, and on a meeting's; on any other line, a
+// date's VALUE=DATE
+const PARAMETERS: Record<string, Set<string>> = {
+  attendee: new Set(['partstat', 'rsvp']),
+  conference: new Set(['value', 'feature', 'label']),
+}
+const VALUE_ONLY = new Set(['value'])
 
 // The first line of an event's DESCRIPTION when it has a meeting
 const joinLine = (link: string) => `Join: ${link}`
@@ -271,16 +274,11 @@ function editable(event: ICAL.Event): boolean {
     const meeting = p.name === 'conference'
     if (!WRITTEN.has(p.name) || (seen.has(p.name) && !guest)) return false
     seen.add(p.name)
-    // A date's VALUE=DATE is the only other parameter the form writes. ical.js
-    // gives a property as jCal (RFC 7265 3.4): name, parameters, type, value.
+    // ical.js gives a property as jCal (RFC 7265 3.4): name, parameters,
+    // type, value
     const parameters = Object.keys(p.toJSON()[1] as object)
-    const allowed = (name: string) =>
-      guest
-        ? GUEST_PARAMETERS.has(name)
-        : meeting
-          ? MEETING_PARAMETERS.has(name)
-          : name === 'value'
-    if (!parameters.every(allowed)) return false
+    const allowed = PARAMETERS[p.name] ?? VALUE_ONLY
+    if (!parameters.every((name) => allowed.has(name))) return false
     // A meeting the form can show: an https link it would write again
     if (meeting && !meetingOf(component)) return false
   }
@@ -490,7 +488,7 @@ function shownAs(
       })),
       meeting: meeting && {
         link: meeting.link,
-        label: invitation ? shown(meeting.label) : meeting.label,
+        label: text(meeting.label),
       },
       stored: allDay ? null : { start: start.getTime(), end: end.getTime() },
       readOnly: invitation !== undefined || !editable(event),

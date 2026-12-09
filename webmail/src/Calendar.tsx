@@ -48,6 +48,8 @@ import {
   meetingFor,
   openchatIdOf,
   presetChoice,
+  roomChoice,
+  roomsOf,
 } from './meetings'
 import { RoomEditor } from './MeetingRooms'
 import { useModal } from './modal'
@@ -1375,24 +1377,24 @@ function EventDialog({
                 {rooms?.openchat && (
                   <option value="direct">Direct chat with me</option>
                 )}
-                {rooms && rooms.deployment.length > 0 && (
-                  <optgroup label="Everyone’s rooms">
-                    {rooms.deployment.map((r) => (
-                      <option key={String(r.id)} value={`room:${r.id}`}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {rooms && rooms.mailbox.length > 0 && (
-                  <optgroup label="This mailbox’s rooms">
-                    {rooms.mailbox.map((r) => (
-                      <option key={String(r.id)} value={`room:${r.id}`}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
+                {rooms &&
+                  (
+                    [
+                      ['Everyone’s rooms', rooms.deployment],
+                      ['This mailbox’s rooms', rooms.mailbox],
+                    ] as const
+                  ).map(
+                    ([label, list]) =>
+                      list.length > 0 && (
+                        <optgroup key={label} label={label}>
+                          {list.map((r) => (
+                            <option key={String(r.id)} value={roomChoice(r)}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )
+                  )}
                 <option value="paste">Paste a link…</option>
                 <option value="none">None</option>
               </select>
@@ -1871,7 +1873,7 @@ function MeetingRoomsDialog({
                   : 'None, until the admin sets up a room'}
               </option>
               <option value="2:0">Each member’s direct chat</option>
-              {[...rooms.deployment, ...rooms.mailbox].map((r) => (
+              {roomsOf(rooms).map((r) => (
                 <option key={String(r.id)} value={`3:${r.id}`}>
                   {r.name}
                 </option>

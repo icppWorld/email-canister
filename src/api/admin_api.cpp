@@ -31,11 +31,6 @@ const uint64_t k_default_quota_bytes = 2ULL * 1024 * 1024 * 1024;
 // still fits in one call: the Inbox's index of step 4 builds about 7.7 GB
 const uint64_t k_max_quota_bytes = 4ULL * 1024 * 1024 * 1024;
 
-void require_controller(IC_API &ic_api) {
-  CandidTypePrincipal caller = ic_api.get_caller();
-  if (!ic_api.is_controller(caller)) IC_API::trap("controllers only");
-}
-
 } // namespace
 
 int64_t ingest_mailbox_cap() { return g_mailbox_cap; }
