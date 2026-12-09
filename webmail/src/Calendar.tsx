@@ -590,7 +590,6 @@ export function Calendar({
           fields={editing.fields}
           isNew={editing.isNew}
           rooms={rooms}
-          roomsLoading={rooms === null && !roomsError}
           onClose={() => setEditing(null)}
           onSaved={(movedTo) => {
             setChanges((n) => n + 1)
@@ -1019,7 +1018,6 @@ function EventDialog({
   fields: initial,
   isNew,
   rooms,
-  roomsLoading,
   onClose,
   onSaved,
 }: {
@@ -1028,7 +1026,6 @@ function EventDialog({
   fields: EventFields
   isNew: boolean
   rooms: MeetingRooms | null // null until they load
-  roomsLoading: boolean // the rooms are on their way, not failed
 
   onClose: () => void
   // With the start date when a save moved the event, so that its month shows
@@ -1054,7 +1051,15 @@ function EventDialog({
   }, [rooms])
   // The meeting as the form has it now: an event the form cannot change
   // keeps its own
-  const meeting = f.readOnly ? f.meeting : meetingFor(choice, rooms, pasted)
+  // Until the rooms come, or when they failed to load, a stored meeting stays
+  // as it is and a new event has none, unless the member chose one
+  const meeting = f.readOnly
+    ? f.meeting
+    : rooms === null && !picked.current
+      ? isNew
+        ? null
+        : initial.meeting
+      : meetingFor(choice, rooms, pasted)
   // A save or delete that tells the guests, while it waits for a yes
   const [asking, setAsking] = useState<'save' | 'delete' | null>(null)
   // What had the focus when the question came, which gets it back after
@@ -1134,22 +1139,6 @@ function EventDialog({
   const save = (told: boolean) => {
     const guests = withTyped()
     if (!guests) return
-    // Without the rooms the choice is not known: a new event would miss the
-    // mailbox's preset, and a stored meeting its room's name. Rooms that
-    // failed to load hold up only a new event: a stored meeting keeps its link
-    const unknown = isNew || (initial.meeting !== null && roomsLoading)
-    if (unknown && rooms === null && !picked.current) {
-      if (roomsLoading) {
-        setError('The meeting rooms are still loading. Save again in a moment.')
-        return
-      }
-      // Told once: a second Save keeps the Video meeting shown
-      picked.current = true
-      setError(
-        'The meeting rooms could not load. Save again to keep the Video meeting shown, or pick another.'
-      )
-      return
-    }
     if (meeting === undefined) {
       setError(
         'Paste a meeting link that starts with https://, as the meeting app gives it.'
