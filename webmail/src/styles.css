@@ -717,18 +717,15 @@ button.star.on .icon {
     visibility: hidden;
   }
 }
+/* The icons keep their own 18px (Icon.tsx), not a line of text's 16px: at
+   16px a unit of their 24-unit grid is 2/3 of a pixel, so on a screen of one
+   pixel per CSS pixel most of their straight lines, the trash can's lid
+   among them, are spread over two rows of pixels at half strength, and look
+   grainy. At 18px a unit is 3/4 of a pixel and more of them land solid.
+   Padding of 3px keeps the buttons at 24px */
 .row-actions button {
   display: flex;
-  padding: 4px;
-}
-/* At 18px, a unit of the icons' 24-unit grid is 3/4 of a pixel, so their
-   straight lines fall on a whole or half pixel and draw solid. At 16px a
-   unit is 2/3 of a pixel, and a line such as the trash can's lid is spread
-   over two rows of pixels at half strength, grainy on a screen of one pixel
-   per CSS pixel */
-.row-actions .icon {
-  width: 18px;
-  height: 18px;
+  padding: 3px;
 }
 .message span {
   overflow: hidden;

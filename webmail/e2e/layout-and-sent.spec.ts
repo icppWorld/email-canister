@@ -898,9 +898,8 @@ test('on a touch screen the row box and star are large enough to tap', async ({
 // An icon off the pixel grid has its thin line drawn across two rows of
 // pixels, and looks grainy: a line height in fractions of a pixel, as
 // 14px × 1.45, moves every row below it off the grid. Inside the icon the
-// same holds for its own 24-unit grid: drawn at a multiple of 6px, a unit is
-// a multiple of 1/4 pixel and the lines on its even units fall on a whole or
-// half pixel; at 16px a unit is 2/3 of a pixel, and they are smeared
+// same holds for its own 24-unit grid: the hover actions are drawn at 18px,
+// where more of their lines land solid than at 16px (styles.css)
 test("on desktop a list row's star and its hover actions sit on whole pixels", async ({
   browser,
 }) => {
@@ -923,7 +922,7 @@ test("on desktop a list row's star and its hover actions sit on whole pixels", a
     const actions = row.locator('.row-actions svg')
     await expect(actions.first()).toBeVisible()
     for (const icon of await actions.all())
-      expect((await onGrid(icon)).width % 6).toBe(0)
+      expect((await onGrid(icon)).width).toBe(18)
   }
   await context.close()
 })
