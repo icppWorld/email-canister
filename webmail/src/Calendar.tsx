@@ -1783,12 +1783,13 @@ function MeetingRoomsDialog({
       await change()
       ok = true
     }, setError)
-    setBusy(false)
     if (ok) {
       setError('')
       setSaved(done)
     }
-    reload()
+    // Busy until the rooms are read again: the dialog closes on what is stored
+    await reload()
+    setBusy(false)
   }
 
   const saveOpenchat = (e: FormEvent) => {
@@ -1836,7 +1837,7 @@ function MeetingRoomsDialog({
             aria-label="OpenChat user id"
             placeholder="Your OpenChat user id or profile link"
             value={openchat}
-            disabled={rooms === null || busy}
+            disabled={rooms === null || busy || editorBusy}
             onChange={(e) => setTyped(e.target.value)}
           />
           <IconButton
@@ -1844,7 +1845,7 @@ function MeetingRoomsDialog({
             variant="primary"
             label="Save OpenChat user id"
             icon="check"
-            disabled={rooms === null || busy}
+            disabled={rooms === null || busy || editorBusy}
           />
         </form>
         <p className="hint">
@@ -1885,7 +1886,7 @@ function MeetingRoomsDialog({
             <select
               aria-label="New events start with"
               value={presetValue(rooms)}
-              disabled={busy}
+              disabled={busy || editorBusy}
               onChange={(e) => {
                 const [kind, room] = e.target.value.split(':').map(BigInt)
                 run(

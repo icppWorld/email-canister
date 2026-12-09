@@ -2440,7 +2440,13 @@ test("a mailbox's rooms are members only unless the invite code is given, and se
   await rooms.getByRole('button', { name: 'Cancel' }).click()
 
   // The mailbox's new events start with it
+  // The dialog stays open until the rooms are read again after the change
+  const release = await holdRooms(page)
   await rooms.getByLabel('New events start with').selectOption(`3:${tower}`)
+  await expect(rooms.getByRole('button', { name: 'Close' })).toBeDisabled()
+  release()
+  await expect(rooms.getByRole('button', { name: 'Close' })).toBeEnabled()
+  await page.unroute(queries)
   await expect(rooms.getByRole('status')).toHaveText(
     'New events start with that.'
   )
@@ -2619,6 +2625,10 @@ test('a room deleted while the rooms load again is not dropped from an event uns
   await dialog(page).getByLabel('Start date').fill(third)
   await meetingPicker(page).selectOption(`room:${team}`)
   release()
+  // The form has the rooms read again, without the one picked
+  await expect(
+    meetingPicker(page).locator(`option[value="room:${team}"]`)
+  ).toHaveCount(0)
   await dialog(page).getByRole('button', { name: 'Save' }).click()
   await expect(dialog(page).getByRole('alert')).toHaveText(
     'The Video meeting picked is gone. Pick another.'
