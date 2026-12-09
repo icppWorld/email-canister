@@ -204,6 +204,11 @@ void test_meetings(MockIC &mock_ic) {
           "no such room");
     TRAPS(test, mail_meeting_preset_set, in("teal", preset("4", "0")), USER_A,
           "no such kind of preset");
+    // A preset that names no room reads no room
+    CALL(test, mail_meeting_preset_set,
+         in("teal", preset("1", "18446744073709551615")), USER_A);
+    expect(test, CALL(test, mail_meeting_rooms, in("teal", "()"), USER_A),
+           "kind = 1 ");
     CALL(test, mail_meeting_preset_set, in("teal", preset("2", "0")), USER_A);
     expect(test, CALL(test, mail_meeting_rooms, in("teal", "()"), USER_A),
            "kind = 2 ");

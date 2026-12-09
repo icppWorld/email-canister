@@ -2443,34 +2443,61 @@ const queries = /\/api\/v\d\/canister\/[^/]+\/query$/
 const roomsQuery = (body: Buffer | null) =>
   body !== null && body.includes('mail_meeting_rooms')
 
-test('a new event waits for the meeting rooms, and rooms that fail to load show no list', async ({
-  browser,
-}) => {
-  await noRooms()
-  const team = adminRoom('Team channel', TEAM)
-  const { context, page } = await signedIn(browser, USER_A)
-
-  // Held: a save before they come would miss the mailbox's first room
+// Holds the webmail's query of the meeting rooms until the returned
+// function lets it go
+async function holdRooms(page: Page): Promise<() => void> {
   let release = () => {}
   const held = new Promise<void>((resolve) => (release = resolve))
   await page.route(queries, async (route) => {
     if (roomsQuery(route.request().postDataBuffer())) await held
     await route.fallback()
   })
+  return release
+}
+
+test('an event waits for the meeting rooms, and rooms that fail to load show no list', async ({
+  browser,
+}) => {
+  await noRooms()
+  const team = adminRoom('Team channel', TEAM)
+  const loading = 'The meeting rooms are still loading. Save again in a moment.'
+  const { context, page } = await signedIn(browser, USER_A)
+
+  // Held: a save before they come would miss the mailbox's first room
+  let release = await holdRooms(page)
   await openCalendar(page)
   await page.getByRole('button', { name: 'New event', exact: true }).click()
   await dialog(page).getByLabel('Title').fill('Early')
   await dialog(page).getByLabel('Start date').fill(third)
   await dialog(page).getByRole('button', { name: 'Save' }).click()
-  await expect(dialog(page).getByRole('alert')).toHaveText(
-    'The meeting rooms are still loading. Save again in a moment.'
-  )
+  await expect(dialog(page).getByRole('alert')).toHaveText(loading)
   release()
   await expect(meetingPicker(page)).toHaveValue(`room:${team}`)
   await dialog(page).getByRole('button', { name: 'Save' }).click()
   await expect(dialog(page)).toBeHidden()
-  expect(await storedEvent()).toContain(`VALUE=URI:${TEAM}`)
+  expect(await storedEvent()).toContain(`LABEL=Team channel;VALUE=URI:${TEAM}`)
   await context.close()
+
+  // A stored meeting opened before they come: a save would lose its room's
+  // name, and a link typed meanwhile stays when they come
+  const again = await signedIn(browser, USER_A)
+  release = await holdRooms(again.page)
+  await openCalendar(again.page)
+  await month(again.page).getByRole('button', { name: /Early/ }).click()
+  await dialog(again.page).getByRole('button', { name: 'Save' }).click()
+  await expect(dialog(again.page).getByRole('alert')).toHaveText(loading)
+  await dialog(again.page)
+    .getByLabel('Meeting link')
+    .fill('https://meet.example/r/2')
+  release()
+  await expect(meetingPicker(again.page)).toHaveValue('paste')
+  await expect(dialog(again.page).getByLabel('Meeting link')).toHaveValue(
+    'https://meet.example/r/2'
+  )
+  await dialog(again.page).getByRole('button', { name: 'Save' }).click()
+  await expect(dialog(again.page)).toBeHidden()
+  expect(await storedEvent()).toContain('VALUE=URI:https://meet.example/r/2')
+  await again.context.close()
 
   // Failed: the error shows, and neither a list nor a wait for one
   const failed = await signedIn(browser, USER_A)

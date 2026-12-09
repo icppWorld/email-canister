@@ -1134,9 +1134,9 @@ function EventDialog({
   const save = (told: boolean) => {
     const guests = withTyped()
     if (!guests) return
-    // A new event saved before the rooms came would miss the mailbox's
-    // preset: the choice it starts with is not known yet
-    if (isNew && roomsLoading && !picked.current) {
+    // Before the rooms come the choice is not known yet: a new event would
+    // miss the mailbox's preset, and a stored meeting its room's name
+    if ((isNew || initial.meeting) && roomsLoading && !picked.current) {
       setError('The meeting rooms are still loading. Save again in a moment.')
       return
     }
@@ -1417,7 +1417,11 @@ function EventDialog({
                 inputMode="url"
                 placeholder="https://…"
                 value={pasted}
-                onChange={(e) => setPasted(e.target.value)}
+                onChange={(e) => {
+                  // A link typed is a choice: rooms that load after keep it
+                  picked.current = true
+                  setPasted(e.target.value)
+                }}
               />
             </label>
           )}

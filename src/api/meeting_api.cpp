@@ -122,9 +122,11 @@ void mail_meeting_preset_set() {
   require_writable_file(entry); // as every member's change is
   if (kind > static_cast<uint64_t>(store::k_last_preset_kind))
     IC_API::trap("no such kind of preset");
-  const std::string refused = store::set_meeting_preset(
-      entry.id, store::MeetingPreset{static_cast<store::PresetKind>(kind),
-                                     room_id(room)});
+  const auto chosen = static_cast<store::PresetKind>(kind);
+  // Only a room's preset names one: the others' room is not read
+  const int64_t named = chosen == store::PresetKind::k_room ? room_id(room) : 0;
+  const std::string refused =
+      store::set_meeting_preset(entry.id, store::MeetingPreset{chosen, named});
   if (!refused.empty()) IC_API::trap(refused);
   ic_api.to_wire();
 }
