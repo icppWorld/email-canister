@@ -70,6 +70,9 @@ ADMIN_CALLS = {
     "admin_list_entries": "()",
     "admin_ingest_stats": "()",
     "admin_storage_totals": "()",
+    "admin_meeting_rooms": "()",
+    "admin_meeting_room_put": '(record { id = 0 : nat64; name = "x"; link = "x" })',
+    "admin_meeting_room_delete": "(1 : nat64)",
 }
 MAILBOX_CALLS = {
     "mail_list": "(record { folder = 0 : nat64; cursor = null; limit = 10 : nat64 })",
@@ -83,6 +86,10 @@ MAILBOX_CALLS = {
     "mail_unblock": '("x@example.com")',
     "mail_blocked": "()",
     "mail_retention": "()",
+    "mail_meeting_rooms": "()",
+    "mail_meeting_room_put": '(record { id = 0 : nat64; name = "x"; link = "x" })',
+    "mail_meeting_room_delete": "(1 : nat64)",
+    "mail_meeting_preset_set": "(record { kind = 1 : nat64; room = 0 : nat64 })",
     "mail_retention_set": (
         "(record { inbox_days = 30 : nat64; sent_days = 30 : nat64; "
         "spam_days = 30 : nat64; trash_days = 30 : nat64 })"
@@ -230,6 +237,7 @@ def test__every_admin_method_is_listed() -> None:
         "mail_theme_set",
         "mail_swipes",
         "mail_swipes_set",
+        "mail_openchat_set",
     }
 
 

@@ -23,6 +23,7 @@ const size_t k_max_location = 1000;
 const size_t k_max_description = 8000;
 const size_t k_max_source_uid = 1000;
 const size_t k_max_organizer = 320;
+const size_t k_max_conference = 512; // a meeting's link, in bytes
 // The lines kept of one event, guests included, so that with its UID, STATUS
 // and folding it is within the store's 16,384-byte VEVENT
 const size_t k_max_kept_bytes = 14000;
@@ -729,6 +730,52 @@ void add_guests(const Component &event, Invitation &out) {
   out.lines.insert(out.lines.end(), kept.begin(), kept.end());
 }
 
+// A meeting's https link (RFC 7986 5.11), as a guest may open it: a host of
+// letters, digits, dots and hyphens, with an optional port but no user name,
+// which could make one site's link look like another's, and then only the
+// characters a URI has (RFC 3986 2), none of them a quote, a space or a
+// control character. "" when it is none.
+std::string conference_link(const std::string &value) {
+  const std::string scheme = "https://";
+  if (value.size() > k_max_conference || value.size() <= scheme.size() ||
+      lower_ascii(value.substr(0, scheme.size())) != scheme)
+    return "";
+  const std::string rest = value.substr(scheme.size());
+  const size_t host_end = rest.find_first_of("/?#");
+  const std::string authority = rest.substr(0, host_end);
+  const size_t colon = authority.find(':');
+  const std::string host = authority.substr(0, colon);
+  const auto host_character = [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9') || c == '.' || c == '-';
+  };
+  if (host.empty() || host.front() == '.' || host.front() == '-' ||
+      !std::all_of(host.begin(), host.end(), host_character) ||
+      (colon != std::string::npos && (!digits(authority.substr(colon + 1)) ||
+                                      authority.size() - colon - 1 > 5)))
+    return "";
+  const std::string_view allowed = "-._~:/?#[]@!$&'()*+,;=%";
+  const bool plain = std::all_of(rest.begin(), rest.end(), [&](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9') || allowed.find(c) != std::string_view::npos;
+  });
+  return plain ? scheme + rest : "";
+}
+
+// The event's first meeting link, as a CONFERENCE line of its own with no
+// parameter but VALUE=URI: a stranger's LABEL and FEATURE are left out
+void add_conference(const Component &event, Invitation &out) {
+  for (const Line &line : event.lines) {
+    if (line.name != "CONFERENCE") continue;
+    const std::string *type = line.param("VALUE");
+    if (type != nullptr && upper_ascii(*type) != "URI") continue;
+    const std::string link = conference_link(line.value);
+    if (link.empty()) continue;
+    out.lines.push_back("CONFERENCE;VALUE=URI:" + link);
+    return;
+  }
+}
+
 // One VEVENT of a REQUEST, or of a CANCEL, or nullopt (RFC 5546 3.2.2, 3.2.5):
 // its UID, ORGANIZER, SEQUENCE, DTSTAMP and RECURRENCE-ID (RFC 5545 3.8.4.7,
 // 3.8.4.3, 3.8.7.4, 3.8.7.2, 3.8.4.4)
@@ -784,6 +831,7 @@ std::optional<Invitation> read_event(const Component &calendar,
   add_text("SUMMARY", k_max_summary);
   add_text("LOCATION", k_max_location);
   add_text("DESCRIPTION", k_max_description);
+  add_conference(event, out);
   add_guests(event, out);
   return out;
 }

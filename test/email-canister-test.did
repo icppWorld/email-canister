@@ -89,6 +89,24 @@ type Me = record {
 type Background = record { kind : nat64; mime : text; data : blob };
 // What a swipe across a message row does, to the left and to the right
 type Swipes = record { left : nat64; right : nat64 };
+// A video meeting room for calendar events: an OpenChat chat, named by its
+// link, https://oc.app/ and user/<id>, group/<id> or
+// community/<id>/channel/<n>, with ?code=<invite code> only when guests get
+// the invite code. id 0 adds one.
+type MeetingRoom = record { id : nat64; name : text; link : text };
+// The room a mailbox's new events start with. kind: 0 not chosen (the first
+// of the deployment's rooms, or none without one), 1 none, 2 a direct chat
+// with the member who makes the event, 3 room, the deployment's or the
+// mailbox's.
+type MeetingPreset = record { kind : nat64; room : nat64 };
+// What a member's Video meeting picker offers: their own OpenChat user id,
+// "" without one, the deployment's rooms, the mailbox's, and its preset
+type MeetingRooms = record {
+  openchat : text;
+  deployment : vec MeetingRoom;
+  mailbox : vec MeetingRoom;
+  preset : MeetingPreset;
+};
 // state: 0 queued, 1 indexed, 2 quarantined. flags: 1 seen, 2 flagged.
 // folder: 0 Inbox, 1 Trash, 2 Spam.
 type Summary = record {
@@ -278,6 +296,13 @@ service : () -> {
     "admin_list_entries" : () -> (vec Entry) query;
     "admin_ingest_stats" : () -> (IngestStats) query;
     "admin_storage_totals" : () -> (StorageTotals) query;
+    // The deployment's meeting rooms, which every member of every mailbox
+    // can pick and none can change, oldest first. At most 20.
+    "admin_meeting_rooms" : () -> (vec MeetingRoom) query;
+    // Adds one, or changes it; replies its id
+    "admin_meeting_room_put" : (MeetingRoom) -> (nat64);
+    // Deletes one; a mailbox that started its events with it no longer does
+    "admin_meeting_room_delete" : (nat64) -> ();
 
     // Open to everyone
     "mail_me" : () -> (Me) query;
@@ -299,6 +324,10 @@ service : () -> {
     // Sets them. Only a member of a mailbox can, and they are deleted when
     // they are no longer a member of any.
     "mail_swipes_set" : (Swipes) -> ();
+    // The caller's OpenChat user id, for meetings in a direct chat with them,
+    // "" to delete it. Only a member of a mailbox can, and it is deleted when
+    // they are no longer a member of any.
+    "mail_openchat_set" : (text) -> ();
 
     // A mailbox the caller is a member of, named by its local part first
     "mail_list" : (text, FolderRequest) -> (Page) query;
@@ -321,6 +350,14 @@ service : () -> {
     "mail_block" : (text, text) -> (bool);
     "mail_unblock" : (text, text) -> (bool); // true when it was blocked
     "mail_blocked" : (text) -> (vec Blocked) query;
+    // The meeting rooms a mailbox's events can name: its own, which its
+    // members share, at most 20, and the deployment's
+    "mail_meeting_rooms" : (text) -> (MeetingRooms) query;
+    // Adds one of the mailbox's rooms, or changes it; replies its id
+    "mail_meeting_room_put" : (text, MeetingRoom) -> (nat64);
+    "mail_meeting_room_delete" : (text, nat64) -> ();
+    // The room the mailbox's new events start with
+    "mail_meeting_preset_set" : (text, MeetingPreset) -> ();
     "mail_retention" : (text) -> (Retention) query;
     // A shorter window applies within minutes: the mail past it moves to
     // Trash or is deleted then

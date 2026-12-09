@@ -33,6 +33,7 @@ email-canister grows in small releases, driven by running it for real mailboxes.
 ## Next
 
 - The calendar, further: repeating events of one's own and a time zone per event; subscribing to other calendars; and sending invitations.
+- Video meetings, further: rooms of other video meeting providers, from a saved link first, then meetings made for each event.
 - Aliases: several addresses for one mailbox, and a choice of sending address.
 - Members a mailbox's own owners can manage, roles if they are wanted (`read`, `write`, `owner`), and an audit log of who was added and removed.
 - The user's mailbox experience, further:

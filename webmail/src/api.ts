@@ -232,6 +232,20 @@ export type EventRequest = Omit<CalendarEvent, 'modified_ns' | 'invitation'> & {
   vtimezones: ZoneBlock[]
 }
 
+// A video meeting room: an OpenChat chat, named by its link, which carries
+// ?code= only when guests get the invite code (meetings.ts)
+export type MeetingRoom = { id: bigint; name: string; link: string }
+// The room a mailbox's new events start with. kind: 0 not chosen, 1 none, 2
+// a direct chat with the member, 3 `room`
+export type MeetingPreset = { kind: bigint; room: bigint }
+// What the Video meeting picker offers in a mailbox
+export type MeetingRooms = {
+  openchat: string // the member's own OpenChat user id, '' without one
+  deployment: MeetingRoom[]
+  mailbox: MeetingRoom[]
+  preset: MeetingPreset
+}
+
 // The methods of one mailbox, as the backend has them after the mailbox's
 // local part
 export type Mailbox = {
@@ -319,6 +333,13 @@ export type Mailbox = {
   // A new secret address; the old one stops working
   mail_cal_feed_reset(): Promise<string>
   mail_cal_feed_stop(): Promise<void>
+  // The deployment's rooms, the mailbox's, its preset and the member's
+  // OpenChat user id
+  mail_meeting_rooms(): Promise<MeetingRooms>
+  // Adds one of the mailbox's rooms (id 0), or changes it: its id
+  mail_meeting_room_put(room: MeetingRoom): Promise<bigint>
+  mail_meeting_room_delete(id: bigint): Promise<void>
+  mail_meeting_preset_set(preset: MeetingPreset): Promise<void>
 }
 
 // Each Mailbox method with the mailbox's local part as its first argument
@@ -342,6 +363,9 @@ export type Backend = Named<Mailbox> & {
   mail_swipes(): Promise<StoredSwipes>
   // Only a member of a mailbox can set them
   mail_swipes_set(swipes: StoredSwipes): Promise<void>
+  // The caller's OpenChat user id, '' to delete it. Only a member of a
+  // mailbox can set it.
+  mail_openchat_set(id: string): Promise<void>
   admin_set_domain(domain: string): Promise<void>
   admin_set_bridge(bridge: Principal): Promise<void>
   admin_settings(): Promise<Settings>
@@ -373,6 +397,10 @@ export type Backend = Named<Mailbox> & {
   admin_list_entries(): Promise<Entry[]>
   admin_ingest_stats(): Promise<IngestStats>
   admin_storage_totals(): Promise<StorageTotals>
+  // The deployment's meeting rooms, which every member picks from
+  admin_meeting_rooms(): Promise<MeetingRoom[]>
+  admin_meeting_room_put(room: MeetingRoom): Promise<bigint>
+  admin_meeting_room_delete(id: bigint): Promise<void>
 }
 
 // The delays before the agent sends a request that did not get through again,

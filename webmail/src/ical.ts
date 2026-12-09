@@ -11,12 +11,17 @@ import ICAL from 'ical.js'
 
 import type { CalendarEvent, EventRequest, ZoneBlock } from './api'
 import { shown } from './format'
+import { meetingLink } from './meetings'
 
 // A guest's answer: their PARTSTAT (RFC 5545 3.2.12), in lower case
 export type Answer = 'accepted' | 'declined' | 'tentative' | 'needs-action'
 
 // Someone a member's event invites: an address, in lower case
 export type Guest = { address: string; answer: Answer }
+
+// The event's video meeting (RFC 7986 5.11): the link a guest opens, and the
+// room's name, which may be ''
+export type Meeting = { link: string; label: string }
 
 const ANSWERED = ['accepted', 'declined', 'tentative']
 
@@ -49,6 +54,9 @@ export type EventFields = {
   // has had guests; else ''
   organizer: string
   guests: Guest[]
+  // Written as CONFERENCE, as LOCATION when Where is empty, and as a Join
+  // line first in DESCRIPTION; read back without the two
+  meeting: Meeting | null
   // A stored timed event's start and end, in ms: kept where the form's date
   // and time still name them, as a local time the clocks go back over names
   // two instants
@@ -80,11 +88,17 @@ const WRITTEN = new Set([
   'description',
   'organizer',
   'attendee',
+  'conference',
 ])
 
 // The parameters it writes on a guest's line; the backend writes a guest's
 // answer into PARTSTAT
 const GUEST_PARAMETERS = new Set(['partstat', 'rsvp'])
+// And on a meeting's
+const MEETING_PARAMETERS = new Set(['value', 'feature', 'label'])
+
+// The first line of an event's DESCRIPTION when it has a meeting
+const joinLine = (link: string) => `Join: ${link}`
 
 export type Occurrence = {
   fields: EventFields
@@ -207,10 +221,24 @@ export function buildEvent(f: EventFields): EventRequest {
   event.addPropertyWithValue('dtstart', f.allDay ? date(start) : utc(start))
   event.addPropertyWithValue('dtend', f.allDay ? date(end) : utc(end))
   event.addPropertyWithValue('summary', oneLine(f.title))
-  if (oneLine(f.location))
-    event.addPropertyWithValue('location', oneLine(f.location))
-  if (multiLine(f.notes))
-    event.addPropertyWithValue('description', multiLine(f.notes))
+  const link = f.meeting?.link ?? ''
+  const location = oneLine(f.location) || link
+  if (location) event.addPropertyWithValue('location', location)
+  const notes = [link && joinLine(link), multiLine(f.notes)]
+  const description = notes.filter(Boolean).join('\n\n')
+  if (description) event.addPropertyWithValue('description', description)
+  if (f.meeting) {
+    // A URI, which ical.js writes with VALUE=URI and leaves unescaped
+    const conference = new ICAL.Property('conference', event)
+    conference.resetType('uri')
+    conference.setParameter('feature', 'VIDEO')
+    // A quoted parameter value has no quote or control character (RFC 5545
+    // 3.1)
+    const label = oneLine(f.meeting.label).replace(/"/g, "'")
+    if (label) conference.setParameter('label', label)
+    conference.setValue(f.meeting.link)
+    event.addProperty(conference)
+  }
   if (f.organizer)
     event.addPropertyWithValue('organizer', `mailto:${f.organizer}`)
   for (const guest of f.guests) {
@@ -240,14 +268,21 @@ function editable(event: ICAL.Event): boolean {
   const seen = new Set<string>()
   for (const p of component.getAllProperties()) {
     const guest = p.name === 'attendee'
+    const meeting = p.name === 'conference'
     if (!WRITTEN.has(p.name) || (seen.has(p.name) && !guest)) return false
     seen.add(p.name)
     // A date's VALUE=DATE is the only other parameter the form writes. ical.js
     // gives a property as jCal (RFC 7265 3.4): name, parameters, type, value.
     const parameters = Object.keys(p.toJSON()[1] as object)
     const allowed = (name: string) =>
-      guest ? GUEST_PARAMETERS.has(name) : name === 'value'
+      guest
+        ? GUEST_PARAMETERS.has(name)
+        : meeting
+          ? MEETING_PARAMETERS.has(name)
+          : name === 'value'
     if (!parameters.every(allowed)) return false
+    // A meeting the form can show: an https link it would write again
+    if (meeting && !meetingOf(component)) return false
   }
   if (!seen.has('dtend')) return false
   const created = component.getFirstPropertyValue('created') as ICAL.Time | null
@@ -257,6 +292,36 @@ function editable(event: ICAL.Event): boolean {
       (t.isDate || (t.zone?.tzid === 'UTC' && t.second === 0)) &&
       t.isDate === event.startDate.isDate
   )
+}
+
+// The event's meeting: its first CONFERENCE, when that is a link a guest may
+// open, as meetingLink takes them
+export function meetingOf(component: ICAL.Component): Meeting | null {
+  const p = component.getFirstProperty('conference')
+  if (!p || p.type !== 'uri') return null
+  const link = String(p.getFirstValue() ?? '')
+  if (!meetingLink(link)) return null
+  const label = p.getParameter('label')
+  return { link, label: typeof label === 'string' ? label : '' }
+}
+
+// The event's own text, without what buildEvent added for its meeting
+function withoutMeeting(
+  location: string,
+  notes: string,
+  meeting: Meeting | null
+): { location: string; notes: string } {
+  if (!meeting) return { location, notes }
+  const join = joinLine(meeting.link)
+  return {
+    location: location === meeting.link ? '' : location,
+    notes:
+      notes === join
+        ? ''
+        : notes.startsWith(`${join}\n\n`)
+          ? notes.slice(join.length + 2)
+          : notes,
+  }
 }
 
 // A local Date at the time, or at local midnight of an all-day date. A time
@@ -398,14 +463,19 @@ function shownAs(
   const allDay = startDate.isDate
   // An invitation's text is a stranger's
   const text = (s: string | null) => (invitation ? shown(s ?? '') : (s ?? ''))
+  const meeting = meetingOf(component)
+  // A member's own event shows its text as typed; an invitation's as it came
+  const own = invitation
+    ? { location: text(event.location), notes: text(event.description) }
+    : withoutMeeting(text(event.location), text(event.description), meeting)
   return {
     start,
     end,
     fields: {
       uid: event.uid,
       title: text(event.summary),
-      location: text(event.location),
-      notes: text(event.description),
+      location: own.location,
+      notes: own.notes,
       allDay,
       startDate: dayKey(start),
       startTime: allDay ? '' : timeKey(start),
@@ -418,6 +488,10 @@ function shownAs(
         address: addressOf(p.getFirstValue()),
         answer: answerOf(p.getParameter('partstat')),
       })),
+      meeting: meeting && {
+        link: meeting.link,
+        label: invitation ? shown(meeting.label) : meeting.label,
+      },
       stored: allDay ? null : { start: start.getTime(), end: end.getTime() },
       readOnly: invitation !== undefined || !editable(event),
       invitation: invitation

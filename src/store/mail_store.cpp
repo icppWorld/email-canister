@@ -13,6 +13,7 @@
 #include "dkim_keys.h"
 #include "ic_api.h"
 #include "invitation.h"
+#include "meeting_store.h"
 #include "mime_extract.h"
 #include "outbox_store.h"
 #include "queue_store.h"
@@ -1295,10 +1296,13 @@ int64_t purge_step(int64_t mailbox) {
         !reset.integer(1, mailbox).done() || !members ||
         !members.integer(1, mailbox).done() || !feeds ||
         !feeds.integer(1, mailbox).done() ||
-        // The backgrounds, themes and swipe actions of those it was the
-        // last mailbox of go with it
+        // So do its meeting rooms
+        !store::drop_mailbox_rooms(mailbox) ||
+        // The backgrounds, themes, swipe actions and OpenChat user ids of
+        // those it was the last mailbox of go with it
         !store::drop_orphan_backgrounds() || !store::drop_orphan_themes() ||
-        !store::drop_orphan_swipes() || !control.commit()) {
+        !store::drop_orphan_swipes() || !store::drop_orphan_openchat_ids() ||
+        !control.commit()) {
       return -1;
     }
   }

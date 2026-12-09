@@ -11,6 +11,7 @@ import { env } from './local'
 import {
   answer,
   asAlice,
+  backend,
   deliver,
   DOMAIN,
   drawerItem,
@@ -292,16 +293,17 @@ test("a phone opens on today's hours, with a header that fits and New event floa
   expect(height).toBeLessThan(lineHeight * 1.5)
   const bar = page.locator('.calendar-bar')
   expect(await bar.evaluate((b) => b.scrollWidth <= b.clientWidth)).toBe(true)
-  // The tab order is the screen's: the title and Show in a calendar app,
-  // on the first line, before the moves
+  // The tab order is the screen's: the title, Show in a calendar app and
+  // Meeting rooms, on the first line, before the moves
   const order = await bar.evaluate((b) =>
     [...b.querySelectorAll('h2, button')].map(
       (e) => e.getAttribute('aria-label') ?? e.tagName
     )
   )
-  expect(order.slice(0, 3)).toEqual([
+  expect(order.slice(0, 4)).toEqual([
     'H2',
     'Show in a calendar app',
+    'Meeting rooms',
     'Previous day',
   ])
   // New event floats at the bottom right, and opens on today
@@ -2132,5 +2134,313 @@ test('an invitation that repeats shows on each of its dates', async ({
   await expect(dialog(page)).toContainText('for all its dates')
   await dialog(page).getByRole('button', { name: 'Delete' }).click()
   await expect(weekly).toHaveCount(0)
+  await context.close()
+})
+
+// Video meetings: rooms of the deployment, set up by the controller, and of
+// the mailbox, set up by alice, and her own OpenChat user id. Each test
+// starts with none of them.
+const TEAM = 'https://oc.app/community/dgegb-daaaa-aaaar-arlhq-cai/channel/7'
+const TOWER = 'https://oc.app/group/ryjl3-tyaaa-aaaaa-aaaba-cai'
+const OPENCHAT_USER = '3skqk-iqaaa-aaaaf-aaa3q-cai'
+
+async function noRooms(): Promise<void> {
+  const alice = await asAlice()
+  const rooms = await alice.mail_meeting_rooms('alice')
+  for (const r of rooms.mailbox)
+    await alice.mail_meeting_room_delete('alice', r.id)
+  for (const r of rooms.deployment)
+    backend('admin_meeting_room_delete', `(${r.id} : nat64)`)
+  await alice.mail_meeting_preset_set('alice', { kind: 0n, room: 0n })
+  await alice.mail_openchat_set('')
+}
+
+// The id an admin's put replied, such as (7 : nat64)
+function adminRoom(name: string, link: string): bigint {
+  const reply = backend(
+    'admin_meeting_room_put',
+    `(record { id = 0 : nat64; name = "${name}"; link = "${link}" })`
+  )
+  return BigInt(/\((\d[\d_]*) : nat64\)/.exec(reply)![1].replace(/_/g, ''))
+}
+
+// The one stored event's block, its folded lines joined
+async function storedEvent(): Promise<string> {
+  const alice = await asAlice()
+  const { items } = await alice.mail_cal_list('alice', {
+    from: 0n,
+    to: 253_402_300_799n,
+    cursor: [],
+    limit: 10n,
+  })
+  expect(items).toHaveLength(1)
+  return items[0].vevent.replace(/\r\n /g, '')
+}
+
+// Where Join takes the page: a stand-in for OpenChat and other hosts, which
+// says whether it can reach the calendar's page, and what it was told of it
+async function joined(page: Page, join: Locator) {
+  const context = page.context()
+  await context.route(/^https:\/\/(oc\.app|meet\.example)\//, (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<p>Meeting</p>' })
+  )
+  const [opened] = await Promise.all([
+    context.waitForEvent('page'),
+    join.click(),
+  ])
+  await opened.waitForLoadState()
+  const result = {
+    url: opened.url(),
+    opener: await opened.evaluate(() => window.opener !== null),
+    referrer: await opened.evaluate(() => document.referrer),
+  }
+  await opened.close()
+  return result
+}
+
+const meetingPicker = (page: Page) => dialog(page).getByLabel('Video meeting')
+
+test('a video meeting room goes into the event, and Join opens it alone', async ({
+  browser,
+}) => {
+  await noRooms()
+  const team = adminRoom('Team channel', TEAM)
+  const alice = await asAlice()
+  const tower = await alice.mail_meeting_room_put('alice', {
+    id: 0n,
+    name: 'ATT TowerChain',
+    link: TOWER,
+  })
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+
+  // A new event starts with the first of everyone's rooms
+  await page.getByRole('button', { name: 'New event', exact: true }).click()
+  await expect(meetingPicker(page)).toHaveValue(`room:${team}`)
+  await expect(
+    meetingPicker(page).locator('option', { hasText: 'ATT TowerChain' })
+  ).toHaveCount(1)
+  // Without an OpenChat user id there is no direct chat to offer
+  await expect(
+    meetingPicker(page).locator('option[value="direct"]')
+  ).toHaveCount(0)
+  await dialog(page).getByLabel('Title').fill('Stand-up')
+  await dialog(page).getByLabel('Start date').fill(third)
+  await dialog(page).getByLabel('Notes').fill('Agenda')
+  await dialog(page).getByRole('button', { name: 'Save' }).click()
+  await expect(dialog(page)).toBeHidden()
+  let vevent = await storedEvent()
+  expect(vevent).toContain(
+    `CONFERENCE;FEATURE=VIDEO;LABEL=Team channel;VALUE=URI:${TEAM}\r\n`
+  )
+  expect(vevent).toContain(`LOCATION:${TEAM}\r\n`)
+  expect(vevent).toContain(`DESCRIPTION:Join: ${TEAM}\\n\\nAgenda\r\n`)
+
+  // It opens as typed, editable, with Join; Join opens the room in a tab of
+  // its own, which cannot reach this page and is not told of it
+  const event = month(page).getByRole('button', { name: /Stand-up/ })
+  await event.click()
+  await expect(dialog(page).getByLabel('Title')).toBeEnabled()
+  await expect(dialog(page).getByLabel('Location')).toHaveValue('')
+  await expect(dialog(page).getByLabel('Notes')).toHaveValue('Agenda')
+  await expect(meetingPicker(page)).toHaveValue(`room:${team}`)
+  await expect(dialog(page)).toContainText(
+    'Open the chat, then press Start or Join.'
+  )
+  const join = dialog(page).getByRole('button', { name: 'Join on oc.app' })
+  expect(await joined(page, join)).toEqual({
+    url: TEAM,
+    opener: false,
+    referrer: '',
+  })
+
+  // The mailbox's room instead, with a place of its own
+  await meetingPicker(page).selectOption(`room:${tower}`)
+  await dialog(page).getByLabel('Location').fill('Room 2')
+  await dialog(page).getByRole('button', { name: 'Save' }).click()
+  await expect(dialog(page)).toBeHidden()
+  vevent = await storedEvent()
+  expect(vevent).toContain(`LABEL=ATT TowerChain;VALUE=URI:${TOWER}\r\n`)
+  expect(vevent).toContain('LOCATION:Room 2\r\n')
+  expect(vevent).not.toContain(TEAM)
+
+  // None: no meeting left in the event
+  await event.click()
+  await expect(meetingPicker(page)).toHaveValue(`room:${tower}`)
+  await meetingPicker(page).selectOption('none')
+  await expect(dialog(page).getByRole('button', { name: /^Join/ })).toHaveCount(
+    0
+  )
+  await dialog(page).getByRole('button', { name: 'Save' }).click()
+  await expect(dialog(page)).toBeHidden()
+  vevent = await storedEvent()
+  expect(vevent).not.toContain('CONFERENCE')
+  expect(vevent).not.toContain('oc.app')
+  expect(vevent).toContain('DESCRIPTION:Agenda\r\n')
+  await context.close()
+})
+
+test('a direct chat with me needs an OpenChat user id, and a pasted link must be https', async ({
+  browser,
+}) => {
+  await noRooms()
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  const rooms = page.getByRole('dialog', { name: 'Meeting rooms' })
+  await page.getByRole('button', { name: 'Meeting rooms' }).click()
+  const id = rooms.getByLabel('OpenChat user id')
+  await id.fill('not an id')
+  await rooms.getByRole('button', { name: 'Save OpenChat user id' }).click()
+  await expect(rooms.getByRole('alert')).toContainText(
+    'An OpenChat user id looks like'
+  )
+  // The profile link is taken for the id
+  await id.fill(`https://oc.app/user/${OPENCHAT_USER}`)
+  await rooms.getByRole('button', { name: 'Save OpenChat user id' }).click()
+  await expect(rooms.getByRole('status')).toHaveText(
+    'Your OpenChat user id is saved.'
+  )
+  await expect(id).toHaveValue(OPENCHAT_USER)
+  const alice = await asAlice()
+  expect((await alice.mail_meeting_rooms('alice')).openchat).toBe(OPENCHAT_USER)
+  await rooms.getByRole('button', { name: 'Close' }).click()
+
+  await addEvent(page, 'Coffee', async (p) => {
+    await dialog(p).getByLabel('Start date').fill(third)
+    await meetingPicker(p).selectOption('direct')
+  })
+  const direct = `https://oc.app/user/${OPENCHAT_USER}`
+  expect(await storedEvent()).toContain(`LABEL=OpenChat;VALUE=URI:${direct}`)
+  // Its organizer's Join would open a chat with themselves: they are told
+  // where the call starts
+  const event = month(page).getByRole('button', { name: /Coffee/ })
+  await event.click()
+  await expect(meetingPicker(page)).toHaveValue('direct')
+  await expect(dialog(page)).toContainText(
+    'A direct chat with you: at meeting time, open your chat with the guest in OpenChat and press Start.'
+  )
+
+  // A pasted link is checked before the save
+  await meetingPicker(page).selectOption('paste')
+  for (const bad of [
+    'http://meet.example/room',
+    'javascript:alert(1)',
+    'https://oc.app@meet.example/room',
+  ]) {
+    await dialog(page).getByLabel('Meeting link').fill(bad)
+    await dialog(page).getByRole('button', { name: 'Save' }).click()
+    await expect(dialog(page).getByRole('alert')).toContainText(
+      'Paste a meeting link that starts with https://'
+    )
+  }
+  await dialog(page).getByLabel('Meeting link').fill('https://meet.example/r/1')
+  await dialog(page).getByRole('button', { name: 'Save' }).click()
+  await expect(dialog(page)).toBeHidden()
+  expect(await storedEvent()).toContain(
+    'LABEL=meet.example;VALUE=URI:https://meet.example/r/1'
+  )
+  await event.click()
+  await expect(meetingPicker(page)).toHaveValue('paste')
+  await expect(dialog(page).getByLabel('Meeting link')).toHaveValue(
+    'https://meet.example/r/1'
+  )
+  await expect(dialog(page)).toContainText('Opens meet.example.')
+  await context.close()
+})
+
+test("a mailbox's rooms are members only unless the invite code is given, and set the preset", async ({
+  browser,
+}) => {
+  await noRooms()
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  await page.getByRole('button', { name: 'Meeting rooms' }).click()
+  const rooms = page.getByRole('dialog', { name: 'Meeting rooms' })
+  await rooms.getByRole('button', { name: 'Add room' }).click()
+  await rooms.getByLabel('Room name').fill('Tower')
+  await rooms.getByLabel('Room link').fill('https://evil.example/group/x')
+  await rooms.getByRole('button', { name: 'Save room' }).click()
+  await expect(rooms.getByRole('alert')).toContainText(
+    'Paste the OpenChat link of a group or a community channel'
+  )
+  // Pasted with its invite code, it is members only at first
+  await rooms.getByLabel('Room link').fill(`${TOWER}?code=1a2b3c`)
+  const give = rooms.getByLabel('Give guests the invite code')
+  await expect(give).not.toBeChecked()
+  await expect(rooms).toContainText('Members only:')
+  await rooms.getByRole('button', { name: 'Save room' }).click()
+  const list = rooms.getByRole('list', { name: 'Rooms of alice@' + DOMAIN })
+  await expect(list).toContainText('members only')
+  const alice = await asAlice()
+  let stored = await alice.mail_meeting_rooms('alice')
+  expect(stored.mailbox.map((r) => r.link)).toEqual([TOWER])
+
+  // Given the invite code, with the warning that comes with it
+  await list.getByRole('button', { name: 'Edit room: Tower' }).click()
+  await rooms.getByLabel('Room link').fill(`${TOWER}?code=1a2b3c`)
+  await rooms.getByLabel('Give guests the invite code').check()
+  await expect(rooms.locator('.warning')).toHaveText(
+    'Anyone the invitation reaches can then join the group, also someone it is passed on to.'
+  )
+  await rooms.getByRole('button', { name: 'Save room' }).click()
+  await expect(list).toContainText('invite link')
+  stored = await alice.mail_meeting_rooms('alice')
+  expect(stored.mailbox.map((r) => r.link)).toEqual([`${TOWER}?code=1a2b3c`])
+  const tower = stored.mailbox[0].id
+
+  // The mailbox's new events start with it
+  await rooms.getByLabel('New events start with').selectOption(`3:${tower}`)
+  await expect(rooms.getByRole('status')).toHaveText(
+    'New events start with that.'
+  )
+  expect((await alice.mail_meeting_rooms('alice')).preset).toEqual({
+    kind: 3n,
+    room: tower,
+  })
+  await rooms.getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('button', { name: 'New event', exact: true }).click()
+  await expect(meetingPicker(page)).toHaveValue(`room:${tower}`)
+  await dialog(page).getByRole('button', { name: 'Close' }).click()
+
+  // Deleted, it is gone from the list and from the preset
+  await page.getByRole('button', { name: 'Meeting rooms' }).click()
+  await list.getByRole('button', { name: 'Delete room: Tower' }).click()
+  await expect(rooms).toContainText('No rooms yet.')
+  expect((await alice.mail_meeting_rooms('alice')).preset.kind).toBe(0n)
+  await context.close()
+})
+
+test("a received invitation's meeting link shows Join with its host, a bad one none", async ({
+  browser,
+}) => {
+  await invite('e2e-meeting', 'Remote review', {
+    extra: [
+      'CONFERENCE;VALUE=URI;FEATURE=VIDEO;LABEL=Review:https://meet.example/r/9',
+    ],
+  })
+  await invite('e2e-bad-meeting', 'Odd review', {
+    extra: ['CONFERENCE;VALUE=URI:https://oc.app@meet.example/r/9'],
+  })
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  await month(page)
+    .getByRole('button', { name: /Remote review/ })
+    .click()
+  await expect(dialog(page).getByLabel('Title')).toBeDisabled()
+  await expect(meetingPicker(page)).toHaveCount(0)
+  await expect(dialog(page)).toContainText('Opens meet.example.')
+  const join = dialog(page).getByRole('button', {
+    name: 'Join on meet.example',
+  })
+  expect((await joined(page, join)).url).toBe('https://meet.example/r/9')
+  await dialog(page).getByRole('button', { name: 'Close' }).click()
+
+  await month(page)
+    .getByRole('button', { name: /Odd review/ })
+    .click()
+  await expect(dialog(page)).toContainText('Invitation from')
+  await expect(dialog(page).getByRole('button', { name: /^Join/ })).toHaveCount(
+    0
+  )
   await context.close()
 })

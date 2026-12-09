@@ -26,6 +26,18 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     data: IDL.Vec(IDL.Nat8),
   })
   const Swipes = IDL.Record({ left: IDL.Nat64, right: IDL.Nat64 })
+  const MeetingRoom = IDL.Record({
+    id: IDL.Nat64,
+    name: IDL.Text,
+    link: IDL.Text,
+  })
+  const MeetingPreset = IDL.Record({ kind: IDL.Nat64, room: IDL.Nat64 })
+  const MeetingRooms = IDL.Record({
+    openchat: IDL.Text,
+    deployment: IDL.Vec(MeetingRoom),
+    mailbox: IDL.Vec(MeetingRoom),
+    preset: MeetingPreset,
+  })
   const Summary = IDL.Record({
     uid: IDL.Nat64,
     state: IDL.Nat64,
@@ -207,8 +219,8 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
 
   return IDL.Service({
     // Each mail_ method but mail_me, mail_background, mail_background_set,
-    // mail_theme, mail_theme_set, mail_swipes and mail_swipes_set names its
-    // mailbox first
+    // mail_theme, mail_theme_set, mail_swipes, mail_swipes_set and
+    // mail_openchat_set names its mailbox first
     mail_me: IDL.Func([], [Me], ['query']),
     mail_background: IDL.Func([], [Background], ['query']),
     mail_background_set: IDL.Func([Background], [], []),
@@ -216,6 +228,7 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     mail_theme_set: IDL.Func([IDL.Nat64], [], []),
     mail_swipes: IDL.Func([], [Swipes], ['query']),
     mail_swipes_set: IDL.Func([Swipes], [], []),
+    mail_openchat_set: IDL.Func([IDL.Text], [], []),
     mail_list: IDL.Func([IDL.Text, FolderRequest], [Page], ['query']),
     mail_get: IDL.Func([IDL.Text, IDL.Nat64], [FullMessage], ['query']),
     mail_search: IDL.Func([IDL.Text, SearchRequest], [Page], ['query']),
@@ -293,6 +306,10 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     mail_cal_feed: IDL.Func([IDL.Text], [IDL.Opt(IDL.Text)], ['query']),
     mail_cal_feed_reset: IDL.Func([IDL.Text], [IDL.Text], []),
     mail_cal_feed_stop: IDL.Func([IDL.Text], [], []),
+    mail_meeting_rooms: IDL.Func([IDL.Text], [MeetingRooms], ['query']),
+    mail_meeting_room_put: IDL.Func([IDL.Text, MeetingRoom], [IDL.Nat64], []),
+    mail_meeting_room_delete: IDL.Func([IDL.Text, IDL.Nat64], [], []),
+    mail_meeting_preset_set: IDL.Func([IDL.Text, MeetingPreset], [], []),
     admin_set_domain: IDL.Func([IDL.Text], [], []),
     admin_set_bridge: IDL.Func([IDL.Principal], [], []),
     admin_settings: IDL.Func([], [Settings], ['query']),
@@ -320,5 +337,8 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     admin_list_entries: IDL.Func([], [IDL.Vec(Entry)], ['query']),
     admin_ingest_stats: IDL.Func([], [IngestStats], ['query']),
     admin_storage_totals: IDL.Func([], [StorageTotals], ['query']),
+    admin_meeting_rooms: IDL.Func([], [IDL.Vec(MeetingRoom)], ['query']),
+    admin_meeting_room_put: IDL.Func([MeetingRoom], [IDL.Nat64], []),
+    admin_meeting_room_delete: IDL.Func([IDL.Nat64], [], []),
   })
 }

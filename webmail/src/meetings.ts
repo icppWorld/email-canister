@@ -1,0 +1,130 @@
+// Video meetings for calendar events. A meeting room is an OpenChat chat,
+// named by its link: a direct chat with a member, a group or a community
+// channel. Nothing here can start a call: at meeting time someone opens the
+// chat and presses Start, or Join once a call runs. The rooms come from the
+// backend: the deployment's, which an admin sets up, and the mailbox's, which
+// its members share (meeting_store.h).
+
+import type { MeetingRoom, MeetingRooms } from './api'
+
+// As the backend has them (meeting_store.h)
+export const MAX_ROOMS = 20
+export const MAX_ROOM_NAME = 64 // bytes
+const MAX_ROOM_LINK = 256
+const MAX_MEETING_LINK = 512 // as an invitation keeps one (invitation.cpp)
+
+// An OpenChat canister id as text, such as a user's or a group's
+const ID = '[a-z0-9]{1,5}(?:-[a-z0-9]{1,5})*'
+const OPENCHAT_ID = new RegExp(`^${ID}$`)
+const ROOM_LINK = new RegExp(
+  `^https://oc\\.app/(?:user/${ID}|group/${ID}|community/${ID}/channel/[0-9]{1,39})(?:\\?code=[A-Za-z0-9]{1,32})?$`
+)
+const PROFILE_LINK = new RegExp(`^https://oc\\.app/user/(${ID})/?$`)
+
+const bytes = (s: string) => new TextEncoder().encode(s).length
+
+// A room's link without its invite code: members only
+export const withoutCode = (link: string) => link.replace(/\?code=.*$/, '')
+export const hasCode = (link: string) => link.includes('?code=')
+
+// The link that opens a direct chat with the OpenChat user
+export const directLink = (id: string) => `https://oc.app/user/${id}`
+
+// An OpenChat user id, typed as it is or as the user's profile link, or null
+export function openchatIdOf(typed: string): string | null {
+  const text = typed.trim()
+  const id = PROFILE_LINK.exec(text)?.[1] ?? text
+  return OPENCHAT_ID.test(id) && id.length <= 63 ? id : null
+}
+
+// Why the room cannot be stored, or ''
+export function roomProblem(name: string, link: string): string {
+  const trimmed = name.trim()
+  if (!trimmed || bytes(trimmed) > MAX_ROOM_NAME)
+    return `Give the room a name of at most ${MAX_ROOM_NAME} characters.`
+  // eslint-disable-next-line no-control-regex -- control characters are the point
+  if (/[\u0000-\u001f\u007f"]/.test(trimmed))
+    return 'A room’s name has no quotes.'
+  if (link.length > MAX_ROOM_LINK || !ROOM_LINK.test(link))
+    return 'Paste the OpenChat link of a group or a community channel, as its Share or Invite menu gives it, such as https://oc.app/group/…'
+  return ''
+}
+
+// A meeting link a guest may open, as the backend keeps one of a received
+// invitation: https, a host of letters, digits, dots and hyphens, with no user
+// name, which could make one site's link look like another's, and only the
+// characters a URI has
+export function meetingLink(link: string): boolean {
+  const found = /^https:\/\/([A-Za-z0-9.-]+)(?::[0-9]{1,5})?(?:[/?#]|$)/i.exec(
+    link
+  )
+  return (
+    found !== null &&
+    !/^[.-]/.test(found[1]) &&
+    link.length <= MAX_MEETING_LINK &&
+    /^[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/.test(link)
+  )
+}
+
+// Where the link goes, as a Join button shows it
+export const hostOf = (link: string) => new URL(link).host
+
+// What the Video meeting picker has chosen: none, a direct chat with the
+// member, a room by its id, or a link pasted in
+export type Choice = 'none' | 'direct' | 'paste' | `room:${string}`
+
+// Every room the mailbox's events can name, the deployment's first
+export const roomsOf = (rooms: MeetingRooms | null): MeetingRoom[] =>
+  rooms ? [...rooms.deployment, ...rooms.mailbox] : []
+
+const roomChoice = (room: MeetingRoom): Choice => `room:${room.id}`
+
+// A new event's choice: the mailbox's preset, else its first deployment room,
+// else none
+export function presetChoice(rooms: MeetingRooms | null): Choice {
+  if (!rooms) return 'none'
+  const { kind, room } = rooms.preset
+  if (kind === 1n) return 'none'
+  if (kind === 2n) return rooms.openchat ? 'direct' : 'none'
+  const preset = roomsOf(rooms).find((r) => r.id === room)
+  if (kind === 3n && preset) return roomChoice(preset)
+  const first = rooms.deployment[0]
+  return first ? roomChoice(first) : 'none'
+}
+
+// A stored event's choice: the room whose link it has, a direct chat with
+// the member, or its link as pasted
+export function choiceOf(
+  link: string | null,
+  rooms: MeetingRooms | null
+): Choice {
+  if (!link) return 'none'
+  const room = roomsOf(rooms).find((r) => r.link === link)
+  if (room) return roomChoice(room)
+  if (rooms?.openchat && link === directLink(rooms.openchat)) return 'direct'
+  return 'paste'
+}
+
+// The meeting the choice gives, or null; undefined when a pasted link is no
+// link a guest may open
+export function meetingFor(
+  choice: Choice,
+  rooms: MeetingRooms | null,
+  pasted: string
+): { link: string; label: string } | null | undefined {
+  if (choice === 'none') return null
+  if (choice === 'direct')
+    return rooms?.openchat
+      ? { link: directLink(rooms.openchat), label: 'OpenChat' }
+      : null
+  if (choice === 'paste') {
+    const link = pasted.trim()
+    return meetingLink(link) ? { link, label: hostOf(link) } : undefined
+  }
+  const room = roomsOf(rooms).find((r) => roomChoice(r) === choice)
+  return room ? { link: room.link, label: room.name } : null
+}
+
+// A direct chat's link: the organizer's own Join would open their own chat
+export const isDirect = (link: string) =>
+  link.startsWith('https://oc.app/user/')

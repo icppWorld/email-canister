@@ -310,6 +310,56 @@ def test__only_the_listed_properties_are_kept() -> None:
     assert 7_000 < output.count("x") < 9_000
 
 
+def conference_lines(output: str) -> List[str]:
+    lines = output.replace("\\r\\n ", "").split("\\r\\n")
+    return [l for l in lines if l.startswith("CONFERENCE")]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # Not https, or not a URI
+        "CONFERENCE;VALUE=URI:http://meet.example/room",
+        "CONFERENCE;VALUE=URI:javascript:alert(1)",
+        "CONFERENCE;VALUE=TEXT:https://meet.example/room",
+        # A user name that makes one site's link look like another's
+        "CONFERENCE;VALUE=URI:https://oc.app@evil.example/room",
+        # Characters no URI has, a quote or a space
+        'CONFERENCE;VALUE=URI:https://meet.example/"onmouseover=x',
+        "CONFERENCE;VALUE=URI:https://meet.example/a b",
+        "CONFERENCE;VALUE=URI:https://meet.example/<script>",
+        "CONFERENCE;VALUE=URI:https://meet.example/é",
+        "CONFERENCE;VALUE=URI:https:///room",
+        "CONFERENCE;VALUE=URI:https://meet.example:99999/room",
+        "CONFERENCE;VALUE=URI:https://meet.example/" + "x" * 500,
+    ],
+)
+def test__an_invitation_drops_a_meeting_link_a_guest_should_not_open(
+    line: str,
+) -> None:
+    send(ics("bad-link@sender.example", extra=[line]))
+    assert only_event() and conference_lines(events()) == []
+
+
+def test__an_invitation_keeps_its_first_https_meeting_link() -> None:
+    send(
+        ics(
+            "meeting@sender.example",
+            extra=[
+                "CONFERENCE;VALUE=URI:http://meet.example/plain",
+                'CONFERENCE;VALUE=URI;FEATURE=VIDEO;LABEL="Join: here":'
+                "HTTPS://oc.app/group/ryjl3-tyaaa-aaaaa-aaaba-cai?code=1a2b",
+                "CONFERENCE;VALUE=URI;FEATURE=AUDIO:https://meet.example:8443/2",
+            ],
+        )
+    )
+    # The stranger's label and feature are left out
+    assert conference_lines(events()) == [
+        "CONFERENCE;VALUE=URI:https://oc.app/group/ryjl3-tyaaa-aaaaa-aaaba-cai"
+        "?code=1a2b"
+    ]
+
+
 def guest_lines(output: str) -> List[str]:
     lines = output.replace("\\r\\n ", "").split("\\r\\n")
     return [l for l in lines if l.startswith(("ORGANIZER", "ATTENDEE"))]

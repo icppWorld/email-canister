@@ -393,6 +393,27 @@ CREATE TABLE swipes(
   to_right INTEGER NOT NULL -- read, 4 none; no row: Trash left, Spam right
 );
 )sql",
+    // Version 8: video meeting rooms for calendar events, the room each
+    // mailbox's new events start with, and each member's OpenChat user id
+    // (meeting_store.h)
+    R"sql(
+CREATE TABLE meeting_rooms(
+  id INTEGER PRIMARY KEY,
+  mailbox INTEGER NOT NULL, -- 0: the deployment's, which an admin sets up
+  name TEXT NOT NULL,
+  link TEXT NOT NULL -- with ?code= only when guests get the invite code
+);
+CREATE INDEX meeting_rooms_mailbox ON meeting_rooms(mailbox);
+CREATE TABLE meeting_presets(
+  mailbox INTEGER PRIMARY KEY,
+  kind INTEGER NOT NULL, -- 1 none, 2 a direct chat, 3 room; no row: not chosen
+  room INTEGER NOT NULL -- the room of kind 3, else 0
+);
+CREATE TABLE openchat_ids(
+  principal TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL
+);
+)sql",
 };
 
 // The control.db version that added each box's window

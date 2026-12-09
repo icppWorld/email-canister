@@ -16,12 +16,14 @@ import {
   type Backend,
   type Entry,
   type IngestStats,
+  type MeetingRoom,
   type Member,
   type Settings,
   type StorageTotals,
 } from './api'
 import { IconButton } from './Buttons'
 import { formatBytes as size, memberName } from './format'
+import { RoomEditor } from './MeetingRooms'
 
 const GIB = 1024 ** 3
 
@@ -95,6 +97,25 @@ export function AdminPanel({ backend }: { backend: Backend }) {
   // so an action that failed meanwhile keeps its message
   const [loadError, setLoadError] = useState('')
   const [error, setError] = useState('')
+
+  // The deployment's meeting rooms, null until they load
+  const [rooms, setRooms] = useState<MeetingRoom[] | null>(null)
+  const [roomsError, setRoomsError] = useState('')
+  const latestRooms = useRef(0)
+  const loadRooms = useCallback(async () => {
+    const request = ++latestRooms.current
+    try {
+      const found = await backend.admin_meeting_rooms()
+      if (request !== latestRooms.current) return
+      setRooms(found)
+      setRoomsError('')
+    } catch (e) {
+      if (request === latestRooms.current) setRoomsError(errorText(e))
+    }
+  }, [backend])
+  useEffect(() => {
+    loadRooms()
+  }, [loadRooms])
 
   // Replies can arrive out of order, and only the newest may be shown
   const latestLoad = useRef(0)
@@ -595,6 +616,26 @@ export function AdminPanel({ backend }: { backend: Backend }) {
             </tbody>
           </table>
         )}
+
+        <h3>Meeting rooms</h3>
+        <p className="hint">
+          The OpenChat groups and community channels that every member of every
+          mailbox can pick as an event’s Video meeting. Members cannot change
+          them. Use private ones: a public group or channel allows only
+          broadcast calls.
+        </p>
+        {roomsError && (
+          <p className="error" role="alert">
+            {roomsError}
+          </p>
+        )}
+        <RoomEditor
+          label="Everyone’s meeting rooms"
+          rooms={rooms}
+          put={(room) => backend.admin_meeting_room_put(room)}
+          remove={(id) => backend.admin_meeting_room_delete(id)}
+          onChanged={loadRooms}
+        />
 
         {settings && (
           <>
