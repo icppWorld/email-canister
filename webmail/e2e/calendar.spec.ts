@@ -2529,9 +2529,10 @@ test('an event waits for the meeting rooms, and rooms that fail to load show no 
   await dialog(failed.page).getByLabel('Start date').fill(third)
   await dialog(failed.page).getByRole('button', { name: 'Save' }).click()
   await expect(dialog(failed.page).getByRole('alert')).toHaveText(
-    'The meeting rooms could not load. Pick the Video meeting yourself, or try again later.'
+    'The meeting rooms could not load. Save again to keep the Video meeting shown, or pick another.'
   )
-  await meetingPicker(failed.page).selectOption('none')
+  // The None it shows is already chosen: a second Save takes it
+  await expect(meetingPicker(failed.page)).toHaveValue('none')
   await dialog(failed.page).getByRole('button', { name: 'Save' }).click()
   await expect(dialog(failed.page)).toBeHidden()
   // A stored meeting keeps its link, and its event saves

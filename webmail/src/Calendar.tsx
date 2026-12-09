@@ -1139,10 +1139,14 @@ function EventDialog({
     // failed to load hold up only a new event: a stored meeting keeps its link
     const unknown = isNew || (initial.meeting !== null && roomsLoading)
     if (unknown && rooms === null && !picked.current) {
+      if (roomsLoading) {
+        setError('The meeting rooms are still loading. Save again in a moment.')
+        return
+      }
+      // Told once: a second Save keeps the Video meeting shown
+      picked.current = true
       setError(
-        roomsLoading
-          ? 'The meeting rooms are still loading. Save again in a moment.'
-          : 'The meeting rooms could not load. Pick the Video meeting yourself, or try again later.'
+        'The meeting rooms could not load. Save again to keep the Video meeting shown, or pick another.'
       )
       return
     }
