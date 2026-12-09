@@ -112,10 +112,9 @@ input[type='checkbox'] {
   flex: none;
   vertical-align: -4px;
 }
-/* In a line of text, or among a list row's */
+/* In a line of text, or a list row's star */
 .message .icon,
 .message-row .star .icon,
-.row-actions .icon,
 .retention-line .icon,
 .expiry .icon {
   width: 16px;
@@ -718,9 +717,15 @@ button.star.on .icon {
     visibility: hidden;
   }
 }
+/* The icons keep their own 18px (Icon.tsx), not a line of text's 16px: at
+   16px a unit of their 24-unit grid is 2/3 of a pixel, so on a screen of one
+   pixel per CSS pixel most of their straight lines, the trash can's lid
+   among them, are spread over two rows of pixels at half strength, and look
+   grainy. At 18px a unit is 3/4 of a pixel and more of them land solid.
+   Padding of 3px keeps the buttons at 24px */
 .row-actions button {
   display: flex;
-  padding: 4px;
+  padding: 3px;
 }
 .message span {
   overflow: hidden;

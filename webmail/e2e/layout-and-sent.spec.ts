@@ -897,7 +897,9 @@ test('on a touch screen the row box and star are large enough to tap', async ({
 
 // An icon off the pixel grid has its thin line drawn across two rows of
 // pixels, and looks grainy: a line height in fractions of a pixel, as
-// 14px × 1.45, moves every row below it off the grid
+// 14px × 1.45, moves every row below it off the grid. Inside the icon the
+// same holds for its own 24-unit grid: the hover actions are drawn at 18px,
+// where more of their lines land solid than at 16px (styles.css)
 test("on desktop a list row's star and its hover actions sit on whole pixels", async ({
   browser,
 }) => {
@@ -912,13 +914,15 @@ test("on desktop a list row's star and its hover actions sit on whole pixels", a
     const box = await icon.boundingBox()
     if (!box) throw new Error('no icon')
     expect([box.x, box.y]).toEqual([Math.round(box.x), Math.round(box.y)])
+    return box
   }
   for (const row of await rows.all()) {
     await onGrid(row.locator('button.star svg'))
     await row.locator('button.message').hover()
     const actions = row.locator('.row-actions svg')
     await expect(actions.first()).toBeVisible()
-    for (const icon of await actions.all()) await onGrid(icon)
+    for (const icon of await actions.all())
+      expect((await onGrid(icon)).width).toBe(18)
   }
   await context.close()
 })
