@@ -129,8 +129,9 @@ export function RoomEditor({
               value={link}
               onChange={(e) => {
                 const next = e.target.value
-                // A link pasted with its invite code starts as members only
-                if (!coded && hasCode(next.trim())) setInvite(false)
+                // A link pasted or changed with an invite code starts as
+                // members only: giving out a code is chosen for that code
+                if (hasCode(next.trim())) setInvite(false)
                 setLink(next)
               }}
             />

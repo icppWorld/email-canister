@@ -2409,6 +2409,14 @@ test("a mailbox's rooms are members only unless the invite code is given, and se
   stored = await alice.mail_meeting_rooms('alice')
   expect(stored.mailbox.map((r) => r.link)).toEqual([`${TOWER}?code=1a2b3c`])
   const tower = stored.mailbox[0].id
+  // Another code pasted is not given out until that is chosen again
+  await list.getByRole('button', { name: 'Edit room: Tower' }).click()
+  await expect(rooms.getByLabel('Give guests the invite code')).toBeChecked()
+  await rooms.getByLabel('Room link').fill(`${TOWER}?code=9z9z`)
+  await expect(
+    rooms.getByLabel('Give guests the invite code')
+  ).not.toBeChecked()
+  await rooms.getByRole('button', { name: 'Cancel' }).click()
 
   // The mailbox's new events start with it
   await rooms.getByLabel('New events start with').selectOption(`3:${tower}`)
