@@ -118,7 +118,8 @@ let theme = 0n
 // The swipe actions chosen since the page loaded: Trash and Spam at first
 let swipes = { left: 0n, right: 1n }
 // The meeting rooms set up since the page loaded, one of everyone's at first,
-// shared by the three mailboxes, and the member's OpenChat user id
+// shared by the three mailboxes, no preset chosen, and the member's OpenChat
+// user id
 let rooms: MeetingRooms = {
   openchat: '',
   deployment: [

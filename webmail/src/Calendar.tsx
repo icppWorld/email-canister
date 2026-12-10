@@ -1742,9 +1742,15 @@ function JoinMeeting({
   )
 }
 
-// A preset as the select names it, kind:room
-const presetValue = (rooms: MeetingRooms) =>
-  `${rooms.preset.kind}:${rooms.preset.kind === 3n ? rooms.preset.room : 0n}`
+// A preset as the select names it, kind:room. Not chosen, or a room that is
+// gone, is None, as presetChoice has it
+function presetValue(rooms: MeetingRooms): string {
+  const { kind, room } = rooms.preset
+  if (kind === 2n) return '2:0'
+  if (kind === 3n && roomsOf(rooms).some((r) => r.id === room))
+    return `3:${room}`
+  return '1:0'
+}
 
 // The meeting rooms of a mailbox's events: the member's own OpenChat user id,
 // for a direct chat, the mailbox's rooms, which its members share, the room
@@ -1797,7 +1803,7 @@ function MeetingRoomsDialog({
     const id = openchat.trim() ? openchatIdOf(openchat) : ''
     if (id === null) {
       setError(
-        'An OpenChat user id looks like abcde-fghij-klmno-pqrst-cai. Copy it, or your profile link, from your profile in OpenChat.'
+        'An OpenChat user id looks like abcde-fghij-klmno-pqrst-cai. In OpenChat, open Profile settings: your User id is under Advanced, with a copy button. Not the longer Hotkey for voting on proposals below it.'
       )
       return
     }
@@ -1850,8 +1856,8 @@ function MeetingRoomsDialog({
         </form>
         <p className="hint">
           For meetings of two, in all your mailboxes: the invitation opens the
-          guest’s direct chat with you. In OpenChat, your profile shows your
-          user id.
+          guest’s direct chat with you. In OpenChat, open Profile settings: your
+          User id is under Advanced, with a copy button.
         </p>
         <h3 className="share-settings">Rooms of {address}</h3>
         <p className="hint">
@@ -1895,11 +1901,6 @@ function MeetingRoomsDialog({
                 )
               }}
             >
-              <option value="0:0">
-                {rooms.deployment.length > 0
-                  ? `The first of everyone’s rooms (${rooms.deployment[0].name})`
-                  : 'None, until the admin sets up a room'}
-              </option>
               <option value="2:0">Each member’s direct chat</option>
               {roomsOf(rooms).map((r) => (
                 <option key={String(r.id)} value={`3:${r.id}`}>

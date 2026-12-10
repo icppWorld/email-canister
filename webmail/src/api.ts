@@ -235,8 +235,8 @@ export type EventRequest = Omit<CalendarEvent, 'modified_ns' | 'invitation'> & {
 // A video meeting room: an OpenChat chat, named by its link, which carries
 // ?code= only when guests get the invite code (meetings.ts)
 export type MeetingRoom = { id: bigint; name: string; link: string }
-// The room a mailbox's new events start with. kind: 0 not chosen, 1 none, 2
-// a direct chat with the member, 3 `room`
+// The room a mailbox's new events start with. kind: 0 not chosen, which the
+// webmail takes as none, 1 none, 2 a direct chat with the member, 3 `room`
 export type MeetingPreset = { kind: bigint; room: bigint }
 // What the Video meeting picker offers in a mailbox
 export type MeetingRooms = {
