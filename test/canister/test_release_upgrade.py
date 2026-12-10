@@ -8,17 +8,17 @@ the pump cleans out expired mail with the upgraded registry, the mailbox
 gains a calendar, and a member can set a background, a theme, swipe
 actions and meeting rooms.
 
-From v0.25.0, the last final release with a backend of its own, the mailbox
-files are at this build's schema, 11, already, and control.db at version 7,
-which this build takes to 8, for the meeting rooms. The mail, the calendar and
-its secret address stay, and so do an accepted invitation and the organizer an
-answer goes to, which its sender's update still finds, a cancelled invitation's
-event, which stays deleted, a guest's answer, which an answer to a later
-version follows, a member's background, theme and swipe actions, which they
-can then change, the meeting rooms, which start empty, the windows a member
-set and the mail a member keeps for ever, which the first cleanup after the
-upgrade leaves in the Inbox while it moves the rest of the old Inbox mail to
-Trash.
+From v0.26.0, the last final release with a backend of its own, the mailbox
+files are at this build's schema, 11, and control.db at its version, 8,
+already. The mail, the calendar and its secret address stay, and so do an
+accepted invitation and the organizer an answer goes to, which its sender's
+update still finds, a cancelled invitation's event, which stays deleted, a
+guest's answer, which an answer to a later version follows, a member's
+background, theme and swipe actions, which they can then change, the meeting
+rooms of the deployment and of the mailbox, a member's OpenChat user id and the
+mailbox's preset, which a member can then change, the windows a member set and
+the mail a member keeps for ever, which the first cleanup after the upgrade
+leaves in the Inbox while it moves the rest of the old Inbox mail to Trash.
 
 An invitation that an aligned DKIM signature keys by its From domain stores
 that domain where an envelope's goes. Such an invitation is not made or
@@ -93,8 +93,8 @@ SCHEMA_RELEASE = (
 # The last final release with a backend of its own, moved to each such
 # release once it is published
 LAST_RELEASE = (
-    "v0.25.0",
-    "71fd3d4123273b99a1d336315cf7630945aa00786bbca2537d3c2fff385be935",
+    "v0.26.0",
+    "71900e7350e3e542e06b60b511e30d7fc70738c0cc077df86f23141eeb8e490b",
 )
 REPO = "icppWorld/email-canister"
 
@@ -102,21 +102,28 @@ GROUP = "https://oc.app/group/ryjl3-tyaaa-aaaaa-aaaba-cai"
 OPENCHAT_USER = "3skqk-iqaaa-aaaaf-aaa3q-cai"
 
 
-def check_meeting_rooms() -> None:
-    """control.db's version 8, which the releases lack: no rooms and no preset at
-    first, then a room of the deployment's and one of the mailbox's, and the
-    member's own OpenChat user id"""
-    rooms = mail("mail_meeting_rooms", "alice", "()", USER_A)
-    assert number(rooms, "kind") == 0 and 'openchat = ""' in rooms
-    assert "oc.app" not in rooms
+def add_meeting_rooms() -> int:
+    """A room of the deployment's and one of the mailbox's, and the member's own
+    OpenChat user id; returns the mailbox room's id"""
     room = f'(record {{ id = 0 : nat64; name = "Team"; link = "{GROUP}" }})'
     assert re.search(r"\(\d[\d_]* : nat64\)", call("admin_meeting_room_put", room))
     room = room.replace('"Team"', '"Box"')
     added = mail("mail_meeting_room_put", "alice", room, USER_A)
-    assert re.search(r"\(\d[\d_]* : nat64\)", added)
+    found = re.search(r"\((\d[\d_]*) : nat64\)", added)
+    assert found, added
     assert call("mail_openchat_set", f'("{OPENCHAT_USER}")', USER_A) == "()"
     rooms = mail("mail_meeting_rooms", "alice", "()", USER_A)
     assert '"Team"' in rooms and '"Box"' in rooms and OPENCHAT_USER in rooms
+    return int(found.group(1).replace("_", ""))
+
+
+def check_meeting_rooms() -> None:
+    """control.db's version 8, which the schema release lacks: no rooms and no
+    preset at first, then the rooms and the member's own OpenChat user id"""
+    rooms = mail("mail_meeting_rooms", "alice", "()", USER_A)
+    assert number(rooms, "kind") == 0 and 'openchat = ""' in rooms
+    assert "oc.app" not in rooms
+    add_meeting_rooms()
 
 
 def download(folder: Path, release: Tuple[str, str]) -> Path:
@@ -350,6 +357,10 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     )
     swipes = call("mail_swipes", "()", USER_A)
     assert (number(swipes, "left"), number(swipes, "right")) == (2, 4)
+    # Meeting rooms, an OpenChat user id and a preset, set on the last release
+    box = add_meeting_rooms()
+    preset = f"(record {{ kind = 3 : nat64; room = {box} : nat64 }})"
+    assert mail("mail_meeting_preset_set", "alice", preset, USER_A) == "()"
 
     assert upgrade(identity) == ""
     wait_until(lambda: not busy(), "alice's mailbox")
@@ -379,7 +390,14 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     )
     swipes = call("mail_swipes", "()", USER_A)
     assert (number(swipes, "left"), number(swipes, "right")) == (3, 0)
-    check_meeting_rooms()
+    # The meeting rooms, the OpenChat user id and the preset stay, and the
+    # member can change them: deleting the preset's room sets it to none
+    rooms = mail("mail_meeting_rooms", "alice", "()", USER_A)
+    assert '"Team"' in rooms and '"Box"' in rooms and OPENCHAT_USER in rooms
+    assert number(rooms, "kind") == 3 and number(rooms, "room") == box
+    assert mail("mail_meeting_room_delete", "alice", f"({box} : nat64)", USER_A) == "()"
+    rooms = mail("mail_meeting_rooms", "alice", "()", USER_A)
+    assert '"Team"' in rooms and '"Box"' not in rooms and number(rooms, "kind") == 1
     assert re.search(r"inbox_days = 7 :", mail("mail_retention", "alice", "()", USER_A))
     # Past the member's 7 days, not the default 30: the kept mail stays, the
     # rest moves to Trash
