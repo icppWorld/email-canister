@@ -1803,7 +1803,7 @@ function MeetingRoomsDialog({
     const id = openchat.trim() ? openchatIdOf(openchat) : ''
     if (id === null) {
       setError(
-        'An OpenChat user id looks like abcde-fghij-klmno-pqrst-cai. Copy it, or your profile link, from your profile in OpenChat.'
+        'An OpenChat user id looks like abcde-fghij-klmno-pqrst-cai. In OpenChat, open Profile settings: your User id is under Advanced, with a copy button. Not the longer Hotkey for voting on proposals below it.'
       )
       return
     }
@@ -1856,8 +1856,8 @@ function MeetingRoomsDialog({
         </form>
         <p className="hint">
           For meetings of two, in all your mailboxes: the invitation opens the
-          guest’s direct chat with you. In OpenChat, your profile shows your
-          user id.
+          guest’s direct chat with you. In OpenChat, open Profile settings: your
+          User id is under Advanced, with a copy button.
         </p>
         <h3 className="share-settings">Rooms of {address}</h3>
         <p className="hint">
