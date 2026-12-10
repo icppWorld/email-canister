@@ -115,17 +115,15 @@ export const roomsOf = (rooms: MeetingRooms | null): MeetingRoom[] =>
 
 export const roomChoice = (room: MeetingRoom): Choice => `room:${room.id}`
 
-// A new event's choice: the mailbox's preset, else its first deployment room,
-// else none
+// A new event's choice: the mailbox's preset, else none. A preset not chosen
+// is none, and so is a room that is gone: a new event starts with a meeting
+// only when the mailbox chose one
 export function presetChoice(rooms: MeetingRooms | null): Choice {
   if (!rooms) return 'none'
   const { kind, room } = rooms.preset
-  if (kind === 1n) return 'none'
   if (kind === 2n) return rooms.openchat ? 'direct' : 'none'
   const preset = roomsOf(rooms).find((r) => r.id === room)
-  if (kind === 3n && preset) return roomChoice(preset)
-  const first = rooms.deployment[0]
-  return first ? roomChoice(first) : 'none'
+  return kind === 3n && preset ? roomChoice(preset) : 'none'
 }
 
 // A stored event's choice: the room whose link it has, a direct chat with

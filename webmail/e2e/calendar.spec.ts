@@ -2225,12 +2225,17 @@ test('a video meeting room goes into the event, and Join opens it alone', async 
   const { context, page } = await signedIn(browser, USER_A)
   await openCalendar(page)
 
-  // A new event starts with the first of everyone's rooms
+  // A mailbox that chose nothing starts new events with no meeting, also
+  // when everyone has a room; the rooms are offered
   await page.getByRole('button', { name: 'New event', exact: true }).click()
-  await expect(meetingPicker(page)).toHaveValue(`room:${team}`)
   await expect(
     meetingPicker(page).locator('option', { hasText: 'ATT TowerChain' })
   ).toHaveCount(1)
+  await expect(
+    meetingPicker(page).locator(`option[value="room:${team}"]`)
+  ).toHaveCount(1)
+  await expect(meetingPicker(page)).toHaveValue('none')
+  await meetingPicker(page).selectOption(`room:${team}`)
   // Without an OpenChat user id there is no direct chat to offer
   await expect(
     meetingPicker(page).locator('option[value="direct"]')
@@ -2440,13 +2445,19 @@ test("a mailbox's rooms are members only unless the invite code is given, and se
   ).not.toBeChecked()
   await rooms.getByRole('button', { name: 'Cancel' }).click()
 
+  // Not chosen, it shows as the one None
+  const preset = rooms.getByLabel('New events start with')
+  await expect(preset).toHaveValue('1:0')
+  await expect(preset.locator('option', { hasText: /^None/ })).toHaveCount(1)
+  await expect(preset.locator('option[value="0:0"]')).toHaveCount(0)
+
   // The mailbox's new events start with it
   // The dialog stays open until the rooms are read again after the change
   const release = await holdRooms(page)
   const reading = page.waitForRequest(
     (r) => queries.test(r.url()) && roomsQuery(r.postDataBuffer())
   )
-  await rooms.getByLabel('New events start with').selectOption(`3:${tower}`)
+  await preset.selectOption(`3:${tower}`)
   // The preset is stored and the rooms are being read again: still busy
   await reading
   await expect(rooms.getByRole('button', { name: 'Close' })).toBeDisabled()
@@ -2467,7 +2478,7 @@ test("a mailbox's rooms are members only unless the invite code is given, and se
 
   // Deleted, it is gone from the list, and new events start with no
   // meeting rather than with a room the mailbox did not choose
-  // With a room of everyone's, which a preset not chosen would start with
+  // With a room of everyone's, which new events do not start with either
   adminRoom('Team channel', TEAM)
   await page.getByRole('button', { name: 'Meeting rooms' }).click()
   await list.getByRole('button', { name: 'Delete room: Tower' }).click()
@@ -2647,7 +2658,9 @@ test('a room deleted while the rooms load again is not dropped from an event uns
   const { context, page } = await signedIn(browser, USER_A)
   await openCalendar(page)
   await page.getByRole('button', { name: 'New event', exact: true }).click()
-  await expect(meetingPicker(page)).toHaveValue(`room:${team}`)
+  await expect(
+    meetingPicker(page).locator(`option[value="room:${team}"]`)
+  ).toHaveCount(1)
   await dialog(page).getByRole('button', { name: 'Close' }).click()
 
   // Deleted while the bar's Refresh reads the rooms again
