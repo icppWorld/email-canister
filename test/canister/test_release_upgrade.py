@@ -16,9 +16,10 @@ update still finds, a cancelled invitation's event, which stays deleted, a
 guest's answer, which an answer to a later version follows, a member's
 background, theme and swipe actions, which they can then change, the meeting
 rooms of the deployment and of the mailbox, a member's OpenChat user id and the
-mailbox's preset, which a member can then change, the windows a member set and
-the mail a member keeps for ever, which the first cleanup after the upgrade
-leaves in the Inbox while it moves the rest of the old Inbox mail to Trash.
+mailbox's preset, which deleting its room then sets to none, the windows a
+member set and the mail a member keeps for ever, which the first cleanup after
+the upgrade leaves in the Inbox while it moves the rest of the old Inbox mail
+to Trash.
 
 An invitation that an aligned DKIM signature keys by its From domain stores
 that domain where an envelope's goes. Such an invitation is not made or
@@ -109,12 +110,12 @@ def add_meeting_rooms() -> int:
     assert re.search(r"\(\d[\d_]* : nat64\)", call("admin_meeting_room_put", room))
     room = room.replace('"Team"', '"Box"')
     added = mail("mail_meeting_room_put", "alice", room, USER_A)
-    found = re.search(r"\((\d[\d_]*) : nat64\)", added)
-    assert found, added
+    room_id = re.search(r"\((\d[\d_]*) : nat64\)", added)
+    assert room_id, added
     assert call("mail_openchat_set", f'("{OPENCHAT_USER}")', USER_A) == "()"
     rooms = mail("mail_meeting_rooms", "alice", "()", USER_A)
     assert '"Team"' in rooms and '"Box"' in rooms and OPENCHAT_USER in rooms
-    return int(found.group(1).replace("_", ""))
+    return int(room_id.group(1).replace("_", ""))
 
 
 def check_meeting_rooms() -> None:
