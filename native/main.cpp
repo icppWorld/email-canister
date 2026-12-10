@@ -22,6 +22,7 @@ int main() {
   test_background(mock_ic);
   test_theme(mock_ic);
   test_swipes(mock_ic);
+  test_meetings(mock_ic);
   test_calendar(mock_ic);
   test_check(mock_ic); // last: it leaves every mailbox held
 

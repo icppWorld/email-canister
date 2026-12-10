@@ -17,6 +17,12 @@
 #include "mail_store.h"
 #include "outbox_store.h"
 
+// For the admin methods
+inline void require_controller(IC_API &ic_api) {
+  CandidTypePrincipal caller = ic_api.get_caller();
+  if (!ic_api.is_controller(caller)) IC_API::trap("controllers only");
+}
+
 // A time in nanoseconds as an opt nat64, null when there is none
 inline CandidTypeOptNat64 opt_time(const std::optional<int64_t> &ns) {
   std::optional<uint64_t> value;

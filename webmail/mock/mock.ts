@@ -6,6 +6,7 @@ import { AnonymousIdentity } from '@icp-sdk/core/agent'
 
 import type {
   Backend,
+  MeetingRooms,
   MailboxInfo,
   StoredBackground,
   Summary,
@@ -116,6 +117,21 @@ let background: StoredBackground = { kind: 0n, mime: '', data: [] }
 let theme = 0n
 // The swipe actions chosen since the page loaded: Trash and Spam at first
 let swipes = { left: 0n, right: 1n }
+// The meeting rooms set up since the page loaded, one of everyone's at first,
+// shared by the three mailboxes, and the member's OpenChat user id
+let rooms: MeetingRooms = {
+  openchat: '',
+  deployment: [
+    {
+      id: 1n,
+      name: 'Team channel',
+      link: 'https://oc.app/community/dgegb-daaaa-aaaar-arlhq-cai/channel/1',
+    },
+  ],
+  mailbox: [],
+  preset: { kind: 0n, room: 0n },
+}
+let nextRoom = 2n
 
 const answers: Partial<Backend> = {
   mail_me: async () => ({
@@ -188,6 +204,28 @@ const answers: Partial<Backend> = {
   },
   mail_theme_set: async (chosen) => {
     theme = chosen
+  },
+  mail_meeting_rooms: async () => rooms,
+  mail_meeting_room_put: async (_local, room) => {
+    const id = room.id === 0n ? nextRoom++ : room.id
+    const others = rooms.mailbox.filter((r) => r.id !== id)
+    rooms = { ...rooms, mailbox: [...others, { ...room, id }] }
+    return id
+  },
+  mail_meeting_room_delete: async (_local, id) => {
+    // As the backend: a preset that named it starts with no meeting
+    const named = rooms.preset.kind === 3n && rooms.preset.room === id
+    rooms = {
+      ...rooms,
+      mailbox: rooms.mailbox.filter((r) => r.id !== id),
+      preset: named ? { kind: 1n, room: 0n } : rooms.preset,
+    }
+  },
+  mail_meeting_preset_set: async (_local, preset) => {
+    rooms = { ...rooms, preset }
+  },
+  mail_openchat_set: async (openchat) => {
+    rooms = { ...rooms, openchat }
   },
 }
 

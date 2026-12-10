@@ -25,6 +25,7 @@ NO_MAILBOX_METHODS = {
     "mail_theme_set",
     "mail_swipes",
     "mail_swipes_set",
+    "mail_openchat_set",
 }
 
 

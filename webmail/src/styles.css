@@ -1922,6 +1922,44 @@ dialog.event-dialog::backdrop {
   color: var(--ink-muted);
   font-size: 0.875rem;
 }
+/* An event's video meeting: its Join, and what to do at meeting time */
+.meeting-join {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.meeting-join .hint {
+  margin: 0;
+}
+/* Meeting rooms: each with its link and who can join, then the form */
+.room-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.room-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.room-name {
+  font-weight: 600;
+}
+.room-link {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-muted);
+}
+.room-access {
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+}
+.room-form {
+  display: grid;
+  gap: 8px;
+}
 @media (max-width: 760px) {
   .calendar {
     padding: 8px;
@@ -1939,8 +1977,9 @@ dialog.event-dialog::backdrop {
     gap: 4px;
   }
   .calendar-bar h2 {
-    /* With room beside it for the share button and the gaps */
-    flex: 1 1 calc(100% - 64px);
+    /* With room beside it for the share and meeting rooms buttons and the
+       gaps */
+    flex: 1 1 calc(100% - 112px);
     min-width: 0;
     margin: 0 4px;
     font-size: 18px;

@@ -4,6 +4,7 @@
 
 import {
   type CSSProperties,
+  type FormEvent,
   type ReactNode,
   useCallback,
   useEffect,
@@ -13,7 +14,12 @@ import {
   useState,
 } from 'react'
 
-import { errorText, type CalendarEvent, type Mailbox } from './api'
+import {
+  errorText,
+  type CalendarEvent,
+  type Mailbox,
+  type MeetingRooms,
+} from './api'
 import { mediaQueryHook, usePhone } from './AppBar'
 import { attempt } from './batch'
 import { IconButton } from './Buttons'
@@ -34,6 +40,18 @@ import {
   type Guest,
   type Occurrence,
 } from './ical'
+import {
+  type Choice,
+  choiceOf,
+  directLink,
+  hostOf,
+  meetingFor,
+  openchatIdOf,
+  presetChoice,
+  roomChoice,
+  roomsOf,
+} from './meetings'
+import { RoomEditor } from './MeetingRooms'
 import { useModal } from './modal'
 import { deployment } from './settings'
 import { store, stored } from './storage'
@@ -213,6 +231,7 @@ function newFields(date: string, hour = 9, allDay = false): EventFields {
     created: '',
     organizer: '',
     guests: [],
+    meeting: null,
     stored: null,
     readOnly: false,
     invitation: null,
@@ -243,10 +262,13 @@ export function Calendar({
   backend,
   address,
   refresh,
+  setOpenchat,
 }: {
   backend: Mailbox
   address: string
   refresh: number // raised by the bar's Refresh: the range shown loads again
+  // Sets the member's own OpenChat user id, which takes no mailbox
+  setOpenchat: (id: string) => Promise<void>
 }) {
   const phone = usePhone()
   // The view the calendar opened with, at the width it opened at
@@ -268,6 +290,29 @@ export function Calendar({
     isNew: boolean
   } | null>(null)
   const [sharing, setSharing] = useState(false)
+  const [settingRooms, setSettingRooms] = useState(false)
+  // The meeting rooms events can name, null until they load
+  const [rooms, setRooms] = useState<MeetingRooms | null>(null)
+  const [roomsError, setRoomsError] = useState('')
+  const latestRooms = useRef(0)
+  const loadRooms = useCallback(async () => {
+    const request = ++latestRooms.current
+    try {
+      const found = await backend.mail_meeting_rooms()
+      if (request !== latestRooms.current) return
+      setRooms(found)
+      setRoomsError('')
+    } catch (e) {
+      if (request !== latestRooms.current) return
+      // Rooms from before are not used: a room changed since, its invite
+      // code taken off say, would still go into new events
+      setRooms(null)
+      setRoomsError(errorText(e))
+    }
+  }, [backend])
+  useEffect(() => {
+    loadRooms()
+  }, [loadRooms, refresh])
   // Raised after a change, so that the range shown then loads again
   const [changes, setChanges] = useState(0)
   const range = useMemo(() => rangeOf(view, anchor), [view, anchor])
@@ -401,12 +446,19 @@ export function Calendar({
     </h2>
   )
   const share = (
-    <IconButton
-      className="calendar-share"
-      label="Show in a calendar app"
-      icon="share"
-      onClick={() => setSharing(true)}
-    />
+    <>
+      <IconButton
+        className="calendar-share"
+        label="Show in a calendar app"
+        icon="share"
+        onClick={() => setSharing(true)}
+      />
+      <IconButton
+        label="Meeting rooms"
+        icon="video"
+        onClick={() => setSettingRooms(true)}
+      />
+    </>
   )
 
   return (
@@ -541,6 +593,7 @@ export function Calendar({
           address={address}
           fields={editing.fields}
           isNew={editing.isNew}
+          rooms={rooms}
           onClose={() => setEditing(null)}
           onSaved={(movedTo) => {
             setChanges((n) => n + 1)
@@ -555,6 +608,17 @@ export function Calendar({
           backend={backend}
           address={address}
           onClose={() => setSharing(false)}
+        />
+      )}
+      {settingRooms && (
+        <MeetingRoomsDialog
+          backend={backend}
+          address={address}
+          rooms={rooms}
+          error={roomsError}
+          reload={loadRooms}
+          setOpenchat={setOpenchat}
+          onClose={() => setSettingRooms(false)}
         />
       )}
     </section>
@@ -957,6 +1021,7 @@ function EventDialog({
   address,
   fields: initial,
   isNew,
+  rooms,
   onClose,
   onSaved,
 }: {
@@ -964,6 +1029,8 @@ function EventDialog({
   address: string // the mailbox's, which invitations come from
   fields: EventFields
   isNew: boolean
+  rooms: MeetingRooms | null // null until they load
+
   onClose: () => void
   // With the start date when a save moved the event, so that its month shows
   onSaved: (movedTo?: string) => void
@@ -974,6 +1041,29 @@ function EventDialog({
   const [busy, setBusy] = useState(false)
   // The address being typed into Guests
   const [adding, setAdding] = useState('')
+  // The Video meeting chosen, and the link pasted for one
+  const choose = () =>
+    isNew ? presetChoice(rooms) : choiceOf(initial.meeting?.link ?? null, rooms)
+  const [choice, setChoice] = useState<Choice>(choose)
+  const [pasted, setPasted] = useState(initial.meeting?.link ?? '')
+  // Rooms that load after the form opened set its choice, until one is made
+  const picked = useRef(false)
+  useEffect(() => {
+    if (!picked.current) setChoice(choose())
+    // Only the rooms' arrival changes the choice: the form's own fields do not
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rooms])
+  // The meeting as the form has it now: an event the form cannot change
+  // keeps its own
+  // Until the rooms come, or when they failed to load, a stored meeting stays
+  // as it is and a new event has none, unless the member chose one
+  const meeting = f.readOnly
+    ? f.meeting
+    : rooms === null && !picked.current
+      ? isNew
+        ? null
+        : initial.meeting
+      : meetingFor(choice, rooms, pasted)
   // A save or delete that tells the guests, while it waits for a yes
   const [asking, setAsking] = useState<'save' | 'delete' | null>(null)
   // What had the focus when the question came, which gets it back after
@@ -1053,9 +1143,18 @@ function EventDialog({
   const save = (told: boolean) => {
     const guests = withTyped()
     if (!guests) return
+    if (meeting === undefined) {
+      setError(
+        choice === 'paste'
+          ? 'Paste a meeting link that starts with https://, as the meeting app gives it.'
+          : 'The Video meeting picked is gone. Pick another.'
+      )
+      return
+    }
     const next = {
       ...f,
       guests,
+      meeting,
       // Kept once set, so that guests taken off can be told
       organizer:
         f.organizer || (ours && guests.length > 0 ? address.toLowerCase() : ''),
@@ -1278,6 +1377,59 @@ function EventDialog({
               )}
             </div>
           )}
+          {!f.readOnly && (
+            <label>
+              Video meeting
+              <select
+                aria-label="Video meeting"
+                value={choice}
+                onChange={(e) => {
+                  picked.current = true
+                  setChoice(e.target.value as Choice)
+                }}
+              >
+                {rooms?.openchat && (
+                  <option value="direct">Direct chat with me</option>
+                )}
+                {rooms &&
+                  (
+                    [
+                      ['Everyone’s rooms', rooms.deployment],
+                      ['This mailbox’s rooms', rooms.mailbox],
+                    ] as const
+                  ).map(
+                    ([label, list]) =>
+                      list.length > 0 && (
+                        <optgroup key={label} label={label}>
+                          {list.map((r) => (
+                            <option key={String(r.id)} value={roomChoice(r)}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )
+                  )}
+                <option value="paste">Paste a link…</option>
+                <option value="none">None</option>
+              </select>
+            </label>
+          )}
+          {!f.readOnly && choice === 'paste' && (
+            <label>
+              Meeting link
+              <input
+                aria-label="Meeting link"
+                inputMode="url"
+                placeholder="https://…"
+                value={pasted}
+                onChange={(e) => {
+                  // A link typed is a choice: rooms that load after keep it
+                  picked.current = true
+                  setPasted(e.target.value)
+                }}
+              />
+            </label>
+          )}
           <label>
             Where
             <input
@@ -1295,6 +1447,19 @@ function EventDialog({
             />
           </label>
         </fieldset>
+        {meeting && (
+          <JoinMeeting
+            link={meeting.link}
+            // The organizer of a direct-chat meeting: its link opens a chat
+            // with themselves. Another member's, or one pasted, opens a chat
+            // with someone else
+            organizing={
+              !f.invitation &&
+              !!rooms?.openchat &&
+              meeting.link === directLink(rooms.openchat)
+            }
+          />
+        )}
         {asking && (
           <Confirm
             question={question}
@@ -1536,6 +1701,219 @@ function SubscribeDialog({
             onConfirm={() => run(asking)}
             onCancel={() => setAsking(null)}
           />
+        )}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </Dialog>
+  )
+}
+
+// An event's video meeting: Join opens its link in a new tab, which gets no
+// hold on this page and is not told where it came from
+function JoinMeeting({
+  link,
+  organizing,
+}: {
+  link: string
+  organizing: boolean
+}) {
+  const host = hostOf(link)
+  const chat = host === 'oc.app'
+  return (
+    <div className="meeting-join">
+      <IconButton
+        variant="primary"
+        label={`Join on ${host}`}
+        icon="video"
+        onClick={() => window.open(link, '_blank', 'noopener,noreferrer')}
+      />
+      <p className="hint">
+        {organizing
+          ? 'A direct chat with you: at meeting time, open your chat with the guest in OpenChat and press Start.'
+          : chat
+            ? `Opens ${host}. Open the chat, then press Start or Join.`
+            : `Opens ${host}.`}
+      </p>
+    </div>
+  )
+}
+
+// A preset as the select names it, kind:room
+const presetValue = (rooms: MeetingRooms) =>
+  `${rooms.preset.kind}:${rooms.preset.kind === 3n ? rooms.preset.room : 0n}`
+
+// The meeting rooms of a mailbox's events: the member's own OpenChat user id,
+// for a direct chat, the mailbox's rooms, which its members share, the room
+// its new events start with, and the deployment's rooms, which only an admin
+// changes
+function MeetingRoomsDialog({
+  backend,
+  address,
+  rooms,
+  error: loadError,
+  reload,
+  setOpenchat,
+  onClose,
+}: {
+  backend: Mailbox
+  address: string
+  rooms: MeetingRooms | null
+  error: string
+  reload: () => Promise<void>
+  setOpenchat: (id: string) => Promise<void>
+  onClose: () => void
+}) {
+  const [typed, setTyped] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  // A room's change in the editor, with the rooms read again after it
+  const [editorBusy, setEditorBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState('')
+  const openchat = typed ?? rooms?.openchat ?? ''
+
+  const run = async (change: () => Promise<unknown>, done: string) => {
+    setBusy(true)
+    setSaved('')
+    let ok = false
+    await attempt(async () => {
+      await change()
+      ok = true
+    }, setError)
+    if (ok) {
+      setError('')
+      setSaved(done)
+    }
+    // Busy until the rooms are read again: the dialog closes on what is stored
+    await reload()
+    setBusy(false)
+  }
+
+  const saveOpenchat = (e: FormEvent) => {
+    e.preventDefault()
+    const id = openchat.trim() ? openchatIdOf(openchat) : ''
+    if (id === null) {
+      setError(
+        'An OpenChat user id looks like abcde-fghij-klmno-pqrst-cai. Copy it, or your profile link, from your profile in OpenChat.'
+      )
+      return
+    }
+    run(
+      async () => {
+        await setOpenchat(id)
+        setTyped(null)
+      },
+      id
+        ? 'Your OpenChat user id is saved.'
+        : 'Your OpenChat user id is removed.'
+    )
+  }
+
+  return (
+    <Dialog
+      label="Meeting rooms"
+      title="Meeting rooms"
+      busy={busy || editorBusy}
+      onClose={onClose}
+    >
+      <div className="compose-body share">
+        <p>
+          An event’s Video meeting links to an OpenChat chat, its meeting room.
+          The invitation carries the link. At meeting time, someone opens the
+          chat and presses Start, and the others press Join. Each guest needs an
+          OpenChat account, and to be a member of the chat.
+        </p>
+        {loadError && (
+          <p className="error" role="alert">
+            {loadError}
+          </p>
+        )}
+        <h3 className="share-settings">Direct chat with me</h3>
+        <form className="share-link" onSubmit={saveOpenchat}>
+          <input
+            aria-label="OpenChat user id"
+            placeholder="Your OpenChat user id or profile link"
+            value={openchat}
+            disabled={rooms === null || busy || editorBusy}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+          <IconButton
+            type="submit"
+            variant="primary"
+            label="Save OpenChat user id"
+            icon="check"
+            disabled={rooms === null || busy || editorBusy}
+          />
+        </form>
+        <p className="hint">
+          For meetings of two, in all your mailboxes: the invitation opens the
+          guest’s direct chat with you. In OpenChat, your profile shows your
+          user id.
+        </p>
+        <h3 className="share-settings">Rooms of {address}</h3>
+        <p className="hint">
+          Every member of {address} can pick and change them. A room is a
+          private group or channel: a public one allows only broadcast calls.
+        </p>
+        <RoomEditor
+          label={`Rooms of ${address}`}
+          rooms={rooms && rooms.mailbox}
+          failed={loadError !== ''}
+          put={(room) => backend.mail_meeting_room_put(room)}
+          remove={(id) => backend.mail_meeting_room_delete(id)}
+          onChanged={reload}
+          onBusy={setEditorBusy}
+        />
+        <h3 className="share-settings">Everyone’s rooms</h3>
+        {rooms === null ? null : rooms.deployment.length > 0 ? (
+          <ul className="room-list" aria-label="Everyone’s rooms">
+            {rooms.deployment.map((r) => (
+              <li key={String(r.id)}>
+                <span className="room-name">{r.name}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="hint">None.</p>
+        )}
+        <p className="hint">The admin sets these up, for every mailbox.</p>
+        {rooms && (
+          <label>
+            New events start with
+            <select
+              aria-label="New events start with"
+              value={presetValue(rooms)}
+              disabled={busy || editorBusy}
+              onChange={(e) => {
+                const [kind, room] = e.target.value.split(':').map(BigInt)
+                run(
+                  () => backend.mail_meeting_preset_set({ kind, room }),
+                  'New events start with that.'
+                )
+              }}
+            >
+              <option value="0:0">
+                {rooms.deployment.length > 0
+                  ? `The first of everyone’s rooms (${rooms.deployment[0].name})`
+                  : 'None, until the admin sets up a room'}
+              </option>
+              <option value="2:0">Each member’s direct chat</option>
+              {roomsOf(rooms).map((r) => (
+                <option key={String(r.id)} value={`3:${r.id}`}>
+                  {r.name}
+                </option>
+              ))}
+              <option value="1:0">None</option>
+            </select>
+          </label>
+        )}
+        {saved && (
+          <p className="hint" role="status">
+            {saved}
+          </p>
         )}
         {error && (
           <p className="error" role="alert">

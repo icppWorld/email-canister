@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test'
 import {
   ADMIN,
   answer,
+  asAlice,
   backend,
   callsTo,
   deliver,
@@ -515,4 +516,37 @@ test('an address in use the panel does not know of is not shared by mistake', as
   ).toBeVisible()
   expect(backend('admin_list_entries')).not.toContain(member)
   await context.close()
+})
+
+test("the admin's meeting rooms show for every member, who cannot change them", async ({
+  browser,
+}) => {
+  const link = 'https://oc.app/group/ryjl3-tyaaa-aaaaa-aaaba-cai'
+  const admin = await signedIn(browser, ADMIN)
+  const list = admin.page.getByRole('list', {
+    name: 'Everyone’s meeting rooms',
+  })
+  await admin.page.getByRole('button', { name: 'Add room' }).click()
+  await admin.page.getByLabel('Room name').fill('Team')
+  await admin.page.getByLabel('Room link').fill(`${link}?code=77`)
+  await admin.page.getByRole('button', { name: 'Save room' }).click()
+  await expect(list).toContainText('Team')
+  await expect(list).toContainText('members only')
+  await admin.context.close()
+
+  // Members only: stored without the invite code, and in alice's list
+  const alice = await asAlice()
+  const rooms = await alice.mail_meeting_rooms('alice')
+  expect(rooms.deployment.map((r) => [r.name, r.link])).toEqual([
+    ['Team', link],
+  ])
+  // which she cannot change, nor delete
+  const id = rooms.deployment[0].id
+  await expect(
+    alice.mail_meeting_room_put('alice', { id, name: 'Mine', link })
+  ).rejects.toThrow('no such room')
+  await expect(alice.mail_meeting_room_delete('alice', id)).rejects.toThrow(
+    'no such room'
+  )
+  expect(backend('admin_meeting_rooms')).toContain('"Team"')
 })

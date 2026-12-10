@@ -1026,13 +1026,14 @@ export function App() {
             refresh={refresh}
           />
         )}
-        {current === 'calendar' && box && shown && (
+        {current === 'calendar' && box && backend && shown && (
           <Suspense fallback={<p className="hint">Loading the calendar…</p>}>
             <Calendar
               key={local}
               backend={box}
               address={shown.address}
               refresh={refresh}
+              setOpenchat={(id) => backend.mail_openchat_set(id)}
             />
           </Suspense>
         )}

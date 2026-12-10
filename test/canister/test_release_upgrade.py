@@ -5,19 +5,20 @@ upgraded to this build.
 From v0.5.0, this build takes control.db to its schema, and its pump takes each
 mailbox file to its schema, 11. The mail, its folders and flags, and the blocks stay,
 the pump cleans out expired mail with the upgraded registry, the mailbox
-gains a calendar, and a member can set a background, a theme and swipe
-actions.
+gains a calendar, and a member can set a background, a theme, swipe
+actions and meeting rooms.
 
 From v0.25.0, the last final release with a backend of its own, the mailbox
-files are at this build's schema, 11, and control.db at its version, 7,
-already. The mail, the calendar and its secret address stay, and so do an
-accepted invitation and the organizer an answer goes to, which its sender's
-update still finds, a cancelled invitation's event, which stays deleted, a
-guest's answer, which an answer to a later version follows, a member's
-background, theme and swipe actions, which they can then change, the windows a
-member set and the mail a member keeps for ever, which the first cleanup after
-the upgrade leaves in the Inbox while it moves the rest of the old Inbox mail
-to Trash.
+files are at this build's schema, 11, already, and control.db at version 7,
+which this build takes to 8, for the meeting rooms. The mail, the calendar and
+its secret address stay, and so do an accepted invitation and the organizer an
+answer goes to, which its sender's update still finds, a cancelled invitation's
+event, which stays deleted, a guest's answer, which an answer to a later
+version follows, a member's background, theme and swipe actions, which they
+can then change, the meeting rooms, which start empty, the windows a member
+set and the mail a member keeps for ever, which the first cleanup after the
+upgrade leaves in the Inbox while it moves the rest of the old Inbox mail to
+Trash.
 
 An invitation that an aligned DKIM signature keys by its From domain stores
 that domain where an envelope's goes. Such an invitation is not made or
@@ -96,6 +97,26 @@ LAST_RELEASE = (
     "71fd3d4123273b99a1d336315cf7630945aa00786bbca2537d3c2fff385be935",
 )
 REPO = "icppWorld/email-canister"
+
+GROUP = "https://oc.app/group/ryjl3-tyaaa-aaaaa-aaaba-cai"
+OPENCHAT_USER = "3skqk-iqaaa-aaaaf-aaa3q-cai"
+
+
+def check_meeting_rooms() -> None:
+    """control.db's version 8, which the releases lack: no rooms and no preset at
+    first, then a room of the deployment's and one of the mailbox's, and the
+    member's own OpenChat user id"""
+    rooms = mail("mail_meeting_rooms", "alice", "()", USER_A)
+    assert number(rooms, "kind") == 0 and 'openchat = ""' in rooms
+    assert "oc.app" not in rooms
+    room = f'(record {{ id = 0 : nat64; name = "Team"; link = "{GROUP}" }})'
+    assert re.search(r"\(\d[\d_]* : nat64\)", call("admin_meeting_room_put", room))
+    room = room.replace('"Team"', '"Box"')
+    added = mail("mail_meeting_room_put", "alice", room, USER_A)
+    assert re.search(r"\(\d[\d_]* : nat64\)", added)
+    assert call("mail_openchat_set", f'("{OPENCHAT_USER}")', USER_A) == "()"
+    rooms = mail("mail_meeting_rooms", "alice", "()", USER_A)
+    assert '"Team"' in rooms and '"Box"' in rooms and OPENCHAT_USER in rooms
 
 
 def download(folder: Path, release: Tuple[str, str]) -> Path:
@@ -232,6 +253,7 @@ def test__an_upgrade_from_the_schema_release_keeps_the_mail(
     )
     swipes = call("mail_swipes", "()", USER_A)
     assert (number(swipes, "left"), number(swipes, "right")) == (2, 4)
+    check_meeting_rooms()
 
     # control.db's version 2: new mail finds the mail past its 30 days in
     # Trash, and has the pump delete it. The block still holds.
@@ -357,6 +379,7 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     )
     swipes = call("mail_swipes", "()", USER_A)
     assert (number(swipes, "left"), number(swipes, "right")) == (3, 0)
+    check_meeting_rooms()
     assert re.search(r"inbox_days = 7 :", mail("mail_retention", "alice", "()", USER_A))
     # Past the member's 7 days, not the default 30: the kept mail stays, the
     # rest moves to Trash
