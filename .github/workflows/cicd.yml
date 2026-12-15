@@ -39,7 +39,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
-  ICP_CLI_VERSION: "1.8.0"
+  ICP_CLI_VERSION: "1.11.0"
   DIDC_VERSION: "0.6.2"
   DIDC_SHA256: "9990d2646a2b023df50c8765fd34e43951ba947303d3ce9d06590b2d58e89469"
   # The library folders the Makefile builds, cached between runs

@@ -28,7 +28,7 @@ test('a user signs in through the local Internet Identity', async ({
   expect(
     await page.evaluate(() => sessionStorage.getItem('opened-with'))
   ).toMatch(/\bwidth=\d+\b.*\bheight=\d+\b/)
-  // The screens of the Internet Identity that icp-cli 1.8.0 serves. The local
+  // The screens of the Internet Identity that icp-cli 1.11.0 serves. The local
   // Internet Identity asks for a seed index in place of a passkey.
   // An index can create only one identity on a network, so each run takes
   // its own.
