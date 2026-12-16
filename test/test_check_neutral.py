@@ -1,6 +1,6 @@
 """The neutral check lets the repository's own address and the webmail's default
-look through, and still finds its owner's name anywhere else: scripts/check-neutral.sh, with a denylist that
-holds only that name.
+look through, and still finds its owner's name anywhere else:
+scripts/check-neutral.sh, with a denylist that holds only that name.
 
 $ pytest test/test_check_neutral.py
 """
