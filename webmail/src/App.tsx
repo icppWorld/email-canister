@@ -478,8 +478,11 @@ export function App() {
   const [toastHeld, setToastHeld] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
-  // Whose sign-in ended while the page was open, so only they get the draft back
-  const [endedFor, setEndedFor] = useState<string | null>(null)
+  // The sign-in ended while the page was open, which the sign-in page says
+  const [ended, setEnded] = useState(false)
+  // Whose mailbox was shown last, until they sign out: only they get the
+  // draft back
+  const owner = useRef<string | null>(null)
   // How many sign-ins were begun
   const signIns = useRef(0)
   // A reply for an earlier sign-in must not replace this one's mailboxes
@@ -541,7 +544,20 @@ export function App() {
   const open = useCallback(async (identity: Identity) => {
     const api = createBackend(identity)
     latestBackend.current = api
-    setMe(await api.mail_me())
+    const reply = await api.mail_me()
+    // Not over a sign-out or a later sign-in
+    if (api !== latestBackend.current) return
+    // With the mailbox, so that no order of sign-ins shows one person's draft
+    // to another
+    const who = reply.principal.toText()
+    if (owner.current !== null && owner.current !== who) {
+      setDraft(null)
+      setSelected(null)
+      setView('inbox')
+    }
+    owner.current = who
+    setEnded(false)
+    setMe(reply)
     setBackend(api)
   }, [])
 
@@ -664,7 +680,7 @@ export function App() {
     return session.watch(() => {
       // A sign-out closed the session before it ended the sign-in
       if (!latestBackend.current) return
-      setEndedFor(principal)
+      setEnded(true)
       closeSession()
     })
   }, [session, principal])
@@ -694,14 +710,7 @@ export function App() {
     signIns.current++
     try {
       setError('')
-      const identity = await session.signIn()
-      if (endedFor !== null && identity.getPrincipal().toText() !== endedFor) {
-        setDraft(null)
-        setSelected(null)
-        setView('inbox')
-      }
-      await open(identity)
-      setEndedFor(null)
+      await open(await session.signIn())
     } catch (e) {
       setError(errorText(e))
     }
@@ -712,8 +721,9 @@ export function App() {
     resetTheme()
     // First, as ending the sign-in at Internet Identity can be slow or fail
     closeSession()
+    owner.current = null
     setDraft(null)
-    setEndedFor(null)
+    setEnded(false)
     setSelected(null)
     setView('inbox')
     setError('')
@@ -732,7 +742,7 @@ export function App() {
       <SignIn
         onSignIn={signIn}
         error={error}
-        ended={endedFor !== null}
+        ended={ended}
         keptDraft={draft !== null}
       />
     )

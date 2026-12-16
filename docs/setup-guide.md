@@ -125,7 +125,7 @@ Then check the module hash with `check.sh`, as step 8 does. If anything is wrong
 
 Deploy the webmail again too, with both commands of step 4 and the same options as before: until then it stays at the earlier release. When the upgrade notes say that the bridge changed, update it as step 5 does.
 
-Once the upgrade is good, delete the snapshot, which costs cycles as long as it is kept. The first command prints its id:
+Once the upgrade is good, delete the snapshot if you made one, as it costs cycles as long as it is kept. The first command prints its id:
 
 ```bash
 icp canister snapshot list email-canister --environment ic
