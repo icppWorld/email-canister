@@ -96,7 +96,7 @@ test('a user signs in through the local Internet Identity', async ({
 })
 
 // The prompt blocks the pop-up's page while it is open, so that page answers
-// no heartbeat: the sign-in must outlast the time a person takes
+// no heartbeat; the library gives up after 10 seconds without one
 test('a user who answers the prompt after 5 seconds signs in', async ({
   page,
 }) => {
@@ -106,16 +106,53 @@ test('a user who answers the prompt after 5 seconds signs in', async ({
   ).toBeVisible()
 })
 
+// A page in Internet Identity's place: it answers the heartbeat, and a sign-in
+// with `error`, or never without one
+const standIn = (page: Page, error?: string) =>
+  page.context().route('**/authorize*', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<script>
+        const error = ${JSON.stringify(error ?? null)}
+        addEventListener('message', ({ data, source, origin }) => {
+          const reply = (answer) =>
+            source.postMessage({ jsonrpc: '2.0', id: data.id, ...answer }, origin)
+          if (data.method === 'icrc29_status') {
+            reply({ result: 'ready' })
+            return
+          }
+          document.title = 'asked'
+          if (error) reply({ error: { code: 1000, message: error } })
+        })
+      </script>`,
+    })
+  )
+
 test('a sign-in window closed early says so, and to try again', async ({
   page,
 }) => {
+  await standIn(page)
   const ii = await openSignIn(page)
-  await expect(
-    ii.getByRole('button', { name: 'Create', exact: true })
-  ).toBeVisible()
+  await expect(ii).toHaveTitle('asked')
   await ii.close()
   await expect(signInAlert(page)).toHaveText(
     'Sign-in was closed before it finished. Try again.'
+  )
+})
+
+test('a sign-in window that never answered says to check the connection', async ({
+  page,
+}) => {
+  await page
+    .context()
+    .route('**/authorize*', (route) =>
+      route.fulfill({ contentType: 'text/html', body: 'no answer' })
+    )
+  const ii = await openSignIn(page)
+  await expect(ii.getByText('no answer')).toBeVisible()
+  await ii.close()
+  await expect(signInAlert(page)).toHaveText(
+    'The sign-in window closed before Internet Identity answered. Check your connection, then try again.'
   )
 })
 
@@ -134,24 +171,8 @@ test('a blocked sign-in window says to allow pop-ups', async ({ page }) => {
 
 test('an error of Internet Identity shows with what to do about it', async ({
   page,
-  context,
 }) => {
-  // A page in Internet Identity's place that refuses every sign-in
-  await context.route('**/authorize*', (route) =>
-    route.fulfill({
-      contentType: 'text/html',
-      body: `<script>
-        addEventListener('message', ({ data, source, origin }) => {
-          const { id, method } = data
-          const answer =
-            method === 'icrc29_status'
-              ? { result: 'ready' }
-              : { error: { code: 1000, message: 'No such origin' } }
-          source.postMessage({ jsonrpc: '2.0', id, ...answer }, origin)
-        })
-      </script>`,
-    })
-  )
+  await standIn(page, 'No such origin')
   await openSignIn(page)
   await expect(signInAlert(page)).toHaveText(
     'Sign-in did not finish. Try again. If it keeps failing, send your administrator this: No such origin'

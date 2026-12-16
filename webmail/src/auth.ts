@@ -31,19 +31,33 @@ function localIdentityProvider() {
   }
 }
 
-// The code the sign-in library gives an error of the pop-up or its connection
-const TRANSPORT_ERROR = 4000
+// What to do about each failure the sign-in library names by these texts. The
+// second also ends a sign-in that another tab took over, or whose window did
+// not answer for 10 seconds
+const SIGN_IN_ERRORS = new Map([
+  [
+    'Signer window could not be opened',
+    'Your browser blocked the sign-in window. Allow pop-ups for this page, then try again.',
+  ],
+  [
+    'Channel was closed before a response was received',
+    'Sign-in was closed before it finished. Try again.',
+  ],
+  [
+    'Communication channel could not be established within a reasonable time',
+    'The sign-in window closed before Internet Identity answered. Check your connection, then try again.',
+  ],
+])
 
-// What to do about a sign-in that failed, in place of the library's own text
 function signInErrorText(error: unknown): string {
   if (expiryRefused(error)) return errorText(error)
   if (error instanceof SupersededError)
     return 'Another sign-in or sign-out in this browser took over. Try again.'
-  if ((error as { code?: unknown } | null)?.code !== TRANSPORT_ERROR)
-    return `Sign-in did not finish. Try again. If it keeps failing, send your administrator this: ${errorText(error)}`
-  return (error as Error).message === 'Signer window could not be opened'
-    ? 'Your browser blocked the sign-in window. Allow pop-ups for this page, then try again.'
-    : 'Sign-in was closed before it finished. Try again.'
+  const text = errorText(error)
+  return (
+    SIGN_IN_ERRORS.get(text) ??
+    `Sign-in did not finish. Try again. If it keeps failing, send your administrator this: ${text}`
+  )
 }
 
 function realSession(): Session {
