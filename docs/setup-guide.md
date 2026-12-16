@@ -12,13 +12,13 @@ my-domain-mail/
   .icp/data/mappings/      the canister ids, committed
 ```
 
-Run every command of this guide in that folder. `example.com` stands for your domain in all of them.
+Run every command of this guide in that folder, unless it says otherwise. `example.com` stands for your domain in all of them.
 
 ## Before you start
 
 You need:
 
-- **The tools**: the [`icp` command line](https://cli.internetcomputer.org/), Node.js 20 or later and, for the checks, `curl` and `dig`. No compiler.
+- **The tools**: the [`icp` command line](https://cli.internetcomputer.org/), Node.js 20 or later, `git` and, for the checks, `curl` and `dig`. No compiler.
 - **A domain** whose DNS records you can change, MX records included.
 - **A Caffeine app on that domain, to send mail.** Receiving works without one, and you can add it later. The app needs your own code in its backend, a custom domain and email sending: check that your plan has all three on [Caffeine's pricing page](https://caffeine.ai/pricing).
 - **An identity** for `icp`, which then controls the canisters. Without one, `icp` uses `anonymous`, which cannot deploy:
@@ -28,7 +28,7 @@ You need:
   icp identity default my-domain-mail
   ```
 
-  The first command prints a seed phrase. Keep it somewhere safe and offline: without this identity you cannot upgrade or repair the canisters, and whoever has the phrase can take them over, with all mail. The second makes it the identity of every `icp` command on this computer. To keep another default, add `--identity my-domain-mail` to each `icp canister`, `icp cycles` and `icp deploy` command instead.
+  The first command prints a seed phrase. Keep it somewhere safe and offline: without this identity you cannot upgrade or repair the canisters, and whoever has the phrase can take them over, with all mail. The second makes it the identity of every `icp` command on this computer. To keep another default, add `--identity my-domain-mail` to each `icp` command instead, all but `icp build`.
 - **Cycles**, which pay for the canisters: about 4T for the backend and the webmail, and 1T more for the domain canister, if you need it (step 6). `icp` puts 2T into each canister it creates unless `--cycles` says otherwise, and the IC takes 0.5T of that as its [creation fee](https://docs.internetcomputer.org/references/cycle-costs/). 6T covers all three, with some left to top up. Buy them with a card:
 
   ```bash
@@ -40,7 +40,16 @@ You need:
 
 ## 1. Vendor a release
 
-Download `email-canister_vX.Y.Z.zip` from the [release page](https://github.com/onicai/email-canister/releases). It holds one folder, `email-canister_vX.Y.Z/`; unpack that folder as `vendor/email-canister`, then check the wasm against the hash in the release title:
+Create the folder, and keep in git only what the deployment cannot make again:
+
+```bash
+mkdir my-domain-mail
+cd my-domain-mail
+git init
+printf '%s\n' build/ '*.wasm' '*.zip' .icp/cache/ > .gitignore
+```
+
+Download `email-canister_vX.Y.Z.zip` from the [release page](https://github.com/onicai/email-canister/releases) into it. The zip holds one folder, `email-canister_vX.Y.Z/`; unpack that folder as `vendor/email-canister`, then check the wasm against the hash in the release title:
 
 ```bash
 rm -rf vendor/email-canister
@@ -51,11 +60,11 @@ sha256sum vendor/email-canister/build/email-canister.wasm
 cat vendor/email-canister/build/email-canister.wasm.sha256
 ```
 
-To check it independently, rebuild the release's commit with `make docker-build-base docker-build` and compare `out/email-canister.wasm.sha256`.
+To check it independently, clone the email-canister repository elsewhere, check out the release's tag, run `make docker-build-base docker-build` there, which needs Docker, and compare `out/email-canister.wasm.sha256`.
 
 ## 2. Declare the canisters
 
-`icp.yaml` installs the release's wasm as it is, pinned to its hash, and serves the configured webmail from `build/webmail`:
+Create `icp.yaml` as below. It installs the release's wasm as it is, pinned to its hash, which the last command of step 1 printed, and serves the configured webmail from `build/webmail`:
 
 ```yaml
 canisters:
@@ -83,7 +92,7 @@ icp canister status email-canister --id-only --environment ic
 icp canister status webmail --id-only --environment ic
 ```
 
-The last two commands print the `<backend id>` and the `<webmail id>` that the later steps ask for. Do not put the backend on a Cloud Engine subnet, where [sending is untested and would probably fail](design.md#known-limits).
+The third command prints the `<backend id>` and the last one the `<webmail id>`. Note them down: the later steps ask for them. Do not put the backend on a Cloud Engine subnet, where [sending is untested and would probably fail](design.md#known-limits).
 
 Commit `.icp/data/mappings/` so every later deploy reaches the same ones. The webmail's URL, `https://<webmail id>.icp0.io`, becomes the sign-in origin. Fix it before anyone signs in: Internet Identity gives each user a different principal per origin, so changing it later locks every user out of their mailbox.
 
@@ -92,6 +101,10 @@ Commit `.icp/data/mappings/` so every later deploy reaches the same ones. The we
 ```bash
 icp deploy email-canister --environment ic
 ```
+
+### Upgrading
+
+Skip this on a first install: go on with step 4.
 
 To upgrade later, vendor the new release and update the pin, then run these commands, each only once the one before it succeeded:
 
@@ -106,7 +119,7 @@ icp canister start email-canister --environment ic
 - `icp build` checks the vendored wasm against the pin. `icp canister install` installs what the last build made: without this build it puts the previous release's wasm back and still reports success, or it fails while the canister is stopped.
 - The canister is stopped because a snapshot is only safe to restore when no call is in flight, and the upgrade needs it stopped too. If the stop, the snapshot or the install fails, start it again with the last command before looking for the cause: until then it takes no mail.
 
-Then check the module hash with `scripts/check.sh`. If anything is wrong, stop the canister, restore the snapshot and start the canister again.
+Then check the module hash with `check.sh`, as step 8 does. If anything is wrong, stop the canister, restore the snapshot and start the canister again.
 
 Read the release notes' upgrade notes before upgrading.
 
@@ -198,13 +211,13 @@ vendor/email-canister/scripts/configure.sh --backend <backend id> --domain examp
   --bridge <bridge id> --identity my-domain-mail
 ```
 
-`<bridge id>` is the `backend_canister_id` of step 5. Without a Caffeine app, set the domain alone, and run the command above once you have the app:
+The last call prints the settings as they now are. `<bridge id>` is the `backend_canister_id` of step 5. Without a Caffeine app, set the domain alone, and run the command above once you have the app:
 
 ```bash
 icp canister call email-canister admin_set_domain '("example.com")' --environment ic
 ```
 
-Until then the webmail refuses to send, and receives as usual.
+It prints `()`. Until then the webmail refuses to send, and receives as usual.
 
 ### Make yourself the administrator
 
@@ -223,11 +236,11 @@ This Internet Identity can now reinstall or delete the backend with all its mail
 
 ### Create the mailboxes
 
-Each mailbox is created with its first member, by the ID that person's "Not activated yet" page shows. For your own mailbox:
+Each mailbox is created with its first member, by the ID that person's "Not activated yet" page shows. The Admin page calls it their User ID. For your own mailbox:
 
-1. Sign out of the webmail, and sign in with a second Internet Identity, the one you will read mail with.
+1. Sign out of the webmail, in the account menu at the bottom of the navigation, and sign in with a second Internet Identity, the one you will read mail with. Internet Identity offers the identity used last: switch to the other one, or add it, instead of continuing. Give the two names you can tell apart.
 2. Copy the ID its "Not activated yet" page shows, and sign out.
-3. Sign in as the administrator again, and create the mailbox in the Admin page with that ID.
+3. Sign in as the administrator again, and create the mailbox in the Admin page, under New mailbox: the part of the address before the @, and that ID.
 4. Sign in with the second Internet Identity: the mailbox opens.
 
 Everyone else signs in once and sends you the ID their page shows. Add more members to a mailbox to share it; "How people get their mail" in the Admin page walks through both.
