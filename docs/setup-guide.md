@@ -49,7 +49,7 @@ canisters:
         dir: build/webmail
 ```
 
-Create both canisters on the IC once (a domain registered elsewhere adds a third in step 6), and commit `.icp/data/mappings/` so every later deploy reaches the same ones. The webmail's URL, `https://<webmail id>.icp0.io`, becomes the sign-in origin. Fix it before anyone signs in: Internet Identity gives each user a different principal per origin, so changing it later locks every user out of their mailbox.
+Create both canisters on the IC once (a domain registered elsewhere adds a third in step 6). Do not put the backend on a Cloud Engine subnet, where [sending is untested and would probably fail](design.md#known-limits). Commit `.icp/data/mappings/` so every later deploy reaches the same ones. The webmail's URL, `https://<webmail id>.icp0.io`, becomes the sign-in origin. Fix it before anyone signs in: Internet Identity gives each user a different principal per origin, so changing it later locks every user out of their mailbox.
 
 ## 3. Deploy the backend
 

@@ -13,10 +13,11 @@ on:
 permissions:
   contents: read
 
-# While the project is alpha, every release is a prerelease with "(alpha)" in
-# its name. Set this to "" once it is not.
+# Empty in production. A word here, such as beta, goes into every release's
+# name, in parentheses, and makes every release a prerelease. A release
+# candidate is a prerelease either way.
 env:
-  STAGE: alpha
+  STAGE: ""
 
 # One release at a time; a second dispatch waits instead of racing the first
 concurrency:
