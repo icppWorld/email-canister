@@ -148,7 +148,8 @@ static int vfs_open(sqlite3_vfs *vfs, const char *path, sqlite3_file *file,
 static int vfs_delete(sqlite3_vfs *vfs, const char *path, int sync_dir) {
   (void)vfs;
   (void)sync_dir;
-  return unlink(path) == 0 ? SQLITE_OK : SQLITE_IOERR_DELETE_NOENT;
+  if (unlink(path) == 0) return SQLITE_OK;
+  return errno == ENOENT ? SQLITE_IOERR_DELETE_NOENT : SQLITE_IOERR_DELETE;
 }
 
 static int vfs_access(sqlite3_vfs *vfs, const char *path, int flags,

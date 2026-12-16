@@ -40,4 +40,13 @@ void test_vfs() {
     check(test, code == SQLITE_IOERR_ACCESS,
           "the result code is " + std::to_string(code));
   }
+  {
+    const std::string test = "SQLite is told whether a delete found the file";
+    sqlite3_vfs *vfs = sqlite3_vfs_find("canister");
+    check(test, vfs->xDelete(vfs, "no-file", 0) == SQLITE_IOERR_DELETE_NOENT,
+          "a missing file is not reported as missing");
+    // unlink refuses a directory, which is still there
+    check(test, vfs->xDelete(vfs, "m", 0) == SQLITE_IOERR_DELETE,
+          "a file that cannot be deleted is reported as missing");
+  }
 }

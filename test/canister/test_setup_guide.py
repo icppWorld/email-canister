@@ -45,13 +45,20 @@ def upgrade_commands() -> List[List[str]]:
     guide = (ROOT / "docs" / "setup-guide.md").read_text(encoding="utf-8")
     block = re.search(r"^To upgrade later.*?```bash\n(.*?)```", guide, re.M | re.S)
     assert block, "no upgrade commands in the setup guide"
-    commands = block.group(1).replace("--environment ic", "--environment local")
-    return [shlex.split(line) for line in commands.splitlines()]
+    commands = block.group(1).splitlines()
+    # One without it would reach the local network, not the IC
+    assert all(line.endswith(" --environment ic") for line in commands), commands
+    return [shlex.split(line.replace(" ic", " local")) for line in commands]
 
 
 def run(folder: Path, *command: str) -> str:
     done = subprocess.run(
-        command, cwd=folder, capture_output=True, text=True, check=False
+        command,
+        cwd=folder,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=300,
     )
     assert done.returncode == 0, f"{command}: {done.stdout}{done.stderr}"
     return done.stdout
@@ -70,9 +77,11 @@ def vendor(folder: Path, release: int) -> str:
 @pytest.fixture(name="deployment")
 def deployment_fixture(tmp_path: Path) -> Iterator[Path]:
     vendor(tmp_path, 1)
-    run(tmp_path, "icp", "network", "start", "-d")
-    yield tmp_path
-    run(tmp_path, "icp", "network", "stop")
+    try:
+        run(tmp_path, "icp", "network", "start", "-d")
+        yield tmp_path
+    finally:
+        run(tmp_path, "icp", "network", "stop")
 
 
 def test__the_guides_upgrade_installs_the_new_release(

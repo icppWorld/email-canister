@@ -68,7 +68,7 @@ icp canister start email-canister --environment ic
 ```
 
 - `icp build` checks the vendored wasm against the pin. `icp canister install` installs what the last build made: without this build it puts the previous release's wasm back and still reports success, or it fails while the canister is stopped.
-- The canister is stopped because a snapshot is only safe to restore when no call is in flight, and the upgrade needs it stopped too.
+- The canister is stopped because a snapshot is only safe to restore when no call is in flight, and the upgrade needs it stopped too. If the snapshot or the install fails, start it again with the last command before looking for the cause: until then it takes no mail.
 
 Then check the module hash with `scripts/check.sh`. If anything is wrong, stop the canister and restore the snapshot.
 
