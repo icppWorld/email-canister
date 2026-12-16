@@ -44,8 +44,12 @@ const SIGN_IN_ERRORS = new Map([
     'Sign-in was closed before it finished. Try again.',
   ],
   [
+    'Communication channel is closed',
+    'Sign-in was closed before it finished. Try again.',
+  ],
+  [
     'Communication channel could not be established within a reasonable time',
-    'The sign-in window closed before Internet Identity answered. Check your connection, then try again.',
+    'The sign-in window closed before Internet Identity answered. Try again, and check your connection if it keeps happening.',
   ],
 ])
 

@@ -140,6 +140,25 @@ test('a sign-in window closed early says so, and to try again', async ({
   )
 })
 
+test('a sign-in window closed as it first answers says so, and to try again', async ({
+  page,
+}) => {
+  await standIn(page)
+  // Before the library hears that answer, and sends the sign-in
+  await page.addInitScript(() => {
+    const open = window.open.bind(window)
+    window.open = (url, target, features) => {
+      const opened = open(url, target, features)
+      addEventListener('message', () => opened?.close())
+      return opened
+    }
+  })
+  await openSignIn(page)
+  await expect(signInAlert(page)).toHaveText(
+    'Sign-in was closed before it finished. Try again.'
+  )
+})
+
 test('a sign-in window that never answered says to check the connection', async ({
   page,
 }) => {
@@ -152,7 +171,7 @@ test('a sign-in window that never answered says to check the connection', async 
   await expect(ii.getByText('no answer')).toBeVisible()
   await ii.close()
   await expect(signInAlert(page)).toHaveText(
-    'The sign-in window closed before Internet Identity answered. Check your connection, then try again.'
+    'The sign-in window closed before Internet Identity answered. Try again, and check your connection if it keeps happening.'
   )
 })
 
