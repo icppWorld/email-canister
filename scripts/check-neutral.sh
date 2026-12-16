@@ -73,7 +73,7 @@ other_mentions() {
   local line rest own dir brand
   brand="s#(^|[^A-Za-z0-9_./-])$DEFAULT_BRAND([^A-Za-z0-9_-]|\$)#\1\2#g"
   for dir in "${DEFAULT_BRAND_DIRS[@]}"; do
-    [[ "$1" == "$dir"* ]] && brand="s#(^|[^A-Za-z0-9_.-])${OWN_ADDRESS%%/*}([^A-Za-z0-9_.-]|\$)#\1\2#g"
+    [[ "$1" == "$dir"* ]] && brand="s#(^|[^A-Za-z0-9_./-])${OWN_ADDRESS%%/*}([^A-Za-z0-9_./-]|\$)#\1\2#g"
   done
   # A .git or full stops may follow the address; a longer name may not
   own="s#(^|[^A-Za-z0-9_.-])$OWN_ADDRESS(\\.git)?(\\.*([^A-Za-z0-9_.-]|\$))#\\1\\3#g"
