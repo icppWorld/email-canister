@@ -72,4 +72,4 @@ Each release on GitHub is a zip with the backend wasm, built reproducibly in Doc
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Third-party code is listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+MIT, see [LICENSE](LICENSE). It covers the logo files of the webmail's default look (`webmail/brand/default-brand/`), not the rest of the onicai brand or its name. Third-party code is listed in [THIRD_PARTY.md](THIRD_PARTY.md).
