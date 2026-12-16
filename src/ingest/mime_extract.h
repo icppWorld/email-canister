@@ -16,7 +16,9 @@ extern "C" {
 
 typedef struct MimeSummary {
   char *subject;
-  char *sender;            // "Name <address>", or just the address, or empty
+  // "Name <address>", "Name <>" without a usable address, just the address,
+  // or empty
+  char *sender;
   char *sender_address;    // the address alone, or NULL without a usable one
   char *text;              // the readable body, capped for the search index
   char *calendar;          // the first text/calendar part, up to MAX_CALENDAR
