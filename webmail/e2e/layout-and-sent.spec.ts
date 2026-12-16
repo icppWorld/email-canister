@@ -1902,6 +1902,9 @@ const textButtons = (page: Page) =>
     buttons
       .filter(
         (button) =>
+          // A button can leave the page after it is listed and before it is
+          // read here, as a row's Mark read does once its message is opened
+          button.isConnected &&
           // The navigation's items are a menu's; the calendar's events and
           // days are its content, like rows
           !button.closest(
