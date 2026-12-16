@@ -18,7 +18,7 @@ Run every command of this guide in that folder, unless it says otherwise. `examp
 
 You need:
 
-- **The tools**: the [`icp` command line](https://cli.internetcomputer.org/), Node.js 20 or later, `git` and, for the checks, `curl` and `dig`. No compiler.
+- **The tools**: the [`icp` command line](https://cli.internetcomputer.org/), Node.js 20 or later, `git` and, for the checks, `curl`, `dig` and `sha256sum` (`shasum -a 256` on an older Mac). No compiler.
 - **A domain** whose DNS records you can change, MX records included.
 - **A Caffeine app on that domain, to send mail.** Receiving works without one, and you can add it later. The app needs your own code in its backend, a custom domain and email sending: check that your plan has all three on [Caffeine's pricing page](https://caffeine.ai/pricing).
 - **An identity** for `icp`, which then controls the canisters. Without one, `icp` uses `anonymous`, which cannot deploy:
@@ -150,11 +150,15 @@ For a domain bought through Caffeine, leave out `www.`.
 
 Caffeine's email service adds an open-tracking pixel to every message it sends, which reports to the service when a recipient's mail program loads it. That is the service's setting, and a deployment cannot turn it off. Tell your users, if it matters to them.
 
-The SMTP gateway reads `https://<domain>/.well-known/ic-smtp-canister-id` from the bare domain itself, so the bare domain must serve it with your backend's id. For a domain bought through Caffeine, the Caffeine app serves the bare domain: add the file to its site. For a domain registered elsewhere, the domain canister of step 6 serves it.
-
 ## 6. Serve the bare domain
 
-Skip this step if the Caffeine app already serves `https://<domain>/.well-known/ic-smtp-canister-id`, as it does for a domain bought through Caffeine. You need it when Caffeine connected `www.<domain>`, which it always does for a domain registered elsewhere: it sets up `www` with a CNAME, which a bare domain cannot hold, and it rewrites its site's `/.well-known/ic-domains` at every deploy to list only `www.<domain>`. The bare domain then answers nowhere, and the gateway cannot find your backend. You need it without a Caffeine app too.
+The SMTP gateway reads `https://<domain>/.well-known/ic-smtp-canister-id` from the bare domain itself, so the bare domain must serve it with your backend's id, whether you send mail or not.
+
+For a domain bought through Caffeine, the Caffeine app serves the bare domain: add that file to its site, holding your `<backend id>` and nothing else, and skip the rest of this step once `curl -sS https://example.com/.well-known/ic-smtp-canister-id` prints it.
+
+For any other domain, the domain canister of this step serves it. You need it when Caffeine connected `www.<domain>`, which it always does for a domain registered elsewhere: it sets up `www` with a CNAME, which a bare domain cannot hold, and it rewrites its site's `/.well-known/ic-domains` at every deploy to list only `www.<domain>`. The bare domain then answers nowhere, and the gateway cannot find your backend. You need it without a Caffeine app too.
+
+From then on the bare domain shows no website of its own. If it has one today, move that to `www.<domain>` or another host first: the records below take the bare domain away from it.
 
 The domain canister is a small asset canister you control. On the bare domain it serves the backend's id for the gateway, lists the domain for the IC's custom-domain service, and sends browsers to `https://www.<domain>`, keeping the path, query and fragment; a browser without JavaScript goes to the website's home page.
 
@@ -211,7 +215,7 @@ vendor/email-canister/scripts/configure.sh --backend <backend id> --domain examp
   --bridge <bridge id> --identity my-domain-mail
 ```
 
-The last call prints the settings as they now are. `<bridge id>` is the `backend_canister_id` of step 5. Without a Caffeine app, set the domain alone, and run the command above once you have the app:
+The last call prints the settings as they now are. `<bridge id>` is the `backend_canister_id` of step 5. Without a Caffeine app, set the domain alone. Once you have the app, do step 5 and then run the command above:
 
 ```bash
 icp canister call email-canister admin_set_domain '("example.com")' --environment ic
@@ -245,7 +249,7 @@ Each mailbox is created with its first member, by the ID that person's "Not acti
 
 Everyone else signs in once and sends you the ID their page shows. Add more members to a mailbox to share it; "How people get their mail" in the Admin page walks through both.
 
-**A new mailbox does not keep mail for ever.** Inbox mail moves to Trash after 30 days, and is deleted after 30 more. Sent and Spam mail is deleted after 30 days. Any member can change this for the mailbox, before real mail arrives, under Retention in the webmail: each box keeps mail for a number of days, or for ever. A member can also keep a single Inbox or Sent message for ever.
+**A new mailbox does not keep mail for ever.** Inbox mail moves to Trash after 30 days, and is deleted after 30 more. Sent and Spam mail is deleted after 30 days. Any member can change this for the mailbox at any time, under Retention in the webmail: each box keeps mail for a number of days, or for ever. Do it before real mail arrives. A member can also keep a single Inbox or Sent message for ever.
 
 ### Meeting rooms (optional)
 
