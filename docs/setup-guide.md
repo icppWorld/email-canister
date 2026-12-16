@@ -156,9 +156,9 @@ The SMTP gateway reads `https://<domain>/.well-known/ic-smtp-canister-id` from t
 
 For a domain bought through Caffeine, the Caffeine app serves the bare domain: add that file to its site, holding your `<backend id>` and nothing else, and skip the rest of this step once `curl -sS https://example.com/.well-known/ic-smtp-canister-id` prints it.
 
-For any other domain, the domain canister of this step serves it. You need it when Caffeine connected `www.<domain>`, which it always does for a domain registered elsewhere: it sets up `www` with a CNAME, which a bare domain cannot hold, and it rewrites its site's `/.well-known/ic-domains` at every deploy to list only `www.<domain>`. The bare domain then answers nowhere, and the gateway cannot find your backend. You need it without a Caffeine app too.
+For any other domain, with or without a Caffeine app, the domain canister of this step serves it. Caffeine connects only `www.<domain>` for a domain registered elsewhere: it sets up `www` with a CNAME, which a bare domain cannot hold, and it rewrites its site's `/.well-known/ic-domains` at every deploy to list only `www.<domain>`. The bare domain then answers nowhere, and the gateway cannot find your backend.
 
-From then on the bare domain shows no website of its own. If it has one today, move that to `www.<domain>` or another host first: the records below take the bare domain away from it.
+From then on the bare domain shows no website of its own. If it has one today, move that to another host first, as the records below take the bare domain away from it. That host can be `www.<domain>` when no Caffeine app uses it. If `www.<domain>` is a CNAME to the bare domain, give it a record of its own first, or it moves along.
 
 The domain canister is a small asset canister you control. On the bare domain it serves the backend's id for the gateway, lists the domain for the IC's custom-domain service, and sends browsers to `https://www.<domain>`, keeping the path, query and fragment; a browser without JavaScript goes to the website's home page.
 
@@ -215,7 +215,7 @@ vendor/email-canister/scripts/configure.sh --backend <backend id> --domain examp
   --bridge <bridge id> --identity my-domain-mail
 ```
 
-The last call prints the settings as they now are. `<bridge id>` is the `backend_canister_id` of step 5. Without a Caffeine app, set the domain alone. Once you have the app, do step 5 and then run the command above:
+The last call prints the settings as they now are. `<bridge id>` is the `backend_canister_id` of step 5. Without a Caffeine app, set the domain alone. Once you have the app, do step 5 and then run the command above. If the app is also your website and step 6 redirects the bare domain elsewhere, run its `node` command again without `--redirect`, and deploy the domain canister again. For now:
 
 ```bash
 icp canister call email-canister admin_set_domain '("example.com")' --environment ic
@@ -249,7 +249,7 @@ Each mailbox is created with its first member, by the ID that person's "Not acti
 
 Everyone else signs in once and sends you the ID their page shows. Add more members to a mailbox to share it; "How people get their mail" in the Admin page walks through both.
 
-**A new mailbox does not keep mail for ever.** Inbox mail moves to Trash after 30 days, and is deleted after 30 more. Sent and Spam mail is deleted after 30 days. Any member can change this for the mailbox at any time, under Retention in the webmail: each box keeps mail for a number of days, or for ever. Do it before real mail arrives. A member can also keep a single Inbox or Sent message for ever.
+**A new mailbox does not keep mail for ever.** Inbox mail moves to Trash after 30 days, and is deleted after 30 more. Sent and Spam mail is deleted after 30 days. Any member can change this for the mailbox at any time, under Retention in the webmail: each box keeps mail for a number of days, or for ever. Set it before real mail arrives, as deleted mail cannot be brought back. A member can also keep a single Inbox or Sent message for ever.
 
 ### Meeting rooms (optional)
 
