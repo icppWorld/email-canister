@@ -2,8 +2,37 @@
 // `ii: true` serves at id.ai.localhost, on the normal webmail build. The other
 // specs use the e2e build, whose fixed keys skip all of this.
 
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { env, icp } from './local'
+
+async function openSignIn(page: Page): Promise<Page> {
+  await page.goto(env.real_url)
+  const popup = page.waitForEvent('popup')
+  await page
+    .getByRole('button', { name: 'Sign in with Internet Identity' })
+    .click()
+  return popup
+}
+
+// The screens of the Internet Identity that icp's network launcher serves, the
+// latest one when CI's cache has none. The local Internet Identity asks for a
+// seed index in place of a passkey, answered after `wait` ms.
+async function createIdentity(ii: Page, wait = 0) {
+  // An index can create only one identity on a network, so each run takes
+  // its own.
+  const seed = String(Date.now())
+  ii.on('dialog', async (dialog) => {
+    await new Promise((resolve) => setTimeout(resolve, wait))
+    await dialog.accept(seed)
+  })
+  await ii.getByRole('button', { name: 'Create', exact: true }).click()
+  await ii.getByRole('button', { name: 'Create with passkey' }).click()
+  await ii.getByRole('textbox', { name: 'Identity name' }).fill('Test')
+  await ii.getByRole('button', { name: 'Create identity' }).click()
+  await ii.getByRole('button', { name: 'Continue', exact: true }).click()
+}
+
+const signInAlert = (page: Page) => page.getByRole('alert')
 
 test('a user signs in through the local Internet Identity', async ({
   page,
@@ -16,30 +45,14 @@ test('a user signs in through the local Internet Identity', async ({
       return open(url, target, features)
     }
   })
-  await page.goto(env.real_url)
-  const popup = page.waitForEvent('popup')
-  await page
-    .getByRole('button', { name: 'Sign in with Internet Identity' })
-    .click()
-  const ii = await popup
+  const ii = await openSignIn(page)
   // A popup window, which a size in the features asks for, so this page stays
   // visible: a page in a hidden tab gets its timers slowed, and the sign-in's
   // heartbeat then times out
   expect(
     await page.evaluate(() => sessionStorage.getItem('opened-with'))
   ).toMatch(/\bwidth=\d+\b.*\bheight=\d+\b/)
-  // The screens of the Internet Identity that icp's network launcher serves, the
-  // latest one when CI's cache has none. The local Internet Identity asks for a
-  // seed index in place of a passkey.
-  // An index can create only one identity on a network, so each run takes
-  // its own.
-  const seed = String(Date.now())
-  ii.on('dialog', (dialog) => dialog.accept(seed))
-  await ii.getByRole('button', { name: 'Create', exact: true }).click()
-  await ii.getByRole('button', { name: 'Create with passkey' }).click()
-  await ii.getByRole('textbox', { name: 'Identity name' }).fill('Test')
-  await ii.getByRole('button', { name: 'Create identity' }).click()
-  await ii.getByRole('button', { name: 'Continue', exact: true }).click()
+  await createIdentity(ii)
 
   // The backend answered a call signed with the delegation, which needs the
   // local network's root key
@@ -80,4 +93,107 @@ test('a user signs in through the local Internet Identity', async ({
   }
   // Reached only when the test passed, so a failed test keeps its own error
   if (removal !== undefined) throw removal
+})
+
+// The prompt blocks the pop-up's page while it is open, so that page answers
+// no heartbeat; the library gives up after 10 seconds without one
+test('a user who answers the prompt after 5 seconds signs in', async ({
+  page,
+}) => {
+  await createIdentity(await openSignIn(page), 5_000)
+  await expect(
+    page.getByRole('heading', { name: 'Not activated yet' })
+  ).toBeVisible()
+})
+
+// A page in Internet Identity's place: it answers the heartbeat, and a sign-in
+// with `error`, or never without one
+const standIn = (page: Page, error?: string) =>
+  page.context().route('**/authorize*', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<script>
+        const error = ${JSON.stringify(error ?? null)}
+        addEventListener('message', ({ data, source, origin }) => {
+          const reply = (answer) =>
+            source.postMessage({ jsonrpc: '2.0', id: data.id, ...answer }, origin)
+          if (data.method === 'icrc29_status') {
+            reply({ result: 'ready' })
+            return
+          }
+          document.title = 'asked'
+          if (error) reply({ error: { code: 1000, message: error } })
+        })
+      </script>`,
+    })
+  )
+
+test('a sign-in window closed early says so, and to try again', async ({
+  page,
+}) => {
+  await standIn(page)
+  const ii = await openSignIn(page)
+  await expect(ii).toHaveTitle('asked')
+  await ii.close()
+  await expect(signInAlert(page)).toHaveText(
+    'Sign-in was closed before it finished. Try again.'
+  )
+})
+
+test('a sign-in window closed as it first answers says so, and to try again', async ({
+  page,
+}) => {
+  await standIn(page)
+  // Before the library hears that answer, and sends the sign-in
+  await page.addInitScript(() => {
+    const open = window.open.bind(window)
+    window.open = (url, target, features) => {
+      const opened = open(url, target, features)
+      addEventListener('message', () => opened?.close())
+      return opened
+    }
+  })
+  await openSignIn(page)
+  await expect(signInAlert(page)).toHaveText(
+    'Sign-in was closed before it finished. Try again.'
+  )
+})
+
+test('a sign-in window that never answered says to check the connection', async ({
+  page,
+}) => {
+  await page
+    .context()
+    .route('**/authorize*', (route) =>
+      route.fulfill({ contentType: 'text/html', body: 'no answer' })
+    )
+  const ii = await openSignIn(page)
+  await expect(ii.getByText('no answer')).toBeVisible()
+  await ii.close()
+  await expect(signInAlert(page)).toHaveText(
+    'The sign-in window closed before Internet Identity answered. Try again, and check your connection if it keeps happening.'
+  )
+})
+
+test('a blocked sign-in window says to allow pop-ups', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.open = () => null
+  })
+  await page.goto(env.real_url)
+  await page
+    .getByRole('button', { name: 'Sign in with Internet Identity' })
+    .click()
+  await expect(signInAlert(page)).toHaveText(
+    'Your browser blocked the sign-in window. Allow pop-ups for this page, then try again.'
+  )
+})
+
+test('an error of Internet Identity shows with what to do about it', async ({
+  page,
+}) => {
+  await standIn(page, 'No such origin')
+  await openSignIn(page)
+  await expect(signInAlert(page)).toHaveText(
+    'Sign-in did not finish. Try again. If it keeps failing, send your administrator this: No such origin'
+  )
 })

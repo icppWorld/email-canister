@@ -42,6 +42,7 @@ export const TYPES = {
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
   '.json': 'application/json',
+  '.txt': 'text/plain',
 }
 const IMAGES = ['.svg', '.png', '.jpg', '.jpeg', '.webp']
 const ICONS = ['.svg', '.png', '.ico']
@@ -165,22 +166,24 @@ export function contrast(a, b) {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
 }
 
-// Loads and checks a brand folder, or the greyscale default without one.
+// Loads and checks a brand folder, or without one the default brand. What a
+// brand folder leaves out is never the default brand's: its roles, fonts and
+// texts fall back to the plain ones of default.json, and it has no logo, icon
+// or background.
 // Returns what the app shows, the generated stylesheet, the <head> links, the
 // files to publish under /brand/, and any contrast warnings.
 export function loadBrand(folder) {
   const defaults = readJson(path.join(HERE, 'default.json'))
-  const dir = folder ? path.resolve(folder) : ''
-  const own = folder ? readJson(path.join(dir, 'brand.json')) : {}
+  const dir = folder ? path.resolve(folder) : path.join(HERE, 'default-brand')
+  const own = readJson(path.join(dir, 'brand.json'))
   // A package is a brand folder shared with other apps: the files, tokens and
   // manifest live there, and brand.json keeps only this app's settings
   const files = own.package ? path.resolve(dir, own.package) : dir
   if (own.package && !existsSync(files))
     fail(`package ${own.package} not found from ${dir}`)
-  const manifest =
-    folder && existsSync(path.join(files, 'manifest.json'))
-      ? readJson(path.join(files, 'manifest.json'))
-      : null
+  const manifest = existsSync(path.join(files, 'manifest.json'))
+    ? readJson(path.join(files, 'manifest.json'))
+    : null
   const outputs = new Map()
   const warnings = []
 
@@ -263,7 +266,6 @@ export function loadBrand(folder) {
   }
   // A brand without a dark theme stays light, rather than mixing with grey dark defaults
   const hasDark =
-    !folder ||
     themes.includes('dark') ||
     Object.values(own.roles ?? {}).some(
       (v) => typeof v !== 'string' && v.dark !== undefined
@@ -314,6 +316,8 @@ export function loadBrand(folder) {
     if (font.style && !/^(normal|italic)$/.test(font.style))
       fail(`font style ${font.style}`)
     const url = publish(font.file, FONTS)
+    // A font's licence may ask to go with every copy of the font
+    if (font.licence) publish(font.licence, ['.txt'])
     const format =
       path.extname(font.file).toLowerCase() === '.woff2' ? 'woff2' : 'woff'
     return (

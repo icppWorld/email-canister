@@ -112,41 +112,84 @@ test('the build itself is generic: no settings, brand or handoff file', () => {
   expect(existsSync(path.join(dist, '.well-known'))).toBe(false)
 })
 
-test('without a brand the webmail is greyscale', () => {
+test('without a brand the webmail has the default look, with its files', () => {
   const { ok, output, out } = brand({})
   expect(ok, output).toBe(true)
   expect(output).not.toContain('below')
-  const css = brandCss(out)
-  const colours = css.match(/#[0-9a-f]{3,8}\b/gi)!
-  expect(colours.length).toBeGreaterThan(20)
-  for (const colour of colours) {
-    const hex =
-      colour.length === 4
-        ? [...colour.slice(1)].map((c) => c + c).join('')
-        : colour.slice(1, 7)
-    expect(
-      new Set([hex.slice(0, 2), hex.slice(2, 4), hex.slice(4, 6)]).size,
-      colour
-    ).toBe(1)
-  }
   const html = readFileSync(path.join(out, 'index.html'), 'utf8')
   expect(html).toContain('<title>Mail</title>')
-  expect(html).not.toContain('rel="icon"')
-  expect(settingsOf(html)).toMatchObject({
-    backend: 'aaaaa-aa',
-    network: 'local',
-    brand: { name: 'Mail', logo: null, background: null, dark: true },
+  const { logo, background, ...shown } = settingsOf(html).brand
+  expect(shown).toEqual({
+    name: 'Mail',
+    label: 'Mail',
+    tagline: 'Your email, in a canister you own.',
+    dark: true,
   })
+  expect(logo.alt).not.toBe('')
+  expect(background.fit).toBe('cover')
+  const css = brandCss(out)
+  const links = [
+    ...html.matchAll(/<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"/g),
+  ]
+  expect(links).toHaveLength(3)
+  const font = /url\("([^"]+)"\)/.exec(css)![1]
+  for (const file of [
+    logo.light,
+    logo.dark,
+    background.light,
+    background.dark,
+    ...links.map((link) => link[1]),
+    font,
+    '/brand/fonts/OFL.txt',
+  ])
+    expect(existsSync(path.join(out, file)), file).toBe(true)
+  expect(css).toContain('--font-body: Inter, system-ui, sans-serif;')
   // A member's choice of theme overrides the system's either way
   expect(css).toContain(":root[data-theme='dark'] {\n  color-scheme: dark;")
   expect(css).toContain(":root[data-theme='light'] {\n  color-scheme: light;")
   expect(css).toContain(
     "@media (prefers-color-scheme: dark) {\n  :root:not([data-theme='light']) {"
   )
-  expect(
-    readFileSync(path.join(out, '.well-known', 'ic-smtp-canister-id'), 'utf8')
-  ).toBe('aaaaa-aa')
 })
+
+// The second gives one role a dark value, which brings the dark theme
+for (const [sets, roles, dark] of [
+  ['nothing', undefined, false],
+  ['one dark colour', { ink: { light: '#111111', dark: '#f2f2f2' } }, true],
+] as const)
+  test(`a brand that sets ${sets} is greyscale, with nothing of the default look`, () => {
+    const dir = mkdtempSync(path.join(scratch, 'brand-'))
+    writeFileSync(path.join(dir, 'brand.json'), JSON.stringify({ roles }))
+    const { ok, output, out } = brand({ brand: dir })
+    expect(ok, output).toBe(true)
+    expect(output).not.toContain('below')
+    const css = brandCss(out)
+    const colours = css.match(/#[0-9a-f]{3,8}\b/gi)!
+    expect(colours.length).toBeGreaterThan(10)
+    for (const colour of colours) {
+      const hex =
+        colour.length === 4
+          ? [...colour.slice(1)].map((c) => c + c).join('')
+          : colour.slice(1, 7)
+      expect(
+        new Set([hex.slice(0, 2), hex.slice(2, 4), hex.slice(4, 6)]).size,
+        colour
+      ).toBe(1)
+    }
+    const html = readFileSync(path.join(out, 'index.html'), 'utf8')
+    expect(html).toContain('<title>Mail</title>')
+    expect(html).not.toContain('rel="icon"')
+    expect(settingsOf(html)).toMatchObject({
+      backend: 'aaaaa-aa',
+      network: 'local',
+      brand: { name: 'Mail', logo: null, background: null, dark },
+    })
+    expect(css).not.toContain('@font-face')
+    expect(existsSync(path.join(out, 'brand'))).toBe(false)
+    expect(
+      readFileSync(path.join(out, '.well-known', 'ic-smtp-canister-id'), 'utf8')
+    ).toBe('aaaaa-aa')
+  })
 
 test('a brand with no dark theme stays light, and offers no choice of theme', () => {
   const dir = brandCopy((d) =>

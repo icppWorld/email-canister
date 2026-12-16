@@ -11,8 +11,8 @@ node brand.mjs --dist <webmail build> --out <folder to deploy> \
 - `--backend` names the canister the webmail calls. The script also writes it to `.well-known/ic-smtp-canister-id`, which the SMTP gateway reads to find the canister that receives the domain's mail.
 - `--origin` is the Internet Identity derivation origin. Every user's principal depends on it, so set it before the first user is added and never change it. It is required on `ic`.
 - `--custom-domain` is another address the webmail answers on, such as `mail.example.com`, with the same principals, because they still come from `--origin`. The script writes `.well-known/ic-domains` for the IC's custom-domain service and `.well-known/ii-alternative-origins` for Internet Identity. Repeat it for up to 10 addresses. It needs `--origin`, and must not be a canister address such as `<id>.icp0.io`. Internet Identity reads the list from the `--origin` host, so `--origin` must be this webmail's own address, `https://<webmail canister id>.icp0.io` (or `.ic0.app`), not the backend's; the script refuses any other. The release's `docs/setup-guide.md` lists the DNS records and the registration.
-- `--network` is `ic` (the default) or `local` for a local replica.
-- `--brand` gives the deployment its company's look. Without it the webmail is greyscale, as set in `default.json`.
+- `--network` is `ic` (the default) or `local` for a local replica. On `local`, Internet Identity asks for a seed number in a browser prompt; answer it within 10 seconds, or the sign-in ends and you try again.
+- `--brand` gives the deployment its company's look. Without it the webmail has its default look, the onicai brand in `default-brand/`, and is called "Mail".
 - `--out` must be a new or empty folder, or the script's own earlier output, which it replaces.
 
 The script writes these settings into `index.html` as a JSON block, which the browser never runs; the webmail reads it at start-up. A build deployed without the script shows "This webmail is not configured".
@@ -23,7 +23,11 @@ To look at the webmail without a replica, as for screenshots, `npm run dev:mock`
 
 ## The brand folder
 
-The folder holds `brand.json` and the files it names. Every field is optional:
+The folder holds `brand.json` and the files it names. Every field is optional, and nothing of the default look comes in for a field left out: without `logo`, `icons` or `background` the webmail has none, and its colours are greyscale and its fonts the system's.
+
+To keep the default look and change only the logo, say, start from a copy of `default-brand/`: replace the logo files, the icons and the background marks, which show the same mark, set `logo.alt` to your name, and delete `manifest.json`, which pins the files you replaced.
+
+The fields:
 
 ```json
 {
@@ -49,6 +53,7 @@ The folder holds `brand.json` and the files it names. Every field is optional:
     {
       "family": "Example Sans",
       "file": "fonts/ExampleSans.woff2",
+      "licence": "fonts/LICENSE.txt",
       "weight": "400 700"
     }
   ],
@@ -65,14 +70,20 @@ The folder holds `brand.json` and the files it names. Every field is optional:
 ```
 
 - `name` is the browser tab's title. `label` is shown on the sign-in page, and in the navigation when there is no logo, and defaults to `name`.
-- `logo.dark` is shown when the system is in dark mode. Logos can be SVG, PNG, JPG or WebP. Icons can be SVG, PNG or ICO, and fonts WOFF2 or WOFF.
+- `logo.dark` is shown when the system is in dark mode. Logos can be SVG, PNG, JPG or WebP. Icons can be SVG, PNG or ICO, and fonts WOFF2 or WOFF. A font's `licence`, a `.txt` file, is published beside the font, for a licence that must go with every copy.
 - `background` is the picture behind the webmail's panels for a member who has not chosen one of their own. With it, the page is a rounded, see-through panel over the picture. Wider than a phone, the picture fills only the page's area, beside the navigation and below the top bar, which keep their own surfaces. On a phone it fills the window, and the top bar lies on it, its text white or black with the picture's brightness. `fit` is `cover` (the default), which fills that area, as for a photo or a logo's mark blown up, or `contain`, which shows the picture whole in its middle on `surface-muted`, as for a logo with its name. `dark` is shown in dark mode, and defaults to `light`. Pictures can be SVG, PNG, JPG or WebP; keep a photo under about 500 KB, as every page load fetches it. Without `background` the webmail has no picture until a member chooses one.
 - `tokens` names a token file in the design-system format: `color.themes` with `light` and `dark`, and lists of `{ "name", "value" }` under `color`, `radius`, `shadow` and so on. A value is a string or `{ "light", "dark" }`.
 - `roles` sets the webmail's own variables. A value is a literal, `{ "light", "dark" }`, or `"{token}"` for a token in the tokens file. Roles left out keep their greyscale default, except `action-text`, which follows the brand's `action`. `default.json` lists every role.
 - `action` fills the primary button. `action-text` colours links in mail and the bar beside the selected folder; set it when `action` is too dark or too light to read on `surface-raised` and `selected`.
 - `families` values are CSS font lists, or `"{name}"` for a family listed under `type.families` in the tokens file.
-- A brand with no dark theme stays light in dark mode.
+- A brand with no dark theme stays light in dark mode. It has one when its tokens list a `dark` theme or one of its `roles` gives a `dark` value. So a `brand.json` of `{}` is greyscale and light only; `{ "roles": { "ink": { "light": "#111111", "dark": "#f2f2f2" } } }` is greyscale in both.
 - `package` points, relative to `brand.json`, at a brand folder shared with other apps. The files, the tokens file and `manifest.json` are then read from that folder, and the deployment's folder holds only `brand.json`.
+
+## The default look
+
+`default-brand/` is a brand folder like any other, used when `--brand` is left out. Its files are exact copies from the onicai brand's [Branding Guide](https://claude.ai/artifact/4WKXa28Kxg6CUMXYFFm2Fw), at the version its `manifest.json` names, and the roles and families in its `brand.json` are that guide's token values. To refresh it, copy the files again, take over the changed token values, and update the version, date and sha256 values in `manifest.json`. The Inter font keeps its own licence, `fonts/OFL.txt`, which is published with it.
+
+The Branding Guide is public, and you are welcome to use it for an app of your own that goes with the onicai brand. This repository's MIT licence covers the logo files that ship in `default-brand/`, not the rest of the onicai brand or its name.
 
 ## Keeping one source of truth
 

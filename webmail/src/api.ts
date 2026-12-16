@@ -502,7 +502,7 @@ function retrying(backend: Backend, queries: Set<string>): Backend {
   })
 }
 
-const expiryRefused = (error: unknown) =>
+export const expiryRefused = (error: unknown) =>
   error instanceof AgentError && error.hasCode(IngressExpiryInvalidErrorCode)
 
 const UNCONFIRMED =
