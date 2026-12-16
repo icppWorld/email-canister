@@ -1,7 +1,11 @@
 // Sign-in with id.ai. The e2e build swaps in a fixed key, because a passkey
 // ceremony cannot be automated; the branch is compiled out of a real build.
 
-import { AuthClient, SupersededError } from '@icp-sdk/auth/client'
+import {
+  AuthClient,
+  SessionGoneError,
+  SupersededError,
+} from '@icp-sdk/auth/client'
 import type { Identity } from '@icp-sdk/core/agent'
 
 import { errorText, expiryRefused } from './api'
@@ -90,7 +94,22 @@ function realSession(): Session {
         throw new Error(signInErrorText(error), { cause: error })
       }
     },
-    signOut: () => client.signOut(),
+    async signOut() {
+      try {
+        await client.signOut()
+      } catch (error) {
+        // Internet Identity had ended it already
+        if (error instanceof SessionGoneError) return
+        // The client forgets the sign-in here whether or not Internet Identity
+        // answers, unless it failed before it began
+        throw new Error(
+          client.isAuthenticated()
+            ? 'Sign-out did not finish. Reload this page, then sign out again.'
+            : 'You are signed out in this browser, but the sign-in could not be ended at Internet Identity. It ends by itself within 7 days.',
+          { cause: error }
+        )
+      }
+    },
     watch(onEnd) {
       let timer: ReturnType<typeof setTimeout> | undefined
       let ended = false

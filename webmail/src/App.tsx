@@ -155,9 +155,6 @@ function Logo({ large = false }: { large?: boolean }) {
   )
 }
 
-const SIGN_OUT_UNCONFIRMED =
-  'You are signed out in this browser, but Internet Identity could not be reached to end the sign-in there. It ends by itself within 7 days.'
-
 function SignIn({
   onSignIn,
   error,
@@ -479,6 +476,8 @@ export function App() {
   const [loading, setLoading] = useState(true)
   // Whose sign-in ended while the page was open, so only they get the draft back
   const [endedFor, setEndedFor] = useState<string | null>(null)
+  // How many sign-ins were begun
+  const signIns = useRef(0)
   // A reply for an earlier sign-in must not replace this one's mailboxes
   const latestBackend = useRef<Backend | null>(null)
   // A reload's reply counts only when no later one has been applied: an
@@ -688,6 +687,7 @@ export function App() {
 
   const signIn = async () => {
     if (!session) return
+    signIns.current++
     try {
       setError('')
       const identity = await session.signIn()
@@ -713,12 +713,12 @@ export function App() {
     setSelected(null)
     setView('inbox')
     setError('')
+    const before = signIns.current
     try {
       await session?.signOut()
-    } catch {
-      // This browser forgot the sign-in all the same. Nobody signed in since
-      // needs to know.
-      if (!latestBackend.current) setError(SIGN_OUT_UNCONFIRMED)
+    } catch (e) {
+      // Not over a sign-in begun since
+      if (signIns.current === before) setError(errorText(e))
     }
   }
 

@@ -232,6 +232,8 @@ test('a sign-out does not say that the sign-in has ended', async ({ page }) => {
   const ended = page.waitForResponse(/\/api\/.*\/call$/)
   const shown = await signOut(async () => {
     await (await ended).finished()
+    // Time for a failure after it to show
+    await page.waitForTimeout(2_000)
   })
   expect(shown).toContain(await page.locator('h1').innerText())
   expect(shown).not.toContain('Your sign-in has ended')
@@ -245,7 +247,7 @@ test('a sign-out that cannot reach Internet Identity says so', async ({
   await page.route('**/api/**', (route) => route.abort())
   const shown = await signOut(() =>
     expect(signInAlert(page)).toHaveText(
-      'You are signed out in this browser, but Internet Identity could not be reached to end the sign-in there. It ends by itself within 7 days.'
+      'You are signed out in this browser, but the sign-in could not be ended at Internet Identity. It ends by itself within 7 days.'
     )
   )
   expect(shown).not.toContain('Your sign-in has ended')
