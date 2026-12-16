@@ -12,6 +12,7 @@ int main() {
 
   mock_ic.run_test("init", canister_init, "4449444c0000", "", false,
                    native::CONTROLLER);
+  test_mime();
   test_vfs();
   test_admin(mock_ic);
   test_smtp(mock_ic);

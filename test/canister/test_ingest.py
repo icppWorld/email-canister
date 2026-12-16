@@ -327,6 +327,54 @@ def test__hostile_mail_never_blocks_the_queue(
     )
 
 
+def folded(item: bytes, times: int) -> bytes:
+    return b"\r\n ".join([item * 8] * (times // 8))
+
+
+@pytest.mark.parametrize(
+    "name,header",
+    [
+        ("sections", b"Content-Type: text/plain" + folded(b";a*1=x", 24_000)),
+        ("comments", b"Content-Type: text/plain" + folded(b";a=(", 40_000)),
+        ("filenames", b"Content-Disposition: inline" + folded(b";filename=(", 40_000)),
+    ],
+)
+def test__a_parse_that_takes_too_much_work_ends_by_itself(
+    name: str, header: bytes
+) -> None:
+    # Past the instruction limit of a call it would trap, three times
+    before = stats()
+    body = b"--b\r\n" + header + b"\r\n\r\nhello\r\n--b--\r\n"
+    message_id = f"<costly-{name}@sender.example>"
+    assert re.search(
+        OK,
+        deliver("Costly", message_id, body=body, extra_headers=multipart_headers("b")),
+    )
+    assert re.search(OK, deliver(f"Marker {name}marmot", f"<after-{name}@s.example>"))
+    current = wait_until_drained()
+    assert current["quarantined"] == before["quarantined"] + 1
+    assert current["indexed"] == before["indexed"] + 1
+    mailbox, newest = search(f"{name}marmot")[0]
+    output = message((mailbox, newest - 1))
+    assert text(output, "last_error") == "the message cannot be parsed"
+    assert number(output, "attempts") == 1
+
+
+def test__a_message_of_many_parts_is_indexed() -> None:
+    body = b"--b\r\n\r\nx\r\n" * 170_000 + b"--b--\r\n"
+    output = deliver(
+        "Many partsmarmot",
+        "<parts@sender.example>",
+        body=body,
+        extra_headers=multipart_headers("b"),
+    )
+    assert re.search(OK, output), output
+    wait_until_drained()
+    hits = search("partsmarmot")
+    assert len(hits) == 1
+    assert number(message(hits[0]), "attempts") == 1
+
+
 def test__near_limit_message_is_accepted_and_indexed() -> None:
     before = stats()
     output = deliver(

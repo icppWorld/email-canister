@@ -55,6 +55,22 @@ extern "C" {
 #endif
 
 /*
+  Local change (PATCHES.md): a limit on the work of a parse.
+
+  Some headers make the parser read the same text again for each of their
+  items. mailimf_work_start() sets how many steps the parser may take from
+  now on, SIZE_MAX for no limit, which is also the default.
+
+  mailimf_work() counts steps, about one for each character read. Past the
+  limit it returns MAILIMF_ERROR_WORK, then and at every later call, and the
+  parse ends with an error.
+*/
+
+void mailimf_work_start(size_t steps);
+
+int mailimf_work(size_t steps);
+
+/*
   mailimf_message_parse will parse the given message
   
   @param message this is a string containing the message content

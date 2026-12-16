@@ -499,6 +499,9 @@ mailimf_custom_string_parse(const char * message, size_t length,
   }
 
   if (end != begin) {
+    if (mailimf_work(end - begin) != MAILIMF_NO_ERROR)
+      return MAILIMF_ERROR_WORK;
+
     /*
     gstr = strndup(message + begin, end - begin);
     */
@@ -798,10 +801,40 @@ static inline int mailimf_quoted_pair_parse(const char * message, size_t length,
     return MAILIMF_ERROR_PARSE;
 
   cur_token ++;
+
+  /* Local change: a line break that ends the header field is not quoted */
+  if ((message[cur_token] == '\n') &&
+      ((cur_token + 1 >= length) || ((message[cur_token + 1] != ' ') &&
+                                     (message[cur_token + 1] != '\t'))))
+    return MAILIMF_ERROR_PARSE;
+
   * result = message[cur_token];
   cur_token ++;
   * indx = cur_token;
 
+  return MAILIMF_NO_ERROR;
+}
+
+/* Local change: mailimf.h says what these are for */
+
+static size_t work_left = SIZE_MAX;
+
+void mailimf_work_start(size_t steps)
+{
+  work_left = steps;
+}
+
+int mailimf_work(size_t steps)
+{
+  if (work_left == SIZE_MAX)
+    return MAILIMF_NO_ERROR;
+
+  if (steps >= work_left) {
+    work_left = 0;
+    return MAILIMF_ERROR_WORK;
+  }
+
+  work_left -= steps;
   return MAILIMF_NO_ERROR;
 }
 
@@ -822,6 +855,10 @@ int mailimf_fws_parse(const char * message, size_t length, size_t * indx)
   int r;
   
   cur_token = * indx;
+
+  r = mailimf_work(1);
+  if (r != MAILIMF_NO_ERROR)
+    return r;
 
   fws_1 = FALSE;
   while (1) {
@@ -876,6 +913,10 @@ int mailimf_fws_parse(const char * message, size_t length, size_t * indx)
 
   if (!fws_4)
     cur_token = final_token;
+
+  r = mailimf_work(cur_token - * indx);
+  if (r != MAILIMF_NO_ERROR)
+    return r;
 
   * indx = cur_token;
 
@@ -1102,6 +1143,12 @@ int mailimf_atom_parse(const char * message, size_t length,
     goto err;
   }
 
+  r = mailimf_work(end - cur_token);
+  if (r != MAILIMF_NO_ERROR) {
+    res = r;
+    goto err;
+  }
+
   atom = malloc(end - cur_token + 1);
   if (atom == NULL) {
     res = MAILIMF_ERROR_MEMORY;
@@ -1198,6 +1245,12 @@ int mailimf_fws_atom_parse(const char * message, size_t length,
   }
   if (end == cur_token) {
     res = MAILIMF_ERROR_PARSE;
+    goto err;
+  }
+
+  r = mailimf_work(end - cur_token);
+  if (r != MAILIMF_NO_ERROR) {
+    res = r;
     goto err;
   }
 
@@ -3299,6 +3352,12 @@ static int mailimf_addr_spec_parse(const char * message, size_t length,
     goto err;
   }
   
+  r = mailimf_work(end - begin);
+  if (r != MAILIMF_NO_ERROR) {
+    res = r;
+    goto err;
+  }
+
   addr_spec = malloc(end - cur_token + 1);
   if (addr_spec == NULL) {
     res = MAILIMF_ERROR_MEMORY;
@@ -3462,6 +3521,12 @@ static int mailimf_addr_spec_msg_id_parse(const char * message, size_t length,
         goto err;
     }
     
+    r = mailimf_work(end - begin);
+    if (r != MAILIMF_NO_ERROR) {
+        res = r;
+        goto err;
+    }
+
     addr_spec = malloc(end - cur_token + 1);
     if (addr_spec == NULL) {
         res = MAILIMF_ERROR_MEMORY;
@@ -7275,6 +7340,9 @@ static int mailimf_field_name_parse(const char * message, size_t length,
   if (end == cur_token) {
     return MAILIMF_ERROR_PARSE;
   }
+
+  if (mailimf_work(end - cur_token) != MAILIMF_NO_ERROR)
+    return MAILIMF_ERROR_WORK;
 
   /*  field_name = strndup(message + cur_token, end - cur_token); */
   field_name = malloc(end - cur_token + 1);

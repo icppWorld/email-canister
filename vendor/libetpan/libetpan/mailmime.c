@@ -266,7 +266,7 @@ int mailmime_content_parse(const char * message, size_t length,
     r = mailimf_cfws_parse(message, length, &cur_token);
     if ((r != MAILIMF_NO_ERROR) && (r != MAILIMF_ERROR_PARSE)) {
       res = r;
-      goto free_subtype;
+      goto free_parameters;
     }
 
     r = mailmime_parameter_parse(message, length, &cur_token, &parameter);
@@ -279,7 +279,7 @@ int mailmime_content_parse(const char * message, size_t length,
     }
     else {
       res = r;
-      goto free_subtype;
+      goto free_parameters;
     }
 
     r = clist_append(parameters_list, parameter);
@@ -1457,7 +1457,7 @@ int mailmime_language_parse(const char * message, size_t length,
     }
     else {
       res = r;
-      goto err;
+      goto free;
     }
 
     r = mailimf_atom_parse(message, length, &cur_token, &atom);
@@ -1469,7 +1469,7 @@ int mailmime_language_parse(const char * message, size_t length,
     }
     else {
       res = r;
-      goto err;
+      goto free;
     }
 
     r = clist_append(list, atom);

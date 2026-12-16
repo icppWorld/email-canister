@@ -658,4 +658,22 @@ void test_folders(MockIC &mock_ic) {
     expect(test, CALL(test, mail_blocked, "(\"fox\")", USER_A),
            "\"more@example.com\"");
   }
+  {
+    const std::string test = "an address in a name is not the sender's";
+    std::string mail = mail_from("swan");
+    const std::string from = "value = \"swan@sender.example\"";
+    mail.replace(mail.find(from), from.size(),
+                 "value = \"\\\"Ann <ann@mail.example>\\\" <" +
+                     std::string(400, 'a') + "@sender.example>\"");
+    const std::string id =
+        std::to_string(1 + control_integer("SELECT max(id) FROM queue"));
+    expect(test, CALL(test, smtp_request, mail, CONTROLLER), "variant { Ok");
+    CALL(test, ingest_move, "(" + id + ")", SELF);
+    const std::string unparsed = "SELECT sum(unparsed) FROM mailboxes";
+    for (int turn = 0; turn < 20 && control_integer(unparsed) > 0; ++turn)
+      pump(test);
+    const std::string inbox = listed(test, 0);
+    expect(test, inbox, "sender = \"Ann <ann@mail.example> <>\"");
+    expect_not(test, inbox, "sender_address = \"ann@mail.example\"");
+  }
 }

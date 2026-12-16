@@ -405,10 +405,12 @@ int mailmime_encoded_word_parse(const char * message, size_t length,
   int end;
   int has_fwd;
   int missing_closing_quote;
+  int field_ended;
 
   cur_token = * indx;
 
   text = NULL;
+  field_ended = FALSE;
   lookfwd_charset = NULL;
   missing_closing_quote = 0;
   has_fwd = 0;
@@ -487,7 +489,26 @@ int mailmime_encoded_word_parse(const char * message, size_t length,
       if (end)
         break;
 
+      /* Local change: an encoded word ends with its header field, which a
+         line break ends when no white space follows it. Read on, it would
+         take in the fields after it and the body. */
+      if ((message[end_encoding] == '\n') &&
+          ((end_encoding + 1 >= length) ||
+           ((message[end_encoding + 1] != ' ') &&
+            (message[end_encoding + 1] != '\t')))) {
+        field_ended = TRUE;
+        break;
+      }
+
       end_encoding ++;
+    }
+
+    r = mailimf_work(end_encoding - cur_token);
+    if ((r == MAILIMF_NO_ERROR) && field_ended)
+      r = MAILIMF_ERROR_PARSE;
+    if (r != MAILIMF_NO_ERROR) {
+      res = r;
+      goto free_body;
     }
 
     copy_len = end_encoding - lookfwd_cur_token;
