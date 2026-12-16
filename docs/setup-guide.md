@@ -121,7 +121,7 @@ icp canister start email-canister --environment ic
 - `icp build` checks the vendored wasm against the pin. `icp canister install` installs what the last build made: without this build it puts the previous release's wasm back and still reports success, or it fails while the canister is stopped.
 - The canister is stopped because a snapshot is only safe to restore when no call is in flight, and the upgrade needs it stopped too. If the stop, the snapshot or the install fails, start it again with the last command before looking for the cause: until then it takes no mail.
 
-Before you go on, see that `icp canister status email-canister --environment ic` prints the new wasm's sha256 as the module hash.
+Before you go on, see that `icp canister status email-canister --environment ic` prints the new wasm's sha256 as the module hash. If it prints another, check the vendored wasm and the pin, and run the commands again from `icp build`.
 
 Deploy the webmail again too, with both commands of step 4 and the same options as before: until then it stays at the earlier release. When the upgrade notes say that the bridge changed, update it as step 5 does.
 
