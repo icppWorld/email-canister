@@ -102,6 +102,10 @@ def test_only_the_default_brands_files_hold_the_owner(
     logo.write_text(f"<svg><title>{OWNER} example</title></svg>\n", encoding="utf-8")
     assert check(str(tmp_path), names=f"{OWNER}\nexample").returncode == 1
 
+    # Nor one that holds the owner's name
+    logo.write_text(f"<svg><title>{OWNER}-mail</title></svg>\n", encoding="utf-8")
+    assert check(str(tmp_path), names=f"{OWNER}-mail").returncode == 1
+
     # And the same file next to that folder
     logo.write_text("<svg/>\n", encoding="utf-8")
     other = tmp_path / folder / ".." / "logo.svg"

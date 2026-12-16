@@ -42,6 +42,7 @@ export const TYPES = {
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
   '.json': 'application/json',
+  '.txt': 'text/plain',
 }
 const IMAGES = ['.svg', '.png', '.jpg', '.jpeg', '.webp']
 const ICONS = ['.svg', '.png', '.ico']
@@ -315,6 +316,8 @@ export function loadBrand(folder) {
     if (font.style && !/^(normal|italic)$/.test(font.style))
       fail(`font style ${font.style}`)
     const url = publish(font.file, FONTS)
+    // A font's licence may ask to go with every copy of the font
+    if (font.licence) publish(font.licence, ['.txt'])
     const format =
       path.extname(font.file).toLowerCase() === '.woff2' ? 'woff2' : 'woff'
     return (

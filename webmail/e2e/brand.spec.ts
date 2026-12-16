@@ -140,6 +140,7 @@ test('without a brand the webmail has the default look, with its files', () => {
     background.dark,
     ...links.map((link) => link[1]),
     font,
+    '/brand/fonts/OFL.txt',
   ])
     expect(existsSync(path.join(out, file)), file).toBe(true)
   expect(css).toContain('--font-body: Inter, system-ui, sans-serif;')

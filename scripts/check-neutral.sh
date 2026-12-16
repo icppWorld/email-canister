@@ -24,7 +24,7 @@ OWN_ADDRESS=onicai/email-canister
 
 # The webmail's default look, named after that owner. This exact phrase is no
 # mention of them either, and the files of the look, in the repository or a
-# release, may hold the owner's name, but none of the other names
+# release, may hold the owner's name as a word of its own, but no other name
 DEFAULT_BRAND="${OWN_ADDRESS%%/*} brand"
 DEFAULT_BRAND_DIRS=(webmail/brand/default-brand/ webmail/default-brand/)
 
@@ -73,13 +73,13 @@ other_mentions() {
   local line rest own dir brand
   brand="s#(^|[^A-Za-z0-9_./-])$DEFAULT_BRAND([^A-Za-z0-9_-]|\$)#\1\2#g"
   for dir in "${DEFAULT_BRAND_DIRS[@]}"; do
-    [[ "$1" == "$dir"* ]] && brand="s#${OWN_ADDRESS%%/*}##g"
+    [[ "$1" == "$dir"* ]] && brand="s#(^|[^A-Za-z0-9_.-])${OWN_ADDRESS%%/*}([^A-Za-z0-9_.-]|\$)#\1\2#g"
   done
   # A .git or full stops may follow the address; a longer name may not
   own="s#(^|[^A-Za-z0-9_.-])$OWN_ADDRESS(\\.git)?(\\.*([^A-Za-z0-9_.-]|\$))#\\1\\3#g"
   while IFS= read -r line; do
-    # Twice: two addresses with one character between them share that boundary
-    rest=$(sed -E -e "$own" -e "$own" -e "$brand" <<<"${line#*:}")
+    # Twice: two mentions with one character between them share that boundary
+    rest=$(sed -E -e "$own" -e "$own" -e "$brand" -e "$brand" <<<"${line#*:}")
     if grep -qiF -f "$names" <<<"$rest"; then printf '%s\n' "$line"; fi
   done
 }
