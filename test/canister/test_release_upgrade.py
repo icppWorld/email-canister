@@ -97,7 +97,7 @@ LAST_RELEASE = (
     "v0.26.0",
     "71900e7350e3e542e06b60b511e30d7fc70738c0cc077df86f23141eeb8e490b",
 )
-REPO = "icppWorld/email-canister"
+REPO = "onicai/email-canister"
 
 GROUP = "https://oc.app/group/ryjl3-tyaaa-aaaaa-aaaba-cai"
 OPENCHAT_USER = "3skqk-iqaaa-aaaaf-aaa3q-cai"
