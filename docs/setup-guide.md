@@ -108,7 +108,7 @@ icp deploy email-canister --environment ic
 
 Skip this on a first install: go on with step 4.
 
-To upgrade later, read the upgrade notes of every release since the one you run, and commit the deployment as it is, so that its pin and settings are easy to return to. Then vendor the new release as in step 1. When its wasm sha256 is the one `icp.yaml` pins already, the backend did not change: skip these commands and go on with the webmail, below. Otherwise update the pin and run them, each only once the one before it succeeded:
+To upgrade later, read the upgrade notes of every release since the one you run, and commit the deployment as it is, so that its pin and settings are easy to return to. Then vendor the new release as in step 1. Update the pin. When the new wasm's sha256 is the module hash the backend runs, which `icp canister status email-canister --environment ic` prints, the backend did not change: skip these commands and go on with the webmail, below. Otherwise run them, each only once the one before it succeeded:
 
 ```bash
 icp build email-canister --environment ic
