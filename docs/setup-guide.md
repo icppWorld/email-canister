@@ -215,13 +215,13 @@ vendor/email-canister/scripts/configure.sh --backend <backend id> --domain examp
   --bridge <bridge id> --identity my-domain-mail
 ```
 
-The last call prints the settings as they now are. `<bridge id>` is the `backend_canister_id` of step 5. Without a Caffeine app, set the domain alone:
+The last call prints the settings as they now are. `<bridge id>` is the `backend_canister_id` of step 5. If you skipped step 5, set the domain alone:
 
 ```bash
 icp canister call email-canister admin_set_domain '("example.com")' --environment ic
 ```
 
-It prints `()`. The webmail then receives as usual, and refuses to send. Once you have the app, do step 5 and then run the `configure.sh` command above. If the app is also your website and step 6 redirects the bare domain elsewhere, run its `node` command again without `--redirect`, and deploy the domain canister again.
+It prints `()`. The webmail then receives as usual, and refuses to send. When you want to send, do step 5 and then run the `configure.sh` command above. If the app is then also your website and step 6 redirects the bare domain elsewhere, run its `node` command again without `--redirect`, and deploy the domain canister again.
 
 ### Make yourself the administrator
 
