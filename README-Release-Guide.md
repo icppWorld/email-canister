@@ -6,7 +6,7 @@ A release is a zip that a deployment vendors: the backend wasm built reproducibl
 
 - `vX.Y.Z` for a release, `vX.Y.ZrcN` for a release candidate. A tag containing `rc` is published as a prerelease. `STAGE` in `.github/workflows/release.yml` is empty, as the project is in production; a word there, such as `beta`, would go into every release's name and make each a prerelease.
 - Raise the minor version for new features or a changed Candid API, the patch version for fixes only.
-- **Every upgrade from one 1.x release to a later one keeps all mail, with no reinstall**, as the [README](README.md) promises. A release that changes how anything is stored ships with the migration, which runs in the upgrade or after it, is tested across an upgrade with mail in the canister, and is named in the upgrade notes. A change that cannot keep the mail does not go into a 1.x release.
+- **Every upgrade from one 1.x release to a later one keeps all mail, with no reinstall**, as the [README](README.md) promises. A release that changes how anything is stored ships with the migration, which runs in the upgrade or after it, is tested across upgrades with mail in the canister, and is named in the upgrade notes. The upgrades are tested both from the last release and from 1.0.0, as a deployment may skip releases: `test/canister/test_release_upgrade.py` keeps a 1.0.0 case from its publication on. A change that cannot keep the mail does not go into a 1.x release.
 
 ## Steps
 
