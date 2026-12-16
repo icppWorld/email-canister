@@ -9,6 +9,7 @@ import {
   expect,
   test,
   type Locator,
+  type Page,
   type Request,
   type Route,
 } from '@playwright/test'
@@ -972,6 +973,33 @@ test('an ended sign-in returns to the sign-in page, keeping the draft for the sa
   await context.close()
 })
 
+// Holds the answer of each sign-in from now on: answer(n) lets the n-th
+// through, and ends once the page has had time to show it
+async function holdSignIns(page: Page) {
+  const held: { request: Request; release: () => void }[] = []
+  await page.route('**/api/*/canister/*/*', async (route) => {
+    const request = route.request()
+    if (!callsTo(request, 'mail_me')) return route.fallback()
+    await new Promise<void>((resolve) =>
+      held.push({ request, release: resolve })
+    )
+    await route.continue()
+  })
+  return {
+    sent: (count: number) => expect.poll(() => held.length).toBe(count),
+    answer: async (n: number) => {
+      const { request, release } = held[n - 1]
+      const answered = page.waitForEvent(
+        'requestfinished',
+        (r) => r === request
+      )
+      release()
+      await answered
+      await page.waitForTimeout(1_000)
+    },
+  }
+}
+
 test('a sign-in answered after a sign-out does not bring the mailbox back', async ({
   browser,
 }) => {
@@ -980,31 +1008,46 @@ test('a sign-in answered after a sign-out does not bring the mailbox back', asyn
   await expect(address).toHaveText(`alice@${DOMAIN}`)
   await signOut(page)
 
-  // Sign in is clicked twice, and only the first gets no answer yet
-  let release = () => {}
-  const released = new Promise<void>((resolve) => (release = resolve))
-  let first: Request | undefined
-  await page.route('**/api/*/canister/*/*', async (route) => {
-    if (first || !callsTo(route.request(), 'mail_me')) return route.fallback()
-    first = route.request()
-    await released
-    await route.continue()
-  })
+  // Sign in is clicked twice, and the second is answered first
+  const signIns = await holdSignIns(page)
   await signInAgain(page, USER_A)
-  await expect.poll(() => first !== undefined).toBe(true)
+  await signIns.sent(1)
   await signInAgain(page, USER_A)
+  await signIns.sent(2)
+  await signIns.answer(2)
   await expect(address).toHaveText(`alice@${DOMAIN}`)
   await signOut(page)
 
-  const answered = page.waitForEvent('requestfinished', (r) => r === first)
-  release()
-  await answered
-  // Time for the mailbox to show
-  await page.waitForTimeout(1_000)
+  await signIns.answer(1)
   await expect(address).toHaveCount(0)
   await expect(
     page.getByRole('button', { name: 'Sign in with Internet Identity' })
   ).toBeVisible()
+  await context.close()
+})
+
+test('a draft stays with its writer when a replaced sign-in is answered', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_B)
+  await page.getByRole('button', { name: 'Compose' }).click()
+  await page.getByLabel('Subject').fill('Private heron')
+  await endSignIn(page)
+
+  // The writer clicks Sign in twice, and only the first is answered
+  const signIns = await holdSignIns(page)
+  await signInAgain(page, USER_B)
+  await signIns.sent(1)
+  await signInAgain(page, USER_B)
+  await signIns.sent(2)
+  await signIns.answer(1)
+
+  // Someone else signs in on the same page
+  await signInAgain(page, USER_A)
+  await signIns.sent(3)
+  await signIns.answer(3)
+  await expect(page.getByTestId('address')).toHaveText(`alice@${DOMAIN}`)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await context.close()
 })
 
