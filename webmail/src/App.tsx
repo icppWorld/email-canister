@@ -178,12 +178,16 @@ function SignIn({
             {keptDraft && ' Your unsent message reopens once you do.'}
           </p>
         )}
-        <IconButton
-          variant="primary"
-          label="Sign in with Internet Identity"
-          icon="signIn"
+        {/* With its text, unlike other buttons: it is the first thing a new
+            user meets, and a phone shows no tooltip */}
+        <button
+          type="button"
+          className="text-button primary"
           onClick={onSignIn}
-        />
+        >
+          <Icon name="signIn" />
+          Sign in with Internet Identity
+        </button>
         {error && (
           <p className="error" role="alert">
             {error}
@@ -474,8 +478,13 @@ export function App() {
   const [toastHeld, setToastHeld] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
-  // Whose sign-in ended while the page was open, so only they get the draft back
-  const [endedFor, setEndedFor] = useState<string | null>(null)
+  // The sign-in ended while the page was open, which the sign-in page says
+  const [ended, setEnded] = useState(false)
+  // Whose mailbox was shown last, until they sign out: only they get the
+  // draft back
+  const owner = useRef<string | null>(null)
+  // How many sign-ins were begun
+  const signIns = useRef(0)
   // A reply for an earlier sign-in must not replace this one's mailboxes
   const latestBackend = useRef<Backend | null>(null)
   // A reload's reply counts only when no later one has been applied: an
@@ -535,7 +544,20 @@ export function App() {
   const open = useCallback(async (identity: Identity) => {
     const api = createBackend(identity)
     latestBackend.current = api
-    setMe(await api.mail_me())
+    const reply = await api.mail_me()
+    // Not over a sign-out or a later sign-in
+    if (api !== latestBackend.current) return
+    // With the mailbox, so that no order of sign-ins shows one person's draft
+    // to another
+    const who = reply.principal.toText()
+    if (owner.current !== null && owner.current !== who) {
+      setDraft(null)
+      setSelected(null)
+      setView('inbox')
+    }
+    owner.current = who
+    setEnded(false)
+    setMe(reply)
     setBackend(api)
   }, [])
 
@@ -656,7 +678,9 @@ export function App() {
   useEffect(() => {
     if (!session || !principal) return
     return session.watch(() => {
-      setEndedFor(principal)
+      // A sign-out closed the session before it ended the sign-in
+      if (!latestBackend.current) return
+      setEnded(true)
       closeSession()
     })
   }, [session, principal])
@@ -683,16 +707,10 @@ export function App() {
 
   const signIn = async () => {
     if (!session) return
+    signIns.current++
     try {
       setError('')
-      const identity = await session.signIn()
-      if (endedFor !== null && identity.getPrincipal().toText() !== endedFor) {
-        setDraft(null)
-        setSelected(null)
-        setView('inbox')
-      }
-      await open(identity)
-      setEndedFor(null)
+      await open(await session.signIn())
     } catch (e) {
       setError(errorText(e))
     }
@@ -701,12 +719,21 @@ export function App() {
   const signOut = async () => {
     // Whoever signs in next starts from the system's, not this person's
     resetTheme()
-    await session?.signOut()
+    // First, as ending the sign-in at Internet Identity can be slow or fail
     closeSession()
+    owner.current = null
     setDraft(null)
-    setEndedFor(null)
+    setEnded(false)
     setSelected(null)
     setView('inbox')
+    setError('')
+    const before = signIns.current
+    try {
+      await session?.signOut()
+    } catch (e) {
+      // Not over a sign-in begun since
+      if (signIns.current === before) setError(errorText(e))
+    }
   }
 
   if (loading) return <main className="centered">Loading…</main>
@@ -715,7 +742,7 @@ export function App() {
       <SignIn
         onSignIn={signIn}
         error={error}
-        ended={endedFor !== null}
+        ended={ended}
         keptDraft={draft !== null}
       />
     )

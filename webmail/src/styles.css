@@ -1519,7 +1519,7 @@ button.fab {
     width: 44px;
     height: 44px;
   }
-  /* Compose's buttons with a name beside the icon, and the segments of its
+  /* The buttons with a name beside the icon, and the segments of Compose's
      Text | HTML email switch, above their desktop 32px */
   button.text-button,
   .segmented label {
