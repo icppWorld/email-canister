@@ -45,10 +45,13 @@ static void text_append(Text *text, const char *data, size_t length) {
 
 // The length of UTF-8 cut at `length`, without a character cut in half
 static size_t whole_characters(const char *data, size_t length) {
-  while (length > 0 && ((unsigned char)data[length - 1] & 0xC0) == 0x80)
-    length--;
-  if (length > 0 && (unsigned char)data[length - 1] >= 0xC0) length--;
-  return length;
+  size_t start = length;
+  while (start > 0 && ((unsigned char)data[start - 1] & 0xC0) == 0x80)
+    start--;
+  if (start == 0) return 0;
+  const unsigned char lead = (unsigned char)data[--start];
+  const size_t size = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+  return start + size <= length ? start + size : start;
 }
 
 // Ends the text with a NUL
@@ -128,11 +131,13 @@ static char *read_address(const struct mailimf_mailbox *mailbox) {
   return out;
 }
 
+// "Name <address>", or the one of them that there is
 static char *format_sender(const struct mailimf_mailbox *mailbox,
                            const char *address) {
-  if (address == NULL) address = "";
   char *name =
       mailbox->mb_display_name ? decode_header(mailbox->mb_display_name) : NULL;
+  if (name != NULL && name[0] != '\0' && address == NULL) return name;
+  if (address == NULL) address = "";
   size_t size = strlen(address) + (name ? strlen(name) : 0) + 4;
   char *out = malloc(size);
   if (out != NULL) {

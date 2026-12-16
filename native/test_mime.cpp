@@ -2,6 +2,7 @@
 // list of mail: src/ingest/mime_extract.c.
 
 #include <string>
+#include <sys/resource.h>
 
 #include "mime_extract.h"
 #include "support.h"
@@ -50,6 +51,13 @@ Parsed parse(const std::string &raw) {
   return parsed;
 }
 
+// The most memory the process has had, in the unit of the system
+long peak_memory() {
+  rusage usage;
+  getrusage(RUSAGE_SELF, &usage);
+  return usage.ru_maxrss;
+}
+
 } // namespace
 
 void test_mime() {
@@ -69,6 +77,9 @@ void test_mime() {
       {"quotes in addresses", attached("Cc: a" + folded(",\\\"", 4000))},
       {"a group in addresses", attached("Cc: \"" + folded(",\\\"x", 1500) +
                                         "\":" + folded("a,", 1500))},
+      {"a group before a long address",
+       attached("Cc: \"" + folded(",\\\"x", 1000) + "\":<" +
+                std::string(1900000, 'a'))},
       {"encoded words without an end",
        attached("Cc: " + folded("=?a?Q?,", 3000))},
       {"a long boundary",
@@ -84,6 +95,21 @@ void test_mime() {
     const Parsed next = parse(k_from + "Subject: Next\r\n\r\nhello\r\n");
     check(test, next.ok, "it was not parsed");
     expect_equal(test, next.subject, "Next");
+  }
+  for (const char *header : {"Content-Language: ", "Content-Type: a/b"}) {
+    const std::string test = "a parse that ends early frees its memory";
+    const bool language =
+        std::string(header).find("Language") != std::string::npos;
+    std::string list;
+    for (int i = 0; i < 1500000; ++i)
+      list += language ? ",aaaa" : ";a=b";
+    const std::string raw = part(header + list);
+    check(test, !parse(raw).ok, "the message was parsed");
+    const long once = peak_memory();
+    for (int i = 0; i < 5; ++i)
+      parse(raw);
+    check(test, peak_memory() < once + once / 2,
+          std::string(header) + " leaves memory behind");
   }
   {
     const std::string test = "a large ordinary message is parsed";
@@ -148,8 +174,16 @@ void test_mime() {
     check(test, cut.sender.size() <= 2048 + 23,
           std::to_string(cut.sender.size()) + " bytes of sender");
     expect_equal(test, cut.address, "ann@sender.example");
+    const Parsed whole =
+        parse(k_from + "Subject: " + umlauts + "\r\n\r\nhello\r\n");
+    expect_equal(test, whole.subject, umlauts.substr(0, 2048));
     const Parsed no_address =
         parse("From: <" + std::string(400, 'a') + "@sender.example>\r\n\r\nhi");
     check(test, no_address.address.empty(), "an address of 400 bytes is kept");
+    expect_equal(test,
+                 parse("From: Ann <" + std::string(400, 'a') +
+                       "@sender.example>\r\n\r\nhi")
+                     .sender,
+                 "Ann");
   }
 }
