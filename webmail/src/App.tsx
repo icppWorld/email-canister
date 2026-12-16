@@ -178,12 +178,16 @@ function SignIn({
             {keptDraft && ' Your unsent message reopens once you do.'}
           </p>
         )}
-        <IconButton
-          variant="primary"
-          label="Sign in with Internet Identity"
-          icon="signIn"
+        {/* With its text, unlike other buttons: it is the first thing a new
+            user meets, and a phone shows no tooltip */}
+        <button
+          type="button"
+          className="text-button primary"
           onClick={onSignIn}
-        />
+        >
+          <Icon name="signIn" />
+          Sign in with Internet Identity
+        </button>
         {error && (
           <p className="error" role="alert">
             {error}

@@ -2020,12 +2020,13 @@ test('every button is an icon, with its name as its tooltip', async ({
     )
   await window.getByRole('button', { name: 'Close' }).click()
 
-  // The sign-in page
+  // The sign-in page's one button shows its text, as a new user meets it first
   await signOut(page)
+  const signIn = 'Sign in with Internet Identity'
   await expect(
-    page.getByRole('button', { name: 'Sign in with Internet Identity' })
-  ).toBeVisible()
-  await allIcons('sign-in')
+    page.getByRole('button', { name: signIn, exact: true })
+  ).toHaveText(signIn)
+  await expect(page.locator('button:visible')).toHaveCount(1)
   await context.close()
 
   // The Admin panel
