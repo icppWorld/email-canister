@@ -1,5 +1,5 @@
 {
-  "about": "Exact copies of files of the onicai brand. Refresh them from the source instead of editing them; brand.json holds its token values.",
+  "about": "Exact copies of files of the onicai brand, but for logos/, which is this project's own: the brand's mark beside the name email-canister, in the brand's lettering. Refresh the copies from the source instead of editing them; brand.json holds its token values.",
   "source": "the onicai Branding Guide, https://claude.ai/artifact/4WKXa28Kxg6CUMXYFFm2Fw",
   "version": "1796663905-6e3b",
   "copied": "2026-12-07",
@@ -11,7 +11,7 @@
     "favicons/mark-full-bleed.svg": "37cbb6e52969a1b5ad3407fc5f98a26b03b75cee1680006bf6fd0fcf9f619e38",
     "fonts/Inter.woff2": "54a7c5a658ed3385bb97150081d53074d5668effda162dafa09e784a2bed4408",
     "fonts/OFL.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
-    "logos/logo-colour-on-dark.svg": "0332b6138b2415c18e7e4a6cf1e6a1df5f75b4e9c4abe6fff78a53248bf51de9",
-    "logos/logo-colour-on-light.svg": "b92681609395d4fb3819304943ad2263f39209c497c46244a757005dc00f0aef"
+    "logos/logo-on-dark.svg": "3a0a34240383b4f5bf18a6b193d9a730bc411573387f2f80254115bda8da94ae",
+    "logos/logo-on-light.svg": "be0eb996e05ef7db391dffa8d19fc7c369501f837c133a49e10ce26712869da0"
   }
 }
