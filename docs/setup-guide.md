@@ -57,14 +57,18 @@ Create both canisters on the IC once (a domain registered elsewhere adds a third
 icp deploy email-canister --environment ic
 ```
 
-To upgrade later, after vendoring the new release and updating the pin, stop the canister first: a snapshot is only safe to restore when no call is in flight, and the upgrade needs it stopped too.
+To upgrade later, vendor the new release and update the pin, then run these commands, each only once the one before it succeeded:
 
 ```bash
+icp build email-canister --environment ic
 icp canister stop email-canister --environment ic
 icp canister snapshot create email-canister --environment ic
 icp canister install email-canister --mode upgrade --environment ic
 icp canister start email-canister --environment ic
 ```
+
+- `icp build` checks the vendored wasm against the pin. `icp canister install` installs what the last build made: without this build it puts the previous release's wasm back and still reports success, or it fails while the canister is stopped.
+- The canister is stopped because a snapshot is only safe to restore when no call is in flight, and the upgrade needs it stopped too.
 
 Then check the module hash with `scripts/check.sh`. If anything is wrong, stop the canister and restore the snapshot.
 

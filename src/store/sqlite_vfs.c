@@ -8,6 +8,7 @@
 // A canister runs one message at a time and a trap rolls back all its memory,
 // so locks can be no-ops and sync has nothing to do.
 
+#include <errno.h>
 #include <fcntl.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -156,7 +157,10 @@ static int vfs_access(sqlite3_vfs *vfs, const char *path, int flags,
   (void)flags;
   struct stat st;
   *result = stat(path, &st) == 0;
-  return SQLITE_OK;
+  if (*result) return SQLITE_OK;
+  // Only a missing file is an answer. SQLite asks here for a hot journal, and
+  // would take any other failure for "no journal".
+  return errno == ENOENT || errno == ENOTDIR ? SQLITE_OK : SQLITE_IOERR_ACCESS;
 }
 
 static int vfs_full_pathname(sqlite3_vfs *vfs, const char *path, int size,

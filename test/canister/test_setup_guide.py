@@ -1,0 +1,89 @@
+"""The upgrade commands of docs/setup-guide.md install the newly vendored
+release: run as they stand, for the local network instead of the IC, in a
+deployment repository with a local network of its own. An empty wasm stands in
+for each release.
+
+$ icp network start -d
+$ pytest --network=local --identity=$TEST_IDENTITY test/canister/test_setup_guide.py
+
+The replica of the first command is only what every test here asks for: this one
+starts and stops its own.
+"""
+
+# pylint: disable=missing-function-docstring
+
+import hashlib
+import re
+import shlex
+import subprocess
+from pathlib import Path
+from typing import Iterator, List
+
+import pytest
+
+from .support import ROOT
+
+CANISTER = "email-canister"
+
+ICP_YAML = """\
+canisters:
+  - name: email-canister
+    recipe:
+      type: '@dfinity/prebuilt@v2.0.0'
+      configuration:
+        path: email-canister.wasm
+        sha256: {sha256}
+networks:
+  - name: local
+    mode: managed
+    gateway:
+      port: 0
+"""
+
+
+def upgrade_commands() -> List[List[str]]:
+    guide = (ROOT / "docs" / "setup-guide.md").read_text(encoding="utf-8")
+    block = re.search(r"^To upgrade later.*?```bash\n(.*?)```", guide, re.M | re.S)
+    assert block, "no upgrade commands in the setup guide"
+    commands = block.group(1).replace("--environment ic", "--environment local")
+    return [shlex.split(line) for line in commands.splitlines()]
+
+
+def run(folder: Path, *command: str) -> str:
+    done = subprocess.run(
+        command, cwd=folder, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, f"{command}: {done.stdout}{done.stderr}"
+    return done.stdout
+
+
+def vendor(folder: Path, release: int) -> str:
+    """Puts a release's wasm and its pin in place, and returns its sha256"""
+    # An empty module, with a custom section named by the release
+    wasm = b"\0asm\1\0\0\0" + bytes([0, 2, 1]) + str(release).encode()
+    (folder / "email-canister.wasm").write_bytes(wasm)
+    sha256 = hashlib.sha256(wasm).hexdigest()
+    (folder / "icp.yaml").write_text(ICP_YAML.format(sha256=sha256), encoding="utf-8")
+    return sha256
+
+
+@pytest.fixture(name="deployment")
+def deployment_fixture(tmp_path: Path) -> Iterator[Path]:
+    vendor(tmp_path, 1)
+    run(tmp_path, "icp", "network", "start", "-d")
+    yield tmp_path
+    run(tmp_path, "icp", "network", "stop")
+
+
+def test__the_guides_upgrade_installs_the_new_release(
+    deployment: Path, identity: str
+) -> None:
+    on_local = ("--environment", "local", "--identity", identity)
+    run(deployment, "icp", "deploy", CANISTER, *on_local)
+
+    second = vendor(deployment, 2)
+    for command in upgrade_commands():
+        run(deployment, *command, "--identity", identity)
+    status = run(deployment, "icp", "canister", "status", CANISTER, *on_local)
+    assert second in status, status
+    assert "Status: Running" in status

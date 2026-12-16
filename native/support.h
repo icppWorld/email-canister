@@ -123,6 +123,7 @@ struct Send {
   native::traps(test, method, #method, __VA_ARGS__)
 
 // The test groups, one per file
+void test_vfs();
 void test_smtp(MockIC &mock_ic);
 void test_admin(MockIC &mock_ic);
 void test_mailbox(MockIC &mock_ic);
