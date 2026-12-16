@@ -92,7 +92,8 @@ def test__the_guides_upgrade_installs_the_new_release(
 
     second = vendor(deployment, 2)
     for command in upgrade_commands():
-        run(deployment, *command, "--identity", identity)
+        # A build takes no identity
+        run(deployment, *command, *(on_local[2:] if "canister" in command else ()))
     status = run(deployment, "icp", "canister", "status", CANISTER, *on_local)
     assert second in status, status
     assert "Status: Running" in status
