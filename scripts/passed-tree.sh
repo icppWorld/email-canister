@@ -14,9 +14,9 @@
 # passed.
 #
 # This keeps a marker from any other branch's run from skipping main's tests.
-# It does not guard against someone who can push: they can push to main
-# directly, and the push that merges their change runs their copy of this
-# script. Reviews guard that: main has no branch protection.
+# It does not guard against someone who can push a branch: their pull request,
+# and the push that merges it, run their copy of this script. Reviews guard
+# that.
 set -uo pipefail
 scripts=$(dirname "$0")
 

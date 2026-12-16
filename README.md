@@ -66,7 +66,7 @@ Each release on GitHub is a zip with the backend wasm, built reproducibly in Doc
   - a code review of the branch, then a security review, each repeated until a round leaves nothing to address; a fix from either goes through both. A round that only undoes an earlier round's fix ends the loop: the pull request records the choice;
   - CodeRabbit's review on GitHub, whose findings are fixed or answered. It never blocks a merge: when it is rate-limited or slow, the pull request merges on the other reviews and says so;
   - `scripts/check-neutral.sh` passes. The repository is public and describes the product only, so files, commits and pull request text name no deployment, person or mail service; the script checks files and commit messages against a list of names kept outside the repository, and lets this repository's own address through. CI skips it on a pull request from a fork, which gets no secrets, so a maintainer runs it before merging one;
-  - CI passes.
+  - CI passes. `main` takes changes only through a pull request, whose check `all checks` passes once every CI job passed or was skipped for its files.
 
   The pull request lists each review's findings and what was done about them.
 
