@@ -128,6 +128,7 @@ Local replica, with limits of 40B instructions per update and 5B per query.
 - Spam protection is the gateway's SPF and DKIM checks plus allow and block rules, and each mailbox's blocked senders, whose mail goes to Spam; there is no content filtering.
 - Node operators can read canister memory, and the mail gateway's operator can read outbound mail.
 - Messages over about 2 MB are refused.
+- Sending calls the relay bridge with an unbounded-wait call, so that a send's outcome is rarely lost. On a subnet that rejects such calls to other subnets, as the deployment guides of Cloud Engine subnets say theirs do, sending would probably fail. This is untested.
 - A whole-file `admin_check` fits in one call for a mailbox file up to about 2.6 GB, and a check of the search index alone up to about 0.8 GB. The quota counts message bytes, and a file of small mail is about 1.4 times those, so a mailbox of small mail filled to the default 2 GiB quota is a file of about 3 GB, which one call cannot check. Mail with large attachments fills the quota with a file barely larger than its bytes.
 - Mail deleted for good leaves the listing and the search at once, but its bytes can stay in the mailbox file's free pages, and its words in the search index's segments, until they are reused or merged. A member who downloads the file can recover it. A purge removes the whole file.
 - A downloaded mailbox file opens with any SQLite 3. Its search index, `fts`, uses FTS5's `contentless_delete=1`, so querying it needs SQLite 3.43 or newer.
