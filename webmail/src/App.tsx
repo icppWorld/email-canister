@@ -155,6 +155,9 @@ function Logo({ large = false }: { large?: boolean }) {
   )
 }
 
+const SIGN_OUT_UNCONFIRMED =
+  'You are signed out in this browser, but Internet Identity could not be reached to end the sign-in there. It ends by itself within 7 days.'
+
 function SignIn({
   onSignIn,
   error,
@@ -656,6 +659,8 @@ export function App() {
   useEffect(() => {
     if (!session || !principal) return
     return session.watch(() => {
+      // A sign-out closed the session before it ended the sign-in
+      if (!latestBackend.current) return
       setEndedFor(principal)
       closeSession()
     })
@@ -701,12 +706,20 @@ export function App() {
   const signOut = async () => {
     // Whoever signs in next starts from the system's, not this person's
     resetTheme()
-    await session?.signOut()
+    // First, as ending the sign-in at Internet Identity can be slow or fail
     closeSession()
     setDraft(null)
     setEndedFor(null)
     setSelected(null)
     setView('inbox')
+    setError('')
+    try {
+      await session?.signOut()
+    } catch {
+      // This browser forgot the sign-in all the same. Nobody signed in since
+      // needs to know.
+      if (!latestBackend.current) setError(SIGN_OUT_UNCONFIRMED)
+    }
   }
 
   if (loading) return <main className="centered">Loading…</main>

@@ -197,3 +197,62 @@ test('an error of Internet Identity shows with what to do about it', async ({
     'Sign-in did not finish. Try again. If it keeps failing, send your administrator this: No such origin'
   )
 })
+
+// Signs in, then out, and returns the texts the page showed from the click on
+// Sign out until the sign-in page stayed: the message this looks for was there
+// for a moment only
+async function signOutWatched(page: Page) {
+  await createIdentity(await openSignIn(page))
+  await expect(
+    page.getByRole('heading', { name: 'Not activated yet' })
+  ).toBeVisible()
+  return async (settled: () => Promise<void>) => {
+    await page.evaluate(() => {
+      const shown: string[] = []
+      Object.assign(window, { shown })
+      new MutationObserver(() => shown.push(document.body.innerText)).observe(
+        document.body,
+        { childList: true, subtree: true, characterData: true }
+      )
+    })
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await expect(
+      page.getByRole('button', { name: 'Sign in with Internet Identity' })
+    ).toBeVisible()
+    await settled()
+    return page.evaluate(() =>
+      (window as unknown as { shown: string[] }).shown.join('\n')
+    )
+  }
+}
+
+test('a sign-out does not say that the sign-in has ended', async ({ page }) => {
+  const signOut = await signOutWatched(page)
+  // The call that ends the sign-in at Internet Identity
+  const ended = page.waitForResponse(/\/api\/.*\/call$/)
+  const shown = await signOut(async () => {
+    await (await ended).finished()
+  })
+  expect(shown).toContain(await page.locator('h1').innerText())
+  expect(shown).not.toContain('Your sign-in has ended')
+  await expect(signInAlert(page)).toHaveCount(0)
+})
+
+test('a sign-out that cannot reach Internet Identity says so', async ({
+  page,
+}) => {
+  const signOut = await signOutWatched(page)
+  await page.route('**/api/**', (route) => route.abort())
+  const shown = await signOut(() =>
+    expect(signInAlert(page)).toHaveText(
+      'You are signed out in this browser, but Internet Identity could not be reached to end the sign-in there. It ends by itself within 7 days.'
+    )
+  )
+  expect(shown).not.toContain('Your sign-in has ended')
+  // Signed out in this browser
+  await page.unroute('**/api/**')
+  await page.reload()
+  await expect(
+    page.getByRole('button', { name: 'Sign in with Internet Identity' })
+  ).toBeVisible()
+})

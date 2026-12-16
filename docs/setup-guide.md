@@ -108,7 +108,7 @@ icp deploy email-canister --environment ic
 
 Skip this on a first install: go on with step 4.
 
-To upgrade later, vendor the new release and update the pin, then run these commands, each only once the one before it succeeded:
+To upgrade later, read the new release's upgrade notes, and commit the deployment as it is, so that its pin and settings are easy to return to. Then vendor the new release as in step 1, update the pin, and run these commands, each only once the one before it succeeded:
 
 ```bash
 icp build email-canister --environment ic
@@ -123,7 +123,14 @@ icp canister start email-canister --environment ic
 
 Then check the module hash with `check.sh`, as step 8 does. If anything is wrong, stop the canister, restore the snapshot and start the canister again.
 
-Read the release notes' upgrade notes before upgrading.
+Deploy the webmail again too, with both commands of step 4 and the same options as before: until then it stays at the earlier release. When the upgrade notes say that only the webmail changed, skip the commands above: vendor and pin the release, then deploy the webmail.
+
+Once the upgrade is good, delete the snapshot, which costs cycles as long as it is kept. The first command prints its id:
+
+```bash
+icp canister snapshot list email-canister --environment ic
+icp canister snapshot delete email-canister <snapshot id> --environment ic
+```
 
 ## 4. Configure and deploy the webmail
 
