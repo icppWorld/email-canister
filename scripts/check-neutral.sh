@@ -17,8 +17,9 @@ set -euo pipefail
 LC_ALL=C
 export LC_ALL
 
-# Where the project is published. The exact address is no mention of its owner;
-# the owner's name anywhere else is, another repository of theirs included
+# Where the project is published. The exact address, in this letter case, is no
+# mention of its owner; the owner's name anywhere else is, another repository of
+# theirs included
 OWN_ADDRESS=onicai/email-canister
 
 TOOLCHAIN_FILES=(
@@ -63,10 +64,12 @@ report() { echo "$1"; hits=$((hits + 1)); }
 # Reads `line number:line` hits, and prints those that still mention a name once
 # the repository's own address is taken out
 other_mentions() {
-  local line rest
+  local line rest own
+  # A .git or full stops may follow the address; a longer name may not
+  own="s#(^|[^A-Za-z0-9_.-])$OWN_ADDRESS(\\.git)?(\\.*([^A-Za-z0-9_.-]|\$))#\\1\\3#g"
   while IFS= read -r line; do
-    # A .git or a full stop may follow the address; a longer name may not
-    rest=$(sed -E "s#(^|[^A-Za-z0-9_.-])$OWN_ADDRESS(\\.git)?(\\.?([^A-Za-z0-9_.-]|\$))#\\1\\3#g" <<<"${line#*:}")
+    # Twice: two addresses with one character between them share that boundary
+    rest=$(sed -E -e "$own" -e "$own" <<<"${line#*:}")
     if grep -qiF -f "$names" <<<"$rest"; then printf '%s\n' "$line"; fi
   done
 }

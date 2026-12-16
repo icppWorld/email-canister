@@ -41,6 +41,8 @@ def check(*args: str) -> "subprocess.CompletedProcess[str]":
         f"https://github.com/{ADDRESS}",
         f"git@github.com:{ADDRESS}.git",
         f"See {ADDRESS}.",
+        f"See {ADDRESS}...",
+        f"{ADDRESS} {ADDRESS},{ADDRESS}",
         f"[here](https://github.com/{ADDRESS}/releases) or `{ADDRESS}`",
     ],
 )
@@ -61,6 +63,7 @@ def test_own_address_passes(tmp_path: Path, line: str) -> None:
         f"{OWNER}/another-repository",
         f"{ADDRESS}-mail",
         f"{ADDRESS}.mail",
+        f"{ADDRESS}...mail",
         f"my{ADDRESS}",
         f"my-{ADDRESS}",
         f"{ADDRESS} runs for {OWNER}",
