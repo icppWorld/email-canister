@@ -121,9 +121,11 @@ icp canister start email-canister --environment ic
 - `icp build` checks the vendored wasm against the pin. `icp canister install` installs what the last build made: without this build it puts the previous release's wasm back and still reports success, or it fails while the canister is stopped.
 - The canister is stopped because a snapshot is only safe to restore when no call is in flight, and the upgrade needs it stopped too. If the stop, the snapshot or the install fails, start it again with the last command before looking for the cause: until then it takes no mail.
 
+Before you go on, see that `icp canister status email-canister --environment ic` prints the new wasm's sha256 as the module hash.
+
 Deploy the webmail again too, with both commands of step 4 and the same options as before: until then it stays at the earlier release. When the upgrade notes say that the bridge changed, update it as step 5 does.
 
-Then run `check.sh` with the new release's wasm sha256, as step 8 does, also when you skipped the commands above: it checks that the backend runs the release's wasm, and the rest of the deployment.
+Then run `check.sh` with the new release's wasm sha256, as step 8 does, also when you skipped the commands above. It does not look at the webmail: reload that in your browser, sign in, and see that the menu under your account names the new release.
 
 If anything is wrong, read "Rolling back" in the upgrade notes before you restore a snapshot: restoring undoes everything since it was made, mail received included, and when only the webmail changed, deploying the earlier one is enough. To restore, stop the canister, restore the snapshot and start the canister again. Then put the earlier release's pin back, vendor that release, run `icp build email-canister --environment ic`, and deploy its webmail.
 
