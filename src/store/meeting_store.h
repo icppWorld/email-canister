@@ -30,7 +30,7 @@ struct MeetingRoom {
 
 // What a mailbox's new events start with
 enum class PresetKind : int64_t {
-  k_not_chosen = 0, // its first deployment room, or none without one
+  k_not_chosen = 0, // the webmail takes it as none
   k_none = 1,
   k_direct = 2, // a direct chat with the member who makes the event
   k_room = 3,   // `room`, the deployment's or the mailbox's
