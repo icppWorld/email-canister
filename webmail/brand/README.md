@@ -81,7 +81,7 @@ The fields:
 
 ## The default look
 
-`default-brand/` is a brand folder like any other, used when `--brand` is left out. Its files are exact copies from the onicai brand's [Branding Guide](https://claude.ai/artifact/4WKXa28Kxg6CUMXYFFm2Fw), at the version its `manifest.json` names, and the roles and families in its `brand.json` are that guide's token values. To refresh it, copy the files again, take over the changed token values, and update the version, date and sha256 values in `manifest.json`. The Inter font keeps its own licence, `fonts/OFL.txt`, which is published with it.
+`default-brand/` is a brand folder like any other, used when `--brand` is left out. Its logo, in `logos/`, is this project's own: the onicai brand's mark beside the name email-canister. The other files are exact copies from that brand's [Branding Guide](https://claude.ai/artifact/4WKXa28Kxg6CUMXYFFm2Fw), at the version its `manifest.json` names, and the roles and families in its `brand.json` are that guide's token values. To refresh it, copy the files again, take over the changed token values, and update the version, date and sha256 values in `manifest.json`. The Inter font keeps its own licence, `fonts/OFL.txt`, which is published with it.
 
 The Branding Guide is public, and you are welcome to use it for an app of your own that goes with the onicai brand. This repository's MIT licence covers the logo files that ship in `default-brand/`, not the rest of the onicai brand or its name.
 

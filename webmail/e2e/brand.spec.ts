@@ -125,7 +125,12 @@ test('without a brand the webmail has the default look, with its files', () => {
     tagline: 'Your email, in a canister you own.',
     dark: true,
   })
-  expect(logo.alt).not.toBe('')
+  // The mark beside this project's name, not its owner's
+  expect(logo.alt).toBe('email-canister')
+  for (const file of [logo.light, logo.dark])
+    expect(readFileSync(path.join(out, file), 'utf8')).toContain(
+      '<title>email-canister</title>'
+    )
   expect(background.fit).toBe('cover')
   const css = brandCss(out)
   const links = [

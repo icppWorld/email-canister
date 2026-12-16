@@ -3,9 +3,9 @@
   "label": "Mail",
   "tagline": "Your email, in a canister you own.",
   "logo": {
-    "light": "logos/logo-colour-on-light.svg",
-    "dark": "logos/logo-colour-on-dark.svg",
-    "alt": "onicai"
+    "light": "logos/logo-on-light.svg",
+    "dark": "logos/logo-on-dark.svg",
+    "alt": "email-canister"
   },
   "icons": [
     {
