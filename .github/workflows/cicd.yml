@@ -51,7 +51,7 @@ env:
   ICPP_PRO_REF: ${{ inputs.icpp-pro-ref }}
   ICPP_CANDID_REF: ${{ inputs.icpp-candid-ref }}
   # Called, a bare checkout would check out the caller's repository
-  CHECKOUT_REPOSITORY: ${{ inputs.icpp-pro-ref && 'icppWorld/email-canister' || github.repository }}
+  CHECKOUT_REPOSITORY: ${{ inputs.icpp-pro-ref && 'onicai/email-canister' || github.repository }}
   CHECKOUT_REF: ${{ inputs.icpp-pro-ref && (inputs.email-canister-ref || 'main') || '' }}
   # Called, no checkout keeps the caller's token for the code it then runs
   CHECKOUT_CREDENTIALS: ${{ !inputs.icpp-pro-ref }}

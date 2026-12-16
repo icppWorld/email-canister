@@ -1,0 +1,79 @@
+"""The neutral check lets the repository's own address through, and still finds
+its owner's name anywhere else: scripts/check-neutral.sh, with a denylist that
+holds only that name.
+
+$ pytest test/test_check_neutral.py
+"""
+
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+# pylint: disable=missing-function-docstring
+
+
+SCRIPT = Path(__file__).parent.parent / "scripts" / "check-neutral.sh"
+# The owner's name is never written out here: the check would find it
+_address = re.search(
+    r"^OWN_ADDRESS=(\S+)$", SCRIPT.read_text(encoding="utf-8"), re.MULTILINE
+)
+ADDRESS = _address.group(1) if _address else ""
+OWNER = ADDRESS.split("/", maxsplit=1)[0]
+
+
+def check(*args: str) -> "subprocess.CompletedProcess[str]":
+    return subprocess.run(
+        [str(SCRIPT), *args],
+        env={**os.environ, "NEUTRAL_DENYLIST_TEXT": OWNER},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        ADDRESS,
+        f"https://github.com/{ADDRESS}",
+        f"git@github.com:{ADDRESS}.git",
+        f"See {ADDRESS}.",
+        f"[here](https://github.com/{ADDRESS}/releases) or `{ADDRESS}`",
+    ],
+)
+def test_own_address_passes(tmp_path: Path, line: str) -> None:
+    (tmp_path / "file.md").write_text(f"{line}\n", encoding="utf-8")
+    result = check(str(tmp_path))
+    assert result.returncode == 0, result.stdout + result.stderr
+    result = check("--message", str(tmp_path / "file.md"))
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        OWNER,
+        f"mail.{OWNER}.com",
+        f"github.com/{OWNER}",
+        f"{OWNER}/another-repository",
+        f"{ADDRESS}-mail",
+        f"{ADDRESS}.mail",
+        f"my{ADDRESS}",
+        f"my-{ADDRESS}",
+        f"{ADDRESS} runs for {OWNER}",
+    ],
+)
+def test_owner_elsewhere_is_found(tmp_path: Path, line: str) -> None:
+    (tmp_path / "file.md").write_text(f"first\n{line}\n", encoding="utf-8")
+    result = check(str(tmp_path))
+    assert result.returncode == 1, result.stdout + result.stderr
+    # The report shows the line as it is in the file
+    assert f"file.md:2:{line}" in result.stdout
+
+
+def test_owner_in_a_file_name_is_found(tmp_path: Path) -> None:
+    (tmp_path / f"{OWNER}.md").write_text("nothing\n", encoding="utf-8")
+    assert check(str(tmp_path)).returncode == 1
