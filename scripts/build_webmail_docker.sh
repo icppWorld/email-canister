@@ -21,6 +21,7 @@ rm -rf "$out/webmail"
 mkdir -p "$out/webmail"
 cp -R dist "$out/webmail/dist"
 cp brand/brand.mjs brand/brand.d.mts brand/default.json brand/README.md "$out/webmail/"
+cp -R brand/default-brand "$out/webmail/default-brand"
 
 # One hash for the whole build: the sorted list of every file and its sha256
 (cd "$out/webmail/dist" && find . -type f ! -name '._*' -print0 | sort -z | xargs -0 sha256sum) >"$out/webmail/dist.sha256sums"

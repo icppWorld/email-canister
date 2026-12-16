@@ -1,0 +1,100 @@
+{
+  "name": "Mail",
+  "label": "Mail",
+  "tagline": "Your email, in a canister you own.",
+  "logo": {
+    "light": "logos/logo-colour-on-light.svg",
+    "dark": "logos/logo-colour-on-dark.svg",
+    "alt": "onicai"
+  },
+  "icons": [
+    {
+      "file": "favicons/mark-favicon.svg",
+      "sizes": "any"
+    },
+    {
+      "file": "favicons/favicon-32.png",
+      "sizes": "32x32"
+    }
+  ],
+  "appleTouch": "favicons/apple-touch-icon-180.png",
+  "fonts": [
+    {
+      "family": "Inter",
+      "file": "fonts/Inter.woff2",
+      "licence": "fonts/OFL.txt",
+      "weight": "400 700"
+    }
+  ],
+  "families": {
+    "heading": "Inter, system-ui, sans-serif",
+    "body": "Inter, system-ui, sans-serif",
+    "mono": "ui-monospace, SFMono-Regular, Menlo, monospace"
+  },
+  "roles": {
+    "surface": {
+      "light": "#FFFFFF",
+      "dark": "#0B0A0F"
+    },
+    "surface-muted": {
+      "light": "#F7F5FC",
+      "dark": "#0C0B12"
+    },
+    "surface-raised": {
+      "light": "#FFFFFF",
+      "dark": "#15141B"
+    },
+    "ink": {
+      "light": "#0B0A0F",
+      "dark": "#E5E7EB"
+    },
+    "ink-muted": {
+      "light": "#4B5563",
+      "dark": "#9CA3AF"
+    },
+    "border": {
+      "light": "#E7E3F1",
+      "dark": "#1F1E23"
+    },
+    "border-strong": "#6B7280",
+    "action": "#653FC5",
+    "action-hover": "#5A37B5",
+    "on-action": "#FFFFFF",
+    "action-text": {
+      "light": "#653FC5",
+      "dark": "#A78BFA"
+    },
+    "focus-ring": {
+      "light": "#653FC5",
+      "dark": "#A78BFA"
+    },
+    "danger": {
+      "light": "#B91C1C",
+      "dark": "#F87171"
+    },
+    "warning": {
+      "light": "#B45309",
+      "dark": "#FBBF24"
+    },
+    "radius-sm": "8px",
+    "radius-md": "12px",
+    "radius-lg": "16px",
+    "selected": {
+      "light": "#F1ECFC",
+      "dark": "#1A1430"
+    },
+    "warning-surface": {
+      "light": "#F7F5FC",
+      "dark": "#0C0B12"
+    },
+    "shadow-dialog": {
+      "light": "0 12px 32px -12px #653FC540",
+      "dark": "0 24px 80px -20px #653FC559"
+    }
+  },
+  "background": {
+    "light": "favicons/mark-full-bleed-light.svg",
+    "dark": "favicons/mark-full-bleed.svg",
+    "fit": "cover"
+  }
+}
