@@ -187,7 +187,7 @@ docker-build: docker-build-wasm docker-build-webmail
 docker-build-wasm:
 	@# Docker's bind mount tags out/ with an extended attribute; on a drive
 	@# without native attributes (exFAT) the next build cannot send the context
-	@if command -v xattr >/dev/null && test -d out; then xattr -c out; rm -f ._out; fi
+	@if [ "$$(uname)" = Darwin ] && test -d out; then xattr -c out; rm -f ._out; fi
 	@# Created here, or Docker creates it owned by root on Linux
 	mkdir -p out
 	$(COMPOSE) build --no-cache wasm && $(COMPOSE) run --rm wasm
