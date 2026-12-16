@@ -12,7 +12,7 @@ Email for your own domain, run from Internet Computer canisters you control.
 
 ## How it works
 
-[How email-canister works](https://claude.ai/artifact/ToCBwEqQCT4fojJvNituFr) explains each component and mail path with diagrams, and the risks of relying on it. Its source is [docs/how-it-works.html](docs/how-it-works.html).
+[How email-canister works](https://claude.ai/artifact/ToCBwEqQCT4fojJvNituFr) explains each component and mail path with diagrams. Its source is [docs/how-it-works.html](docs/how-it-works.html).
 
 [docs/design.md](docs/design.md) explains the architecture, the access model, the rules the implementation follows and the measured limits. [ROADMAP.md](ROADMAP.md) lists what comes next.
 

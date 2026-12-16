@@ -103,18 +103,10 @@ th, td { text-align: left; vertical-align: top; padding: 11px 14px; border-botto
 tr:last-child td { border-bottom: 0; }
 th { font: 600 11px/1.3 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); background: var(--bg); }
 td.num { font-variant-numeric: tabular-nums; font-family: var(--font-mono); font-size: 13px; white-space: nowrap; }
-.risks td:first-child { font-weight: 600; min-width: 190px; }
-.risks td:nth-child(2) { min-width: 220px; }
-.risks td:last-child { min-width: 260px; }
 .where td:first-child { font-weight: 600; min-width: 150px; }
 .where td { min-width: 150px; }
-.sev { display: inline-block; font: 600 10.5px/1 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; padding: 4px 6px; border-radius: 3px; margin-bottom: 6px; }
-.sev-high { color: var(--bad); border: 1px solid var(--bad); }
-.sev-med { color: var(--warn); border: 1px solid var(--warn); }
-.sev-low { color: var(--muted); border: 1px solid var(--line); }
 .note { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 12px 16px; max-width: 68ch; font-size: 15px; }
 .note p { margin: 0; }
-footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--line); padding-top: 20px; max-width: 68ch; }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 </style>
 
@@ -136,11 +128,10 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
       <a href="#inbound">Receiving mail</a>
       <a href="#storage">Storage</a>
       <a href="#outbound">Sending mail</a>
+      <a href="#calendar">Calendar and video meetings</a>
       <a href="#access">Who can see what</a>
       <a href="#components">The components</a>
-      <a href="#release">Releases and deploying</a>
       <a href="#limits">Measured limits</a>
-      <a href="#risks">Risks</a>
     </nav>
   </aside>
 
@@ -148,7 +139,7 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
     <header>
       <span class="eyebrow">email-canister · v0.26.1</span>
       <h1>How email-canister works</h1>
-      <p class="lede">email-canister is a product: a repository whose versioned releases hold the code a domain needs to run its own mail on the Internet Computer. A deployment serves one domain with two canisters you control, a C++ backend that receives, stores, indexes and sends mail, and a webmail that users sign in to with Internet Identity, plus a small domain canister for a domain registered elsewhere. The domain also needs a Caffeine app, which is not part of a release: it serves the domain's website, and sends mail through the release's bridge code added to its backend. This page explains each part, where it lives, how mail moves through them, and what you take on by relying on it.</p>
+      <p class="lede">email-canister is a product: a repository whose versioned releases hold the code a domain needs to run its own mail on the Internet Computer. A deployment serves one domain with two canisters you control, a C++ backend that receives, stores, indexes and sends mail, and a webmail that users sign in to with Internet Identity, plus a small domain canister for a domain registered elsewhere. The domain also needs a Caffeine app, which is not part of a release: it serves the domain's website, and sends mail through the release's bridge code added to its backend. This page explains each part, where it lives, and how mail moves through them.</p>
       <div class="meta"><span>Covers release v0.26.1</span><span>Source: docs/design.md, docs/setup-guide.md, bridge/README.md, webmail/brand/README.md, scripts/make-release-zip.sh</span></div>
     </header>
 
@@ -306,7 +297,7 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
 
             <rect class="box" x="24" y="66" width="120" height="56" rx="5"/>
             <text class="t-b" x="84" y="90" text-anchor="middle">Check</text>
-            <text class="t-s" x="84" y="107" text-anchor="middle">recipients, quota</text>
+            <text class="t-s" x="84" y="107" text-anchor="middle">the recipients</text>
             <rect class="box" x="164" y="66" width="120" height="56" rx="5"/>
             <text class="t-b" x="224" y="90" text-anchor="middle">Deduplicate</text>
             <text class="t-s" x="224" y="107" text-anchor="middle">mailbox+sender+ID</text>
@@ -323,11 +314,11 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
             <rect class="box" x="604" y="40" width="130" height="40" rx="5"/>
             <text class="t" x="669" y="65" text-anchor="middle">550 unknown user</text>
             <rect class="box" x="604" y="92" width="130" height="40" rx="5"/>
-            <text class="t" x="669" y="117" text-anchor="middle">451 try later</text>
+            <text class="t" x="669" y="117" text-anchor="middle">451 or 452, try later</text>
             <path class="edge-dash" d="M84,66 V24 H669 V36" marker-end="url(#ad)"/>
             <text class="t-s" x="360" y="18">no such mailbox</text>
             <path class="edge-dash" d="M570,112 H600" marker-end="url(#ad)"/>
-            <text class="t-s" x="742" y="108">malformed, full, backlog</text>
+            <text class="t-s" x="742" y="108">malformed, backlog, full</text>
 
             <rect class="zone" x="10" y="170" width="880" height="110" rx="6"/>
             <text class="t-m" x="24" y="192">LATER, FROM A TIMER · one call to itself per step, which may trap and roll back</text>
@@ -366,7 +357,7 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
           <li>A mailbox with 100 messages waiting in the queue answers 451, and the sending server retries later. So does every mailbox while 1,000 deliveries wait in all that the canister can work on now, a message counting once per recipient; mail waiting for a mailbox that is being downloaded or held for repair counts only toward that mailbox's 100.</li>
           <li>The gateway delivers headers and body separately, so the <code>Content-Type</code> header with the MIME boundary is stored with the body.</li>
           <li>The gateway refuses mail that fails SPF, or whose DKIM signatures all fail. It does not check that the signing domain matches <code>From</code> (DMARC), and passes no result to the canister. The webmail shows the delivering domain, as "via example.com", when it differs from the <code>From</code> domain, and "via an unnamed domain" when the envelope sender is empty.</li>
-          <li>Where the checks on a guest's answer to an invitation ask who sent it, the delivering domain must be the guest's, or a valid DKIM signature of the guest's domain, or of one above it, must sign it. An invitation or cancellation that its delivering domain does not vouch for goes by its sender's <code>From</code> domain once an aligned DKIM signature authenticates it, so updates sent through any relay find the event. The backend verifies these signatures itself, fetching the key over DNS-over-HTTPS from two public resolvers that must agree: its only HTTPS outcalls, paid in cycles, made only for an answer that would count or an invitation from a sender not blocked. Parsing mail fetches at most 12 keys an hour, each fetch up to four outcalls. A resolver that answers wrongly can stop answers being taken and make an invitation go by its delivering domain, unless both agree on a wrong key.</li>
+          <li>Where the checks on a guest's answer to an invitation ask who sent it, the delivering domain must be the guest's, or a valid DKIM signature of the guest's domain, or of one above it, must sign it. An invitation or cancellation that its delivering domain does not vouch for goes by its sender's <code>From</code> domain once an aligned DKIM signature authenticates it, so signed updates find the event whichever relay sent them. A cancellation must also call the event off for everyone, or name the mailbox as a guest. The backend verifies these signatures itself, fetching the key over DNS-over-HTTPS from two public resolvers that must agree: its only HTTPS outcalls, paid in cycles, made only for an answer that would count or an invitation from a sender not blocked. Parsing mail fetches at most 12 keys an hour, each fetch up to four outcalls. A resolver that answers wrongly can stop answers being taken and make an invitation go by its delivering domain, unless both agree on a wrong key.</li>
         </ul>
       </div>
     </section>
@@ -375,11 +366,11 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
       <span class="eyebrow">Storage</span>
       <h2>One SQLite database per mailbox</h2>
       <div class="prose">
-        <p>Each mailbox has its own SQLite database, a file in a small file system on the canister's stable memory. Beside them, <code>control.db</code> holds the settings, the registry of mailboxes with their members and their calendars' secret addresses, the queue of incoming mail and the work still to do. Stable memory survives upgrades, so the mail does too. A search, a check, a download and a purge each touch only one mailbox's file, so their cost grows with that mailbox, not with the whole canister. Bodies are rows in the database rather than one file per message: one file per message was measured at about 36 KB of overhead each, which turned an 85 MB database into 1.44 GB of memory.</p>
+        <p>Each mailbox has its own SQLite database, a file in a small file system on the canister's stable memory. Beside them, <code>control.db</code> holds the settings, the registry of mailboxes with their members, retention windows and calendars' secret addresses, people's names, the video meeting rooms, each member's own settings (background picture, theme, swipe actions, OpenChat user id), the queue of incoming mail, what has arrived and been sent lately, so that nothing goes in or out twice, and the work still to do. Stable memory survives upgrades, so the mail does too. A search, a check, a download and a purge each touch only one mailbox's file, so their cost grows with that mailbox, not with the whole canister. Bodies are rows in the database rather than one file per message: one file per message was measured at about 36 KB of overhead each, which turned an 85 MB database into 1.44 GB of memory.</p>
       </div>
       <figure>
         <div class="diagram">
-          <svg viewBox="0 0 900 230" role="img" aria-label="Stable memory holds a custom virtual file system with control.db and one SQLite file per mailbox. control.db holds the registry of mailboxes, with their calendars' secret addresses, and the queue of incoming mail. Each mailbox file holds its messages, bodies, full-text index, outbox and calendar.">
+          <svg viewBox="0 0 900 230" role="img" aria-label="Stable memory holds a custom virtual file system with control.db and one SQLite file per mailbox. control.db holds, among others, the registry of mailboxes, with their calendars' secret addresses, and the queue of incoming mail. Each mailbox file holds its messages, bodies, full-text index, outbox and calendar.">
             <rect class="zone" x="10" y="10" width="880" height="210" rx="6"/>
             <text class="t-m" x="26" y="32">STABLE MEMORY · kept across upgrades, up to hundreds of GiB per canister</text>
             <rect class="zone" x="28" y="44" width="844" height="160" rx="6"/>
@@ -420,7 +411,7 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
           <li>A purge truncates the file by up to 1 GiB per call, then deletes it; its first call removes the members. The registry keeps the mailbox's counters, so a mailbox created again at the address never meets an old UID or bridge key.</li>
           <li>Each mailbox file has a schema version. After an upgrade that changes it, the ingest timer upgrades each file before it puts new mail in.</li>
           <li>Every mailbox has a <code>uidvalidity</code> and every message a stable, increasing UID and a change counter, ready for syncing and a later IMAP bridge.</li>
-          <li>Mail is stored as plain text. See <a href="#risks">Risks</a>.</li>
+          <li>Mail is stored as plain text.</li>
         </ul>
       </div>
     </section>
@@ -448,7 +439,7 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
             <text class="t-s" x="650" y="55" text-anchor="middle">accepted for delivery</text>
             <rect class="box" x="560" y="100" width="180" height="56" rx="28"/>
             <text class="t-bad" x="650" y="124" text-anchor="middle">REJECTED</text>
-            <text class="t-s" x="650" y="141" text-anchor="middle">gateway refused it</text>
+            <text class="t-s" x="650" y="141" text-anchor="middle">not sent, or refused</text>
             <rect class="box-warn" x="560" y="186" width="180" height="56" rx="28"/>
             <text class="t-b" x="650" y="210" text-anchor="middle">UNKNOWN</text>
             <text class="t-s" x="650" y="227" text-anchor="middle">no result by the deadline</text>
@@ -482,6 +473,22 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
           <li>SENT means the mail gateway accepted the message. Bounces never reach the canister, so the webmail says "accepted for delivery", never "delivered".</li>
           <li>Measured on mainnet: outbound mail passed DKIM, SPF and DMARC at a large mail provider, a repeated key returned the stored result and only one copy arrived, and a 1,400,000-byte attachment arrived intact.</li>
           <li>The gateway sends HTML only, adds an open-tracking pixel, and replaces the <code>Message-ID</code>, so replies may not thread in the recipient's mail program.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="calendar">
+      <span class="eyebrow">Calendar</span>
+      <h2>Calendar and video meetings</h2>
+      <div class="prose">
+        <p>Each mailbox has a calendar, kept in the mailbox's file and shared by its members. Invitations that arrive by mail go into it, marked as not answered until a member accepts or declines. A member's own event can have up to 50 guests: they get the invitation, its changes and its cancellation by mail from the mailbox, and their answers by mail show in the event.</p>
+        <p>An event can have a video meeting, which is a link to an OpenChat chat, its meeting room. OpenChat is a chat app of its own on the Internet Computer. The call runs there, and nothing of it passes through the canister, which only keeps the link. At meeting time someone opens the chat and presses Start, and the others press Join. The webmail cannot start a call.</p>
+        <ul>
+          <li>There are three kinds of room: those an admin sets up for everyone, which every member of every mailbox can pick; those a mailbox's members set up for it, which its members share; and a direct chat with the member who makes the event, once they have entered their OpenChat user id. A member can also paste another link. Everyone's rooms are at most 20, and so are each mailbox's.</li>
+          <li>The canister stores each room's name and link, what the mailbox's new events start with (no meeting, until a member picks something else), and each member's OpenChat user id. It never calls OpenChat.</li>
+          <li>The invitation carries the room's link, for calendar apps as the event's conference and as a Join line in its description, and as its location when that is empty. So does the event at the calendar's secret address.</li>
+          <li>For an OpenChat chat, each guest needs an OpenChat account and, for a group or a channel, to be a member of it. A room is members only by default: its link goes out without an invite code. Once whoever sets up the room ticks Give guests the invite code, anyone the invitation reaches can join, also someone it is passed on to. A pasted link, which may be for another service, goes out as it is, with any invite code in it.</li>
+          <li>The webmail shows Join for a received invitation's meeting link too, whichever service it is for, with the site it opens, when the invitation names an https link as the event's conference. A link only in the location or the description gets no Join. Nothing is loaded from it before the click.</li>
         </ul>
       </div>
     </section>
@@ -535,7 +542,7 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
             <text class="t-bad" x="600" y="70">no content</text>
           </svg>
         </div>
-        <figcaption>The only path into a mailbox is being one of its members. Admin methods create mailboxes and manage members and quotas, but return no subjects, senders or bodies. One exception reads without signing in: a calendar a member has shared, whose secret address serves its events, and of the invitations only the accepted ones, to anyone who has it, until a member makes a new one or stops sharing.</figcaption>
+        <figcaption>The only path into a mailbox is being one of its members. Admin methods create mailboxes and manage members and quotas, but return no subjects, senders or bodies. One exception reads without signing in: a calendar a member has shared, whose secret address serves its events, and of the invitations only the accepted ones, to anyone who has it, until a member makes a new one or stops sharing, or an admin removes a member or disables or purges the mailbox.</figcaption>
       </figure>
       <div class="prose">
         <ul>
@@ -558,9 +565,9 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
           <dl>
             <dt>Runs in</dt><dd>Its own canister, one per domain.</dd>
             <dt>Code</dt><dd>C++20 compiled to wasm, from the repository's <code>src/</code>. It links libetpan for MIME parsing and SQLite with FTS5. The release ships the compiled wasm.</dd>
-            <dt>Does</dt><dd>Receives mail from the SMTP gateway, stores and indexes it in one SQLite file per mailbox, serves the mailbox API and each member's download of a mailbox to the webmail, adds invitations that arrive by mail to the mailbox's calendar and sends the members' answers to them, serves each calendar shared at a secret address as an iCalendar file, sends through the relay bridge, moves and deletes mail past each box's retention window in a daily sweep, and enforces every access rule.</dd>
-            <dt>Interfaces</dt><dd>Candid, described in <code>email-canister.did</code>: SMTP methods, <code>mail_*</code> methods for the mailboxes a user is a member of, the calendars included, <code>admin_*</code> methods for controllers, <code>http_request</code> and <code>http_request_update</code>, open to anyone, which serve a shared calendar at its secret address, and timers that call <code>ingest_*</code> methods and <code>outbox_pump</code> on itself.</dd>
-            <dt>Limits</dt><dd>One domain per canister. 40B instructions per update call and 5B per query bound every operation; see <a href="#limits">Measured limits</a>. Stop the canister before upgrading; timers are re-armed afterwards from <code>control.db</code>. An upgrade keeps the mail: the ingest timer takes each mailbox file to the release's schema, one at a time. A canister that runs v0.1.x cannot be upgraded to a later release: it is reinstalled, which erases its mail.</dd>
+            <dt>Does</dt><dd>Receives mail from the SMTP gateway, stores and indexes it in one SQLite file per mailbox, serves the mailbox API and each member's download of a mailbox to the webmail, adds invitations that arrive by mail to the mailbox's calendar and sends the members' answers to them, sends the invitations to members' own events and takes in the guests' answers, keeps the video meeting rooms, serves each calendar shared at a secret address as an iCalendar file, sends through the relay bridge, moves and deletes mail past each box's retention window, at least daily, and enforces every access rule.</dd>
+            <dt>Interfaces</dt><dd>Candid, described in <code>email-canister.did</code>: SMTP methods, <code>mail_*</code> methods for the mailboxes a user is a member of, the calendars included, and for the user's own settings, <code>admin_*</code> methods for controllers, <code>http_request</code> and <code>http_request_update</code>, open to anyone, which serve a shared calendar at its secret address, and timers that call <code>ingest_*</code> methods and <code>outbox_pump</code> on itself.</dd>
+            <dt>Limits</dt><dd>One domain per canister. 40B instructions per update call and 5B per query bound every operation; see <a href="#limits">Measured limits</a>. Stop the canister before upgrading; timers are re-armed afterwards from <code>control.db</code>. Every upgrade from one 1.x release to a later one keeps all mail, with no reinstall: the ingest timer takes each mailbox file to the release's schema, one at a time. A canister that runs v0.1.x cannot be upgraded to a release after v0.1.x: it is reinstalled, which erases its mail.</dd>
           </dl>
         </div>
         <div class="component">
@@ -568,7 +575,7 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
           <dl>
             <dt>Runs in</dt><dd>An asset canister serves the files, and the app runs in the user's browser.</dd>
             <dt>Code</dt><dd>TypeScript, built with Vite into static files in the repository's <code>webmail/</code>. The release ships the built <code>dist</code>, the same bytes for every deployment.</dd>
-            <dt>Does</dt><dd>The mail client users see: a list of their mailboxes; the Inbox, Spam and Trash, with Delete and Undo, actions on several messages at once, stars and blocked senders; how long each box keeps mail, a clock on mail about to go, and Keep for ever for chosen Inbox and Sent messages; reading and search; a compose window with attachments, which sends typed text, or an HTML email whose source is pasted or opened from a file, with a preview, and can be minimised or made full screen; outbox status; a download of a mailbox; a calendar for each mailbox, which calendar apps can follow at a secret address, with the invitations that came by mail, which members accept or decline with an answer to the organizer; and an Admin screen where controllers create mailboxes and manage members and names. It signs in with Internet Identity and calls the backend directly from the browser.</dd>
+            <dt>Does</dt><dd>The mail client users see: a list of their mailboxes; the Inbox, Spam and Trash, with Delete and Undo, actions on several messages at once, stars and blocked senders; how long each box keeps mail, a clock on mail about to go, and Keep for ever for chosen Inbox and Sent messages; reading and search; a compose window with attachments, which sends typed text, or an HTML email whose source is pasted or opened from a file, with a preview, and can be minimised or made full screen; outbox status; a download of a mailbox; a calendar for each mailbox, which calendar apps can follow at a secret address, with the invitations that came by mail, which members accept or decline with an answer to the organizer, guests for their own events, and an OpenChat room as an event's video meeting; and an Admin screen where controllers create mailboxes, manage members and names, and set up everyone's meeting rooms. It signs in with Internet Identity and calls the backend directly from the browser.</dd>
             <dt>Interfaces</dt><dd>A static app in an asset canister. Its settings (backend id, network, sign-in origin, brand) sit in one JSON block in <code>index.html</code>, so every deployment serves the same JavaScript.</dd>
             <dt>Limits</dt><dd>Sign-ins last up to 7 days. The sign-in origin cannot change once users exist: each user would get a new principal and lose their mailbox. The webmail can also answer on up to 10 custom domains, such as <code>mail.example.com</code>, with the same principals: the brand script lists them in the origin's <code>/.well-known/ii-alternative-origins</code>, which Internet Identity reads.</dd>
           </dl>
@@ -578,8 +585,8 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
           <dl>
             <dt>Runs in</dt><dd>Your machine, when you prepare a deploy. It never runs on chain.</dd>
             <dt>Code</dt><dd>One JavaScript module for Node.js, shipped in the release next to the webmail.</dd>
-            <dt>Does</dt><dd>Turns the generic webmail into one deployment's site: writes the settings block, the title, icons, <code>brand.css</code> with fonts and colours, and <code>.well-known/ic-smtp-canister-id</code>.</dd>
-            <dt>Interfaces</dt><dd><code>node brand.mjs --dist … --out … --backend … --origin … [--network ic|local] [--brand folder]</code>. Plain Node.js 20 or later, no dependencies.</dd>
+            <dt>Does</dt><dd>Turns the generic webmail into one deployment's site: writes the settings block, the title, icons, <code>brand.css</code> with fonts and colours, and <code>.well-known/ic-smtp-canister-id</code>. It copies the brand's pictures too and, for a custom domain, writes <code>.well-known/ic-domains</code> and <code>.well-known/ii-alternative-origins</code>.</dd>
+            <dt>Interfaces</dt><dd><code>node brand.mjs --dist … --out … --backend … --origin … [--network ic|local] [--brand folder] [--custom-domain host]…</code>. Plain Node.js 20 or later, no dependencies.</dd>
             <dt>Limits</dt><dd>Refuses unknown roles, missing tokens, unsafe paths and values, and files that do not match the brand manifest's sha256. Warns about low colour contrast. Without a brand, the webmail is greyscale and called "Mail".</dd>
           </dl>
         </div>
@@ -617,7 +624,7 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
           <dl>
             <dt>Runs in</dt><dd>Nothing: it is a zip on the releases page of the email-canister repository.</dd>
             <dt>Does</dt><dd>Packages everything a deployment needs: the wasm with its sha256 and Candid file, the generic webmail and brand script, the domain script, the bridge, the deploy scripts and the docs, with build provenance.</dd>
-            <dt>Interfaces</dt><dd>Published on GitHub by a manual workflow that runs only on <code>main</code>, with release notes, after CI has passed on that commit.</dd>
+            <dt>Interfaces</dt><dd>Published on GitHub by a manual workflow that runs only on <code>main</code>, with release notes, after CI has passed on that commit, or on the same files in its pull request.</dd>
             <dt>Limits</dt><dd>The wasm is built in a Docker image pinned by digest, so anyone can rebuild a release's commit and compare the hash. The webmail's hash is recorded in the provenance.</dd>
           </dl>
         </div>
@@ -633,87 +640,10 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
       </div>
     </section>
 
-    <section id="release">
-      <span class="eyebrow">Releases</span>
-      <h2>From a commit to a running domain</h2>
-      <figure>
-        <div class="diagram">
-          <svg viewBox="0 0 900 330" role="img" aria-label="A commit on main is built by the release workflow in a pinned Docker image into a release zip, with the wasm hash in its title. Each folder of the zip goes somewhere else: build goes to the backend canister, installed as it is and pinned by sha256; webmail goes through the brand script on your machine into the webmail canister; bridge goes into your Caffeine app's backend, copied with relayCaller set; scripts run from the deployment repository. Anyone can rebuild the commit and get the same sha256, and compare it with the module hash the Internet Computer reports for the running backend.">
-            <text class="t-m" x="20" y="20">EMAIL-CANISTER REPOSITORY</text>
-            <text class="t-m" x="590" y="20">WHERE EACH PART GOES</text>
-
-            <rect class="box" x="20" y="36" width="140" height="60" rx="5"/>
-            <text class="t-b" x="90" y="60" text-anchor="middle">Commit on main</text>
-            <text class="t-s" x="90" y="78" text-anchor="middle">notes, green CI</text>
-            <rect class="box" x="200" y="36" width="150" height="60" rx="5"/>
-            <text class="t-b" x="275" y="60" text-anchor="middle">Release workflow</text>
-            <text class="t-s" x="275" y="78" text-anchor="middle">pinned Docker image</text>
-
-            <rect class="box-key" x="390" y="36" width="170" height="256" rx="5"/>
-            <text class="t-b" x="475" y="60" text-anchor="middle">Release zip</text>
-            <text class="t-s" x="475" y="77" text-anchor="middle">hash in the title</text>
-            <rect class="box" x="402" y="96" width="146" height="34" rx="4"/>
-            <text class="t-m" x="412" y="110">build/</text>
-            <text class="t-s" x="412" y="124">wasm, .did</text>
-            <rect class="box" x="402" y="140" width="146" height="34" rx="4"/>
-            <text class="t-m" x="412" y="154">webmail/</text>
-            <text class="t-s" x="412" y="168">dist, brand.mjs</text>
-            <rect class="box" x="402" y="184" width="146" height="34" rx="4"/>
-            <text class="t-m" x="412" y="198">bridge/</text>
-            <text class="t-s" x="412" y="212">3 .mo files</text>
-            <rect class="box" x="402" y="228" width="146" height="34" rx="4"/>
-            <text class="t-m" x="412" y="242">scripts/</text>
-            <text class="t-s" x="412" y="256">configure, check</text>
-            <text class="t-s" x="412" y="281">docs/ for reading</text>
-
-            <rect class="box-key" x="730" y="93" width="150" height="40" rx="5"/>
-            <text class="t-b" x="805" y="111" text-anchor="middle">Backend canister</text>
-            <text class="t-s" x="805" y="126" text-anchor="middle">pinned by sha256</text>
-            <rect class="box" x="590" y="139" width="100" height="38" rx="5"/>
-            <text class="t-b" x="640" y="156" text-anchor="middle">brand.mjs</text>
-            <text class="t-s" x="640" y="171" text-anchor="middle">your machine</text>
-            <rect class="box-key" x="730" y="137" width="150" height="40" rx="5"/>
-            <text class="t-b" x="805" y="155" text-anchor="middle">Webmail canister</text>
-            <text class="t-s" x="805" y="170" text-anchor="middle">build/webmail</text>
-            <rect class="box" x="730" y="181" width="150" height="40" rx="5"/>
-            <text class="t-b" x="805" y="199" text-anchor="middle">Caffeine app</text>
-            <text class="t-s" x="805" y="214" text-anchor="middle">its backend canister</text>
-            <rect class="box" x="730" y="225" width="150" height="40" rx="5"/>
-            <text class="t-b" x="805" y="243" text-anchor="middle">Deployment repo</text>
-            <text class="t-s" x="805" y="258" text-anchor="middle">runs them</text>
-
-            <rect class="box" x="180" y="210" width="150" height="60" rx="5"/>
-            <text class="t-b" x="255" y="234" text-anchor="middle">Anyone</text>
-            <text class="t-s" x="255" y="252" text-anchor="middle">rebuilds the commit</text>
-
-            <path class="edge" d="M160,66 H196" marker-end="url(#a)"/>
-            <path class="edge" d="M350,66 H386" marker-end="url(#a)"/>
-            <path class="edge-key" d="M548,113 H726" marker-end="url(#ak)"/>
-            <text class="t-m" x="566" y="106">install as it is</text>
-            <path class="edge" d="M548,157 H586" marker-end="url(#a)"/>
-            <path class="edge-key" d="M690,157 H726" marker-end="url(#ak)"/>
-            <path class="edge" d="M548,201 H726" marker-end="url(#a)"/>
-            <text class="t-s" x="566" y="195">copy, set relayCaller</text>
-            <path class="edge" d="M548,245 H726" marker-end="url(#a)"/>
-            <text class="t-s" x="566" y="239">vendored with the release</text>
-            <path class="edge-dash" d="M330,240 H386" marker-end="url(#ad)"/>
-            <text class="t-s" x="358" y="232" text-anchor="middle">same</text>
-            <text class="t-s" x="358" y="256" text-anchor="middle">sha256</text>
-            <path class="edge-dash" d="M880,113 H892 V312 H255 V274" marker-end="url(#ad)"/>
-            <text class="t-s" x="480" y="306">compare with the module hash the IC reports</text>
-          </svg>
-        </div>
-        <figcaption>Each folder of a release goes somewhere else. The wasm is installed as it is, pinned by its sha256. The webmail is configured on your machine by the brand script, then uploaded. The bridge files are copied into your Caffeine app's backend and wired in, and Caffeine compiles them. The scripts run from your deployment repository. The wasm's hash can be checked three ways: against the release, against your own rebuild, and against the module hash the Internet Computer reports for the running backend.</figcaption>
-      </figure>
-      <div class="prose">
-        <p>The step-by-step guide is <code>docs/setup-guide.md</code> in the release. The order matters: create the canisters, fix the sign-in origin, deploy, set up the bridge, configure the domain and admins, and point MX records at the gateway last.</p>
-      </div>
-    </section>
-
     <section id="limits">
       <span class="eyebrow">Measurements</span>
       <h2>Measured limits</h2>
-      <div class="prose"><p>Instruction counts on a local replica. The limits are 40B instructions per update call and 5B per query. The first table was measured on a 1.09 GB database of 100,000 messages. With one database per mailbox, the costs that grew with it now grow with one mailbox only.</p></div>
+      <div class="prose"><p>Instruction counts on a local replica. The limits are 40B instructions per update call and 5B per query. The first table was measured on a 1.09 GB database of 100,000 messages, its last row apart. With one database per mailbox, the costs that grew with it now grow with one mailbox only.</p></div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Operation</th><th>Instructions</th><th>Share of its limit</th></tr></thead>
@@ -745,42 +675,12 @@ footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--lin
       <div class="prose">
         <ul>
           <li>Messages over about 2 MB, or about 1.4 MB of attachments, are refused by the SMTP gateway.</li>
-          <li>An empty mailbox file takes 148 KiB (37 pages), with the indexes of the retention cleanup and the tables of the invitations, plus the file system's own overhead in stable memory.</li>
+          <li>An empty mailbox file takes 152 KiB (38 pages), with the indexes of the retention cleanup and the tables of the invitations and of the guests' answers, plus the file system's own overhead in stable memory.</li>
           <li>Parsing: 5,000 generated messages, 10% malformed, parsed in wasm with results matching native; 100,000 native mutations under AddressSanitizer and UndefinedBehaviorSanitizer found no error. Nesting of 5,000 levels is rejected cleanly.</li>
           <li>Charsets decoded: UTF-8, US-ASCII, ISO-8859-1 to -16, Windows-1250 to -1258, KOI8-R and -U, ISO-2022-JP, Shift_JIS, EUC-JP, GB2312, GBK, GB18030, Big5 and EUC-KR. Others fall back to ISO-8859-1.</li>
         </ul>
       </div>
     </section>
 
-    <section id="risks">
-      <span class="eyebrow">Before you rely on it</span>
-      <h2>Risks</h2>
-      <div class="prose"><p>Running your own mail on canisters moves risks around rather than removing them. These are the ones to accept knowingly, with what reduces each.</p></div>
-      <div class="table-wrap">
-        <table class="risks">
-          <thead><tr><th>Risk</th><th>What happens</th><th>What reduces it</th></tr></thead>
-          <tbody>
-            <tr><td><span class="sev sev-high">High</span><br>Running out of cycles</td><td>The canister freezes, stops receiving, and after its freezing threshold is deleted with all mail.</td><td>A long freezing threshold, a cycles alert or automatic top-up, and users who download their mailbox from the webmail regularly. Check the balance as routinely as a domain renewal.</td></tr>
-            <tr><td><span class="sev sev-high">High</span><br>The SMTP gateway is a proof of concept</td><td>DFINITY offers no service level agreement. If the gateway is down, senders retry for a few days, then bounce.</td><td>Export your mailbox from the webmail regularly, with Export mailbox… in its navigation. Watch the gateway's announcements, and know how you would move MX records to another provider.</td></tr>
-            <tr><td><span class="sev sev-high">High</span><br>Others can read the mail</td><td>Node operators can read canister memory, and the mail gateway's operator can read outbound mail. Mail is stored unencrypted.</td><td>Treat it like a hosted mail service, not end-to-end encryption. Use encrypted attachments for sensitive content. Encryption at rest is on the roadmap.</td></tr>
-            <tr><td><span class="sev sev-high">High</span><br>Controllers can change the code</td><td>A controller can install a wasm that reads every mailbox, regardless of the access model, or add their own principal as a member of any mailbox.</td><td>Keep the controller list short and known. Compare the running module hash with a release using <code>check.sh</code>.</td></tr>
-            <tr><td><span class="sev sev-med">Medium</span><br>Mail expires by default</td><td>Each box keeps mail 30 days unless a member sets another window: Inbox mail then moves to Trash, and Sent, Spam and Trash mail is deleted.</td><td>Set each box's window on the Retention page, up to a year or for ever, and keep single Inbox or Sent messages for ever with their ∞ button.</td></tr>
-            <tr><td><span class="sev sev-med">Medium</span><br>The sign-in origin is permanent</td><td>Changing it gives every user a new principal, so nobody can reach their mailbox.</td><td>Fix the origin before the first user. Each user sets up Internet Identity recovery: losing the identity means losing access.</td></tr>
-            <tr><td><span class="sev sev-med">Medium</span><br>Limited spam filtering</td><td>Only the gateway's SPF and DKIM checks and allow and block rules apply, and each mailbox's blocked senders, whose mail goes to Spam. There is no content filtering.</td><td>Keep addresses off public pages where possible. Mark a message as Spam, which also blocks its sender; Not spam lifts the block.</td></tr>
-            <tr><td><span class="sev sev-med">Medium</span><br>The sender is not verified</td><td>Without a DMARC check, a message can show any <code>From</code> address. The webmail names the delivering domain when it differs, but cannot tell a forgery from a mail service's own bounce domain. An invitation with such a <code>From</code> goes into the calendar too, marked as not answered, and whoever forges the sender of an earlier invitation, knows its ID and delivers the mail from the same domain can change or cancel it.</td><td>Confirm unexpected requests, such as payments or password changes, another way.</td></tr>
-            <tr><td><span class="sev sev-med">Medium</span><br>MX records out of step with the gateway</td><td>If the gateway's hosts change and your MX records do not, mail stops arriving.</td><td><code>check.sh</code> compares your MX records with the gateway's.</td></tr>
-            <tr><td><span class="sev sev-med">Medium</span><br>Domain expiry</td><td>An expired domain stops all mail, and a new owner could receive it.</td><td>Auto-renew, with a payment method that will still work.</td></tr>
-            <tr><td><span class="sev sev-low">Low</span><br>No delivery status</td><td>Bounces do not reach the canister. A message can be accepted and still not arrive.</td><td>The webmail says "accepted for delivery", never "delivered". Confirm important mail with the recipient.</td></tr>
-            <tr><td><span class="sev sev-low">Low</span><br>Message size</td><td>Messages over about 2 MB are refused, inbound and outbound.</td><td>Share large files by link.</td></tr>
-            <tr><td><span class="sev sev-low">Low</span><br>Reply threading</td><td>The mail gateway replaces the <code>Message-ID</code> and supports no <code>In-Reply-To</code>, so replies may not thread for the recipient.</td><td>Keep subjects intact when replying. Tracked on the roadmap.</td></tr>
-            <tr><td><span class="sev sev-low">Low</span><br>A lost send outcome</td><td>A send can end as UNKNOWN when its outcome is lost.</td><td>It is never resent automatically, so it cannot arrive twice. The user checks and resends.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <footer>
-      <p>Updated for release v0.26.1. The source of truth is the repository: <code>docs/design.md</code> for the design and its measurements, <code>docs/setup-guide.md</code> for deploying, and <code>ROADMAP.md</code> for what comes next, including aliases, mailbox states and per-mailbox rate limits.</p>
-    </footer>
   </main>
 </div>
