@@ -48,7 +48,7 @@ def upgrade_commands() -> List[List[str]]:
     commands = block.group(1).splitlines()
     # One without it would reach the local network, not the IC
     assert all(line.endswith(" --environment ic") for line in commands), commands
-    return [shlex.split(line.replace(" ic", " local")) for line in commands]
+    return [shlex.split(line.removesuffix(" ic") + " local") for line in commands]
 
 
 def run(folder: Path, *command: str) -> str:
