@@ -1,0 +1,16 @@
+{
+  "about": "Exact copies of files of the onicai brand. Refresh them from the source instead of editing them; brand.json holds its token values.",
+  "source": "the onicai Branding Guide",
+  "version": "1796663905-6e3b",
+  "copied": "2026-12-07",
+  "files": {
+    "favicons/apple-touch-icon-180.png": "302ba7ff84da1144f81bf920a10369e9825d5db3468e7b0fd404e7f4be937238",
+    "favicons/favicon-32.png": "467980ff1a0967aae268c7246180ce7067f019edf87325d0ae14486d5dde7787",
+    "favicons/mark-favicon.svg": "c1e110802f51d23f4ed20159da75280ef662013fa6a89ee02d4a6a82348c526b",
+    "favicons/mark-full-bleed-light.svg": "4a75ebfa610b31034a7f759927b626fcc58dd67dd18f544befb50642c77143a8",
+    "favicons/mark-full-bleed.svg": "37cbb6e52969a1b5ad3407fc5f98a26b03b75cee1680006bf6fd0fcf9f619e38",
+    "fonts/Inter.woff2": "54a7c5a658ed3385bb97150081d53074d5668effda162dafa09e784a2bed4408",
+    "logos/logo-colour-on-dark.svg": "0332b6138b2415c18e7e4a6cf1e6a1df5f75b4e9c4abe6fff78a53248bf51de9",
+    "logos/logo-colour-on-light.svg": "b92681609395d4fb3819304943ad2263f39209c497c46244a757005dc00f0aef"
+  }
+}

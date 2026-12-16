@@ -112,13 +112,54 @@ test('the build itself is generic: no settings, brand or handoff file', () => {
   expect(existsSync(path.join(dist, '.well-known'))).toBe(false)
 })
 
-test('without a brand the webmail is greyscale', () => {
+test('without a brand the webmail has the default look, with its files', () => {
   const { ok, output, out } = brand({})
+  expect(ok, output).toBe(true)
+  expect(output).not.toContain('below')
+  const html = readFileSync(path.join(out, 'index.html'), 'utf8')
+  expect(html).toContain('<title>Mail</title>')
+  const { logo, background, ...shown } = settingsOf(html).brand
+  expect(shown).toEqual({
+    name: 'Mail',
+    label: 'Mail',
+    tagline: 'Your email, in a canister you own.',
+    dark: true,
+  })
+  expect(logo.alt).not.toBe('')
+  expect(background.fit).toBe('cover')
+  const css = brandCss(out)
+  const links = [
+    ...html.matchAll(/<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"/g),
+  ]
+  expect(links).toHaveLength(3)
+  const font = /url\("([^"]+)"\)/.exec(css)![1]
+  for (const file of [
+    logo.light,
+    logo.dark,
+    background.light,
+    background.dark,
+    ...links.map((link) => link[1]),
+    font,
+  ])
+    expect(existsSync(path.join(out, file)), file).toBe(true)
+  expect(css).toContain('--font-body: Inter, system-ui, sans-serif;')
+  // A member's choice of theme overrides the system's either way
+  expect(css).toContain(":root[data-theme='dark'] {\n  color-scheme: dark;")
+  expect(css).toContain(":root[data-theme='light'] {\n  color-scheme: light;")
+  expect(css).toContain(
+    "@media (prefers-color-scheme: dark) {\n  :root:not([data-theme='light']) {"
+  )
+})
+
+test('a brand that sets nothing is greyscale, with nothing of the default look', () => {
+  const dir = mkdtempSync(path.join(scratch, 'brand-'))
+  writeFileSync(path.join(dir, 'brand.json'), '{}')
+  const { ok, output, out } = brand({ brand: dir })
   expect(ok, output).toBe(true)
   expect(output).not.toContain('below')
   const css = brandCss(out)
   const colours = css.match(/#[0-9a-f]{3,8}\b/gi)!
-  expect(colours.length).toBeGreaterThan(20)
+  expect(colours.length).toBeGreaterThan(10)
   for (const colour of colours) {
     const hex =
       colour.length === 4
@@ -135,14 +176,10 @@ test('without a brand the webmail is greyscale', () => {
   expect(settingsOf(html)).toMatchObject({
     backend: 'aaaaa-aa',
     network: 'local',
-    brand: { name: 'Mail', logo: null, background: null, dark: true },
+    brand: { name: 'Mail', logo: null, background: null, dark: false },
   })
-  // A member's choice of theme overrides the system's either way
-  expect(css).toContain(":root[data-theme='dark'] {\n  color-scheme: dark;")
-  expect(css).toContain(":root[data-theme='light'] {\n  color-scheme: light;")
-  expect(css).toContain(
-    "@media (prefers-color-scheme: dark) {\n  :root:not([data-theme='light']) {"
-  )
+  expect(css).not.toContain('@font-face')
+  expect(existsSync(path.join(out, 'brand'))).toBe(false)
   expect(
     readFileSync(path.join(out, '.well-known', 'ic-smtp-canister-id'), 'utf8')
   ).toBe('aaaaa-aa')

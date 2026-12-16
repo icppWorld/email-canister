@@ -12,7 +12,7 @@ node brand.mjs --dist <webmail build> --out <folder to deploy> \
 - `--origin` is the Internet Identity derivation origin. Every user's principal depends on it, so set it before the first user is added and never change it. It is required on `ic`.
 - `--custom-domain` is another address the webmail answers on, such as `mail.example.com`, with the same principals, because they still come from `--origin`. The script writes `.well-known/ic-domains` for the IC's custom-domain service and `.well-known/ii-alternative-origins` for Internet Identity. Repeat it for up to 10 addresses. It needs `--origin`, and must not be a canister address such as `<id>.icp0.io`. Internet Identity reads the list from the `--origin` host, so `--origin` must be this webmail's own address, `https://<webmail canister id>.icp0.io` (or `.ic0.app`), not the backend's; the script refuses any other. The release's `docs/setup-guide.md` lists the DNS records and the registration.
 - `--network` is `ic` (the default) or `local` for a local replica.
-- `--brand` gives the deployment its company's look. Without it the webmail is greyscale, as set in `default.json`.
+- `--brand` gives the deployment its company's look. Without it the webmail has its default look, the onicai brand in `default-brand/`, and is called "Mail".
 - `--out` must be a new or empty folder, or the script's own earlier output, which it replaces.
 
 The script writes these settings into `index.html` as a JSON block, which the browser never runs; the webmail reads it at start-up. A build deployed without the script shows "This webmail is not configured".
@@ -23,7 +23,11 @@ To look at the webmail without a replica, as for screenshots, `npm run dev:mock`
 
 ## The brand folder
 
-The folder holds `brand.json` and the files it names. Every field is optional:
+The folder holds `brand.json` and the files it names. Every field is optional, and nothing of the default look comes in for a field left out: without `logo`, `icons` or `background` the webmail has none, and its colours are greyscale and its fonts the system's.
+
+To keep the default look and change only the logo, say, start from a copy of `default-brand/`: replace the logo files, the icons and the background marks, which show the same mark, set `logo.alt` to your name, and delete `manifest.json`, which pins the files you replaced.
+
+The fields:
 
 ```json
 {
@@ -73,6 +77,10 @@ The folder holds `brand.json` and the files it names. Every field is optional:
 - `families` values are CSS font lists, or `"{name}"` for a family listed under `type.families` in the tokens file.
 - A brand with no dark theme stays light in dark mode.
 - `package` points, relative to `brand.json`, at a brand folder shared with other apps. The files, the tokens file and `manifest.json` are then read from that folder, and the deployment's folder holds only `brand.json`.
+
+## The default look
+
+`default-brand/` is a brand folder like any other, used when `--brand` is left out. Its files are exact copies from the onicai brand's own guide, at the version its `manifest.json` names, and the roles and families in its `brand.json` are that guide's token values. To refresh it, copy the files again, take over the changed token values, and update the version, date and sha256 values in `manifest.json`. The Inter font keeps its own licence, `fonts/OFL.txt`.
 
 ## Keeping one source of truth
 

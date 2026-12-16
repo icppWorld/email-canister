@@ -34,6 +34,7 @@ cp out/email-canister.wasm out/email-canister.wasm.sha256 out/email-canister.did
 cp -R out/webmail/dist "$root/webmail/dist"
 cp out/webmail/dist.sha256 out/webmail/dist.sha256sums out/webmail/brand.mjs out/webmail/brand.d.mts \
   out/webmail/default.json out/webmail/README.md "$root/webmail/"
+cp -R out/webmail/default-brand "$root/webmail/default-brand"
 cp -R bridge "$root/bridge"
 cp domain/domain.mjs "$root/domain/"
 cp scripts/configure.sh scripts/check.sh "$root/scripts/"

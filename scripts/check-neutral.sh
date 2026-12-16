@@ -22,6 +22,12 @@ export LC_ALL
 # theirs included
 OWN_ADDRESS=onicai/email-canister
 
+# The webmail's default look, named after that owner. This exact phrase is no
+# mention of them either, and the files of the look, in the repository or a
+# release, may hold the owner's name, but none of the other names
+DEFAULT_BRAND="${OWN_ADDRESS%%/*} brand"
+DEFAULT_BRAND_DIRS=(webmail/brand/default-brand/ webmail/default-brand/)
+
 TOOLCHAIN_FILES=(
   requirements.txt icpp.toml icpp-test.toml test/relay_stub/icpp.toml Makefile
   scripts/build_wasm_docker.sh scripts/check-neutral.sh
@@ -61,15 +67,19 @@ is_toolchain_file() {
 hits=0
 report() { echo "$1"; hits=$((hits + 1)); }
 
-# Reads `line number:line` hits, and prints those that still mention a name once
-# the repository's own address is taken out
+# Reads `line number:line` hits in file $1, and prints those that still mention
+# a name once the repository's own address and the default brand are taken out
 other_mentions() {
-  local line rest own
+  local line rest own dir brand
+  brand="s#(^|[^A-Za-z0-9_./-])$DEFAULT_BRAND([^A-Za-z0-9_-]|\$)#\1\2#g"
+  for dir in "${DEFAULT_BRAND_DIRS[@]}"; do
+    [[ "$1" == "$dir"* ]] && brand="s#${OWN_ADDRESS%%/*}##g"
+  done
   # A .git or full stops may follow the address; a longer name may not
   own="s#(^|[^A-Za-z0-9_.-])$OWN_ADDRESS(\\.git)?(\\.*([^A-Za-z0-9_.-]|\$))#\\1\\3#g"
   while IFS= read -r line; do
     # Twice: two addresses with one character between them share that boundary
-    rest=$(sed -E -e "$own" -e "$own" <<<"${line#*:}")
+    rest=$(sed -E -e "$own" -e "$own" -e "$brand" <<<"${line#*:}")
     if grep -qiF -f "$names" <<<"$rest"; then printf '%s\n' "$line"; fi
   done
 }
@@ -79,7 +89,7 @@ check() {
   local name=$1 content=$2 found
   if [[ -s "$names" ]]; then
     grep -qiF -f "$names" <<<"$name" && report "$name: the file name"
-    found=$( (grep -IinF -f "$names" "$content" || true) | other_mentions)
+    found=$( (grep -IinF -f "$names" "$content" || true) | other_mentions "$name")
     [[ -n "$found" ]] && while IFS= read -r line; do report "$name:$line"; done <<<"$found"
   fi
   if [[ -s "$tools" ]] && ! is_toolchain_file "$name"; then
