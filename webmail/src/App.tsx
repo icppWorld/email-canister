@@ -541,7 +541,10 @@ export function App() {
   const open = useCallback(async (identity: Identity) => {
     const api = createBackend(identity)
     latestBackend.current = api
-    setMe(await api.mail_me())
+    const reply = await api.mail_me()
+    // Not over a sign-out or a later sign-in
+    if (api !== latestBackend.current) return
+    setMe(reply)
     setBackend(api)
   }, [])
 

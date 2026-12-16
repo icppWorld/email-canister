@@ -5,7 +5,13 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, test, type Locator, type Route } from '@playwright/test'
+import {
+  expect,
+  test,
+  type Locator,
+  type Request,
+  type Route,
+} from '@playwright/test'
 import { asUser } from './as_user'
 import { env } from './local'
 import {
@@ -36,6 +42,7 @@ import {
   sha256,
   signedIn,
   signInAgain,
+  signOut,
   stub,
   USER_A,
   USER_B,
@@ -962,6 +969,42 @@ test('an ended sign-in returns to the sign-in page, keeping the draft for the sa
   await signInAs(USER_A)
   await expect(page.getByTestId('address')).toHaveText(`alice@${DOMAIN}`)
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await context.close()
+})
+
+test('a sign-in answered after a sign-out does not bring the mailbox back', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A)
+  const address = page.getByTestId('address')
+  await expect(address).toHaveText(`alice@${DOMAIN}`)
+  await signOut(page)
+
+  // Sign in is clicked twice, and only the first gets no answer yet
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  let first: Request | undefined
+  await page.route('**/api/*/canister/*/*', async (route) => {
+    if (first || !callsTo(route.request(), 'mail_me')) return route.fallback()
+    first = route.request()
+    await released
+    await route.continue()
+  })
+  await signInAgain(page, USER_A)
+  await expect.poll(() => first !== undefined).toBe(true)
+  await signInAgain(page, USER_A)
+  await expect(address).toHaveText(`alice@${DOMAIN}`)
+  await signOut(page)
+
+  const answered = page.waitForEvent('requestfinished', (r) => r === first)
+  release()
+  await answered
+  // Time for the mailbox to show
+  await page.waitForTimeout(1_000)
+  await expect(address).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Sign in with Internet Identity' })
+  ).toBeVisible()
   await context.close()
 })
 
