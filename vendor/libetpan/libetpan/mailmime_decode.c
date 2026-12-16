@@ -492,9 +492,10 @@ int mailmime_encoded_word_parse(const char * message, size_t length,
       /* Local change: an encoded word ends with its header field, which a
          line break ends when no white space follows it. Read on, it would
          take in the fields after it and the body. */
-      if ((message[end_encoding] == '\n') && (end_encoding + 1 < length) &&
-          (message[end_encoding + 1] != ' ') &&
-          (message[end_encoding + 1] != '\t')) {
+      if ((message[end_encoding] == '\n') &&
+          ((end_encoding + 1 >= length) ||
+           ((message[end_encoding + 1] != ' ') &&
+            (message[end_encoding + 1] != '\t')))) {
         field_ended = TRUE;
         break;
       }

@@ -801,6 +801,13 @@ static inline int mailimf_quoted_pair_parse(const char * message, size_t length,
     return MAILIMF_ERROR_PARSE;
 
   cur_token ++;
+
+  /* Local change: a line break that ends the header field is not quoted */
+  if ((message[cur_token] == '\n') &&
+      ((cur_token + 1 >= length) || ((message[cur_token + 1] != ' ') &&
+                                     (message[cur_token + 1] != '\t'))))
+    return MAILIMF_ERROR_PARSE;
+
   * result = message[cur_token];
   cur_token ++;
   * indx = cur_token;

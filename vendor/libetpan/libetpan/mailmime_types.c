@@ -357,6 +357,10 @@ mailmime_fields_new(clist /* struct mailmime_field * */ * fld_list)
 
 void mailmime_fields_free(struct mailmime_fields * fields)
 {
+  /* Local change: a part without MIME fields has none to free */
+  if (fields == NULL)
+    return;
+
   clist_foreach(fields->fld_list, (clist_func) mailmime_field_free, NULL);
   clist_free(fields->fld_list);
   free(fields);

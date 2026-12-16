@@ -24,6 +24,10 @@ work, and a header must not take in what follows it:
   `mailmime_rfc2231.c`, and boundaries in `mailmime_content.c`.
 - `mailmime_decode.c`: an encoded word without its `?=` ends with its header
   field, and is then read as plain text.
+- `mailimf.c`: a backslash does not quote the line break that ends its header
+  field.
+- `mailmime_types.c`: `mailmime_fields_free` takes `NULL`, which a part without
+  MIME fields passes when its body ends with an error.
 - `mailmime.c`: `mailmime_content_parse` and `mailmime_language_parse` free
   their list when they end with an error.
 

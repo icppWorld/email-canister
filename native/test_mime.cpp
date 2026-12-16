@@ -80,6 +80,12 @@ void test_mime() {
       {"a group before a long address",
        attached("Cc: \"" + folded(",\\\"x", 1000) + "\":<" +
                 std::string(1900000, 'a'))},
+      {"a group in a part of a digest",
+       k_from +
+           "Content-Type: multipart/digest; boundary=b\r\n\r\n--b\r\n"
+           "X-A: b\r\n\r\nCc: \"" +
+           folded(",\\\"x", 1500) + "\":<" + std::string(200000, 'a') +
+           "\r\n\r\nhello\r\n--b--\r\n"},
       {"encoded words without an end",
        attached("Cc: " + folded("=?a?Q?,", 3000))},
       {"a long boundary",
@@ -145,6 +151,16 @@ void test_mime() {
     expect(test, subject.text, "from the body");
   }
   {
+    const std::string test = "a header ends with its line";
+    const Parsed last = parse("From: =?utf-8?q?Ann <ann@sender.example>\r\n");
+    check(test, last.ok, "it was not parsed");
+    expect_equal(test, last.address, "ann@sender.example");
+    const Parsed quoted = parse("To: \"Bob\\\nSubject: Hi\" <b@mail.example>\n"
+                                "\nhello\n");
+    check(test, quoted.ok, "it was not parsed");
+    expect_equal(test, quoted.subject, "Hi\" <b@mail.example>");
+  }
+  {
     const std::string test = "a folded encoded word is read";
     expect_equal(test,
                  parse(k_from + "Subject: =?utf-8?q?Gr=C3=BC?=\r\n"
@@ -184,6 +200,6 @@ void test_mime() {
                  parse("From: Ann <" + std::string(400, 'a') +
                        "@sender.example>\r\n\r\nhi")
                      .sender,
-                 "Ann");
+                 "Ann <>");
   }
 }

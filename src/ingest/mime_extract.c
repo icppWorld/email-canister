@@ -131,12 +131,12 @@ static char *read_address(const struct mailimf_mailbox *mailbox) {
   return out;
 }
 
-// "Name <address>", or the one of them that there is
+// "Name <address>", or just the address. A name without an address keeps its
+// "<>", so that an address in the name is not read as the sender's
 static char *format_sender(const struct mailimf_mailbox *mailbox,
                            const char *address) {
   char *name =
       mailbox->mb_display_name ? decode_header(mailbox->mb_display_name) : NULL;
-  if (name != NULL && name[0] != '\0' && address == NULL) return name;
   if (address == NULL) address = "";
   size_t size = strlen(address) + (name ? strlen(name) : 0) + 4;
   char *out = malloc(size);
