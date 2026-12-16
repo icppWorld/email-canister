@@ -101,8 +101,15 @@ static int rfc2231_name_parse(const char * name, struct rfc2231_name * info)
   const char * p;
   size_t base_len;
   int section;
+  int r;
 
   memset(info, 0, sizeof(* info));
+
+  r = mailimf_work(1);
+  if (r == MAILIMF_NO_ERROR)
+    r = mailimf_work(4 + strlen(name));
+  if (r != MAILIMF_NO_ERROR)
+    return r;
 
   star = strchr(name, '*');
   if (star == NULL)

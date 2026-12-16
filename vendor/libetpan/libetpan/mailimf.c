@@ -805,6 +805,29 @@ static inline int mailimf_quoted_pair_parse(const char * message, size_t length,
   return MAILIMF_NO_ERROR;
 }
 
+/* Local change: mailimf.h says what these are for */
+
+static size_t work_left = SIZE_MAX;
+
+void mailimf_work_start(size_t steps)
+{
+  work_left = steps;
+}
+
+int mailimf_work(size_t steps)
+{
+  if (work_left == SIZE_MAX)
+    return MAILIMF_NO_ERROR;
+
+  if (steps >= work_left) {
+    work_left = 0;
+    return MAILIMF_ERROR_WORK;
+  }
+
+  work_left -= steps;
+  return MAILIMF_NO_ERROR;
+}
+
 /*
 FWS             =       ([*WSP CRLF] 1*WSP) /   ; Folding white space
                         obs-FWS
@@ -822,6 +845,10 @@ int mailimf_fws_parse(const char * message, size_t length, size_t * indx)
   int r;
   
   cur_token = * indx;
+
+  r = mailimf_work(1);
+  if (r != MAILIMF_NO_ERROR)
+    return r;
 
   fws_1 = FALSE;
   while (1) {
@@ -876,6 +903,10 @@ int mailimf_fws_parse(const char * message, size_t length, size_t * indx)
 
   if (!fws_4)
     cur_token = final_token;
+
+  r = mailimf_work(cur_token - * indx);
+  if (r != MAILIMF_NO_ERROR)
+    return r;
 
   * indx = cur_token;
 
@@ -1102,6 +1133,12 @@ int mailimf_atom_parse(const char * message, size_t length,
     goto err;
   }
 
+  r = mailimf_work(end - cur_token);
+  if (r != MAILIMF_NO_ERROR) {
+    res = r;
+    goto err;
+  }
+
   atom = malloc(end - cur_token + 1);
   if (atom == NULL) {
     res = MAILIMF_ERROR_MEMORY;
@@ -1198,6 +1235,12 @@ int mailimf_fws_atom_parse(const char * message, size_t length,
   }
   if (end == cur_token) {
     res = MAILIMF_ERROR_PARSE;
+    goto err;
+  }
+
+  r = mailimf_work(end - cur_token);
+  if (r != MAILIMF_NO_ERROR) {
+    res = r;
     goto err;
   }
 

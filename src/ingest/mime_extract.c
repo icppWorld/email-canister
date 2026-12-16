@@ -14,6 +14,14 @@
 
 #define MAX_TEXT (256 * 1024)
 #define MAX_DEPTH 32
+// Of a subject, and of a sender's name: a page of the list has up to 100
+#define MAX_HEADER_TEXT 2048
+// Of an address: a local part of 64, '@' and a domain of 255 (RFC 5321 4.5.3.1)
+#define MAX_ADDRESS 320
+// What the parser may do for one message (mailimf_work_start). A mail with 50
+// attachments and 200 recipients takes about 55,000 steps, and all of them
+// stay far below the instruction limit of a call.
+#define MAX_WORK 5000000
 
 typedef struct Text {
   char *data;
@@ -35,19 +43,19 @@ static void text_append(Text *text, const char *data, size_t length) {
   text->length += length;
 }
 
-// Ends the text with a NUL, removing a character cut in half by the cap
+// The length of UTF-8 cut at `length`, without a character cut in half
+static size_t whole_characters(const char *data, size_t length) {
+  while (length > 0 && ((unsigned char)data[length - 1] & 0xC0) == 0x80)
+    length--;
+  if (length > 0 && (unsigned char)data[length - 1] >= 0xC0) length--;
+  return length;
+}
+
+// Ends the text with a NUL
 static char *text_finish(Text *text) {
   if (text->data == NULL) return NULL;
-  if (text->truncated) {
-    while (text->length > 0 &&
-           ((unsigned char)text->data[text->length - 1] & 0xC0) == 0x80) {
-      text->length--;
-    }
-    if (text->length > 0 &&
-        (unsigned char)text->data[text->length - 1] >= 0xC0) {
-      text->length--;
-    }
-  }
+  if (text->truncated)
+    text->length = whole_characters(text->data, text->length);
   text->data[text->length] = '\0';
   return text->data;
 }
@@ -86,18 +94,43 @@ static void strip_html(Text *out, const char *html, size_t length) {
   }
 }
 
+static char *copy_text(const char *text) {
+  const size_t size = strlen(text) + 1;
+  char *out = malloc(size);
+  if (out != NULL) memcpy(out, text, size);
+  return out;
+}
+
 static char *decode_header(const char *value) {
   size_t index = 0;
   char *decoded = NULL;
   if (mailmime_encoded_phrase_parse("utf-8", value, strlen(value), &index,
                                     "utf-8", &decoded) == MAILIMF_NO_ERROR) {
+    if (strlen(decoded) > MAX_HEADER_TEXT)
+      decoded[whole_characters(decoded, MAX_HEADER_TEXT)] = '\0';
     return decoded;
   }
   return NULL;
 }
 
-static char *format_sender(const struct mailimf_mailbox *mailbox) {
-  const char *address = mailbox->mb_addr_spec ? mailbox->mb_addr_spec : "";
+// The mailbox's address as UTF-8, which the parser does not check, or NULL
+// when it has none or one too long to be an address
+static char *read_address(const struct mailimf_mailbox *mailbox) {
+  const char *raw = mailbox->mb_addr_spec;
+  if (raw == NULL || strlen(raw) > MAX_ADDRESS) return NULL;
+  char *utf8 = NULL;
+  size_t length = 0;
+  if (charconv_buffer("utf-8", "utf-8", raw, strlen(raw), &utf8, &length) !=
+      MAIL_CHARCONV_NO_ERROR)
+    return NULL;
+  char *out = copy_text(utf8);
+  charconv_buffer_free(utf8);
+  return out;
+}
+
+static char *format_sender(const struct mailimf_mailbox *mailbox,
+                           const char *address) {
+  if (address == NULL) address = "";
   char *name =
       mailbox->mb_display_name ? decode_header(mailbox->mb_display_name) : NULL;
   size_t size = strlen(address) + (name ? strlen(name) : 0) + 4;
@@ -113,13 +146,6 @@ static char *format_sender(const struct mailimf_mailbox *mailbox) {
     }
   }
   free(name);
-  return out;
-}
-
-static char *copy_text(const char *text) {
-  const size_t size = strlen(text) + 1;
-  char *out = malloc(size);
-  if (out != NULL) memcpy(out, text, size);
   return out;
 }
 
@@ -166,9 +192,8 @@ static void read_fields(const struct mailimf_fields *fields, MimeSummary *out) {
           !clist_isempty(list->mb_list)) {
         const struct mailimf_mailbox *first =
             clist_content(clist_begin(list->mb_list));
-        out->sender = format_sender(first);
-        out->sender_address =
-            first->mb_addr_spec ? copy_text(first->mb_addr_spec) : NULL;
+        out->sender_address = read_address(first);
+        out->sender = format_sender(first, out->sender_address);
       }
       break;
     }
@@ -343,8 +368,12 @@ int mime_extract(const char *data, size_t length, MimeSummary *out) {
   memset(out, 0, sizeof *out);
   size_t index = 0;
   struct mailmime *mime = NULL;
+  mailimf_work_start(MAX_WORK);
   int result = mailmime_parse(data, length, &index, &mime);
-  if (result != MAILIMF_NO_ERROR) return result;
+  if (result != MAILIMF_NO_ERROR) {
+    mailimf_work_start(SIZE_MAX);
+    return result;
+  }
 
   Text plain = {NULL, 0, 0};
   Text html = {NULL, 0, 0};
@@ -358,7 +387,11 @@ int mime_extract(const char *data, size_t length, MimeSummary *out) {
     out->text = text_finish(&html);
     free(plain.data);
   }
-  return 0;
+  // Without the work a header is not read, and the summary would lack it
+  result = mailimf_work(0);
+  mailimf_work_start(SIZE_MAX);
+  if (result != MAILIMF_NO_ERROR) mime_summary_free(out);
+  return result;
 }
 
 void mime_summary_free(MimeSummary *summary) {

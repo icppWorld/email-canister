@@ -360,7 +360,14 @@ static int mailmime_boundary_parse(const char * message, size_t length,
 
   cur_token = * indx;
 
+  /* Local change: first whether any work is left, as strlen is some */
+  if (mailimf_work(1) != MAILIMF_NO_ERROR)
+    return MAILIMF_ERROR_WORK;
+
   len = strlen(boundary);
+
+  if (mailimf_work(len / 64) != MAILIMF_NO_ERROR)
+    return MAILIMF_ERROR_WORK;
 
   if (cur_token + len >= length)
     return MAILIMF_ERROR_PARSE;

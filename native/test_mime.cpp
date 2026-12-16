@@ -1,0 +1,155 @@
+// What a hostile message may cost the parser, and what it may put into the
+// list of mail: src/ingest/mime_extract.c.
+
+#include <string>
+
+#include "mime_extract.h"
+#include "support.h"
+
+using namespace native;
+
+namespace {
+
+const std::string k_from = "From: Ann <ann@sender.example>\r\n";
+
+// `item` again and again, folded
+std::string folded(const std::string &item, int times) {
+  std::string out;
+  for (int i = 0; i < times; ++i)
+    out += (i % 8 == 0 ? "\r\n " : "") + item;
+  return out;
+}
+
+// A message with one part, which has `header`
+std::string part(const std::string &header) {
+  return k_from + "Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n" +
+         header + "\r\n\r\nhello\r\n--b--\r\n";
+}
+
+// A message with one attached, which has `header`
+std::string attached(const std::string &header) {
+  return k_from + "Content-Type: message/rfc822\r\n\r\n" + header +
+         "\r\n\r\nhello\r\n";
+}
+
+struct Parsed {
+  bool ok;
+  std::string subject, sender, address, text;
+};
+
+Parsed parse(const std::string &raw) {
+  const auto string = [](const char *s) {
+    return std::string(s == nullptr ? "" : s);
+  };
+  MimeSummary summary;
+  if (mime_extract(raw.data(), raw.size(), &summary) != 0)
+    return {false, "", "", "", ""};
+  const Parsed parsed = {true, string(summary.subject), string(summary.sender),
+                         string(summary.sender_address), string(summary.text)};
+  mime_summary_free(&summary);
+  return parsed;
+}
+
+} // namespace
+
+void test_mime() {
+  // Each makes the parser read the same text again for each of its items
+  const std::string long_boundary(200000, 'b');
+  std::string lines;
+  for (int i = 0; i < 4000; ++i)
+    lines += "\r\n--";
+  const std::pair<std::string, std::string> costly[] = {
+      {"sections without a first",
+       part("Content-Type: text/plain" + folded(";a*1=x", 3000))},
+      {"comments in parameters",
+       part("Content-Type: text/plain" + folded(";a=(", 5000))},
+      {"comments in a disposition",
+       part("Content-Disposition: attachment" + folded(";filename=(", 5000))},
+      {"comments in references", attached("References: " + folded("( ", 5000))},
+      {"quotes in addresses", attached("Cc: a" + folded(",\\\"", 4000))},
+      {"a group in addresses", attached("Cc: \"" + folded(",\\\"x", 1500) +
+                                        "\":" + folded("a,", 1500))},
+      {"encoded words without an end",
+       attached("Cc: " + folded("=?a?Q?,", 3000))},
+      {"a long boundary",
+       part("Content-Type: multipart/mixed; boundary=\"" + long_boundary +
+            "\"\r\n\r\n--" + long_boundary + "\r\n\r\n" + lines)},
+  };
+  for (const auto &[what, raw] : costly) {
+    check("a parse that takes too much work ends: " + what, !parse(raw).ok,
+          "the message was parsed");
+  }
+  {
+    const std::string test = "the next message has its own work";
+    const Parsed next = parse(k_from + "Subject: Next\r\n\r\nhello\r\n");
+    check(test, next.ok, "it was not parsed");
+    expect_equal(test, next.subject, "Next");
+  }
+  {
+    const std::string test = "a large ordinary message is parsed";
+    std::string to = "To: a@mail.example";
+    for (int i = 0; i < 200; ++i)
+      to += ",\r\n \"Person " + std::to_string(i) + "\" <p" +
+            std::to_string(i) + "@mail.example>";
+    std::string parts;
+    for (int i = 0; i < 100; ++i)
+      parts += "--b\r\nContent-Type: image/png; name*0*=utf-8''bild-%C3%A4;"
+               "\r\n name*1=.png\r\nContent-Disposition: attachment\r\n\r\n" +
+               std::string(10000, 'x') + "\r\n";
+    const Parsed large = parse(
+        k_from + to + "\r\nReferences:" + folded(" <1.abc@mail.example>", 300) +
+        "\r\nSubject: Large\r\nContent-Type: multipart/mixed; "
+        "boundary=b\r\n\r\n" +
+        parts + "--b\r\n\r\n" + folded("------", 20000) + "\r\n--b--\r\n");
+    check(test, large.ok, "it was not parsed");
+    expect_equal(test, large.subject, "Large");
+  }
+  {
+    const std::string test = "an encoded word ends with its header";
+    const Parsed sender = parse("From: =?utf-8?q?Ann <ann@sender.example>\r\n"
+                                "To: bob@mail.example\r\n\r\n"
+                                "?= <eve@other.example>\r\n\r\nhello\r\n");
+    check(test, sender.ok, "it was not parsed");
+    expect_equal(test, sender.address, "ann@sender.example");
+    const Parsed subject = parse(k_from + "To: =?utf-8?q?x\r\n\r\n"
+                                          "?= <b@mail.example>\r\n"
+                                          "Subject: from the body\r\n\r\n");
+    check(test, subject.ok, "it was not parsed");
+    check(test, subject.subject.empty(), "subject " + subject.subject);
+    expect(test, subject.text, "from the body");
+  }
+  {
+    const std::string test = "a folded encoded word is read";
+    expect_equal(test,
+                 parse(k_from + "Subject: =?utf-8?q?Gr=C3=BC?=\r\n"
+                                " =?utf-8?q?=C3=9Fe?=\r\n\r\nhello\r\n")
+                     .subject,
+                 "Grüße");
+  }
+  {
+    const std::string test = "a sender's address is UTF-8";
+    expect_not(test, parse("From: Ann <\xff@sender.example>\r\n\r\nhi").sender,
+               "\xff");
+    expect_not(test, parse("From: <\xff@sender.example>\r\n\r\nhi").address,
+               "\xff");
+  }
+  {
+    const std::string test = "long header text is cut at a whole character";
+    std::string umlauts;
+    for (int i = 0; i < 2000; ++i)
+      umlauts += "ü";
+    const Parsed cut = parse("From: \"" + umlauts + "\" <ann@sender.example>" +
+                             "\r\nSubject: x" + umlauts + "\r\n\r\nhello\r\n");
+    check(test, cut.subject.size() > 2000 && cut.subject.size() <= 2048,
+          std::to_string(cut.subject.size()) + " bytes of subject");
+    expect_equal(test, cut.subject,
+                 "x" + umlauts.substr(0, cut.subject.size() - 1));
+    check(test, cut.subject.size() % 2 == 1, "half a character is left");
+    check(test, cut.sender.size() <= 2048 + 23,
+          std::to_string(cut.sender.size()) + " bytes of sender");
+    expect_equal(test, cut.address, "ann@sender.example");
+    const Parsed no_address =
+        parse("From: <" + std::string(400, 'a') + "@sender.example>\r\n\r\nhi");
+    check(test, no_address.address.empty(), "an address of 400 bytes is kept");
+  }
+}
