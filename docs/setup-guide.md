@@ -18,9 +18,9 @@ Run every command of this guide in that folder, unless it says otherwise. `examp
 
 You need:
 
-- **The tools**: the [`icp` command line](https://cli.internetcomputer.org/), Node.js 20 or later, `git` and, for the checks, `curl`, `dig` and `sha256sum` (`shasum -a 256` on an older Mac). No compiler.
+- **The tools**: the [`icp` command line](https://cli.internetcomputer.org/), Node.js 20 or later, `git`, `unzip` and, for the checks, `curl`, `dig` and `sha256sum` (`shasum -a 256` on an older Mac). No compiler.
 - **A domain** whose DNS records you can change, MX records included.
-- **A Caffeine app on that domain, to send mail.** Receiving works without one, and you can add it later. The app needs your own code in its backend, a custom domain and email sending: check that your plan has all three on [Caffeine's pricing page](https://caffeine.ai/pricing).
+- **A Caffeine app on that domain, to send mail.** Receiving works without one, and you can add it later, unless you bought the domain through Caffeine: step 6 then needs the app from the start. The app needs your own code in its backend, a custom domain and email sending: check that your plan has all three on [Caffeine's pricing page](https://caffeine.ai/pricing).
 - **An identity** for `icp`, which then controls the canisters. Without one, `icp` uses `anonymous`, which cannot deploy:
 
   ```bash
@@ -136,7 +136,7 @@ Without a brand the webmail is greyscale and called "Mail". To give it your own,
 
 ## 5. Set up the sending side
 
-Skip this step if you only want to receive mail for now.
+Skip this step if you only want to receive mail for now. With a domain bought through Caffeine you still need the app itself, for step 6.
 
 Sending goes through a Caffeine app on the same domain, with email sending enabled. Add the files in `vendor/email-canister/bridge/` to its backend as the `README.md` there describes, with the relay caller set to your `<backend id>`.
 
@@ -154,7 +154,7 @@ Caffeine's email service adds an open-tracking pixel to every message it sends, 
 
 The SMTP gateway reads `https://<domain>/.well-known/ic-smtp-canister-id` from the bare domain itself, so the bare domain must serve it with your backend's id, whether you send mail or not.
 
-For a domain bought through Caffeine, the Caffeine app serves the bare domain: add that file to its site, holding your `<backend id>` and nothing else, and skip the rest of this step once `curl -sS https://example.com/.well-known/ic-smtp-canister-id` prints it.
+For a domain bought through Caffeine, the Caffeine app serves the bare domain, so this guide needs an app there even if you only want to receive mail. Add that file to the app's site, holding your `<backend id>` and nothing else, and skip the rest of this step once `curl -sS https://example.com/.well-known/ic-smtp-canister-id` prints it.
 
 For any other domain, with or without a Caffeine app, the domain canister of this step serves it. Caffeine connects only `www.<domain>` for a domain registered elsewhere: it sets up `www` with a CNAME, which a bare domain cannot hold, and it rewrites its site's `/.well-known/ic-domains` at every deploy to list only `www.<domain>`. The bare domain then answers nowhere, and the gateway cannot find your backend.
 
