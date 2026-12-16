@@ -1,9 +1,10 @@
 // Sign-in with id.ai. The e2e build swaps in a fixed key, because a passkey
 // ceremony cannot be automated; the branch is compiled out of a real build.
 
-import { AuthClient } from '@icp-sdk/auth/client'
+import { AuthClient, SupersededError } from '@icp-sdk/auth/client'
 import type { Identity } from '@icp-sdk/core/agent'
 
+import { errorText, expiryRefused } from './api'
 import { deployment } from './settings'
 
 const SESSION_NS = BigInt(7 * 24 * 60 * 60) * 1_000_000_000n
@@ -30,6 +31,21 @@ function localIdentityProvider() {
   }
 }
 
+// The code the sign-in library gives an error of the pop-up or its connection
+const TRANSPORT_ERROR = 4000
+
+// What to do about a sign-in that failed, in place of the library's own text
+function signInErrorText(error: unknown): string {
+  if (expiryRefused(error)) return errorText(error)
+  if (error instanceof SupersededError)
+    return 'Another sign-in or sign-out in this browser took over. Try again.'
+  if ((error as { code?: unknown } | null)?.code !== TRANSPORT_ERROR)
+    return `Sign-in did not finish. Try again. If it keeps failing, send your administrator this: ${errorText(error)}`
+  return (error as Error).message === 'Signer window could not be opened'
+    ? 'Your browser blocked the sign-in window. Allow pop-ups for this page, then try again.'
+    : 'Sign-in was closed before it finished. Try again.'
+}
+
 function realSession(): Session {
   const { network, derivationOrigin } = deployment()
   const local = network === 'local'
@@ -49,7 +65,13 @@ function realSession(): Session {
       return client.isAuthenticated() ? client.getIdentity() : null
     },
     // The idle limit is left to id.ai, whose default is also 7 days
-    signIn: () => client.signIn({ maxTimeToLive: SESSION_NS }),
+    async signIn() {
+      try {
+        return await client.signIn({ maxTimeToLive: SESSION_NS })
+      } catch (error) {
+        throw new Error(signInErrorText(error), { cause: error })
+      }
+    },
     signOut: () => client.signOut(),
     watch(onEnd) {
       let timer: ReturnType<typeof setTimeout> | undefined
