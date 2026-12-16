@@ -14,13 +14,15 @@ my-domain-mail/
 
 Run every command of this guide in that folder, unless it says otherwise. `example.com` stands for your domain in all of them.
 
+To see it work before you spend anything, [try it on your own computer first](#trying-it-locally-optional).
+
 ## Before you start
 
 You need:
 
 - **The tools**: the [`icp` command line](https://cli.internetcomputer.org/), Node.js 20 or later, `git`, `unzip` and, for the checks, `curl`, `dig` and `sha256sum` (`shasum -a 256` on an older Mac). No compiler.
-- **A domain** whose DNS records you can change, MX records included.
-- **A Caffeine app on that domain, to send mail.** Receiving works without one, and you can add it later, unless you bought the domain through Caffeine: step 6 then needs the app from the start. The app needs your own code in its backend, a custom domain and email sending: check that your plan has all three on [Caffeine's pricing page](https://caffeine.ai/pricing).
+- **A domain** whose DNS records you can change, MX records included. One bought through Caffeine will do.
+- **A Caffeine app on that domain, to send mail.** Receiving works without one, and you can add it later, unless you bought the domain through Caffeine: step 6 then needs the app from the start. The app runs your own code on your own domain and sends email, so it needs a plan that hosts live apps: see the comparison of plans on [Caffeine's pricing page](https://caffeine.ai/pricing).
 - **An identity** for `icp`, which then controls the canisters. Without one, `icp` uses `anonymous`, which cannot deploy:
 
   ```bash
@@ -265,7 +267,7 @@ The gateway is [DFINITY's SMTP gateway](https://github.com/dfinity/ic-smtp-gatew
 dig +short MX boundary.dfinity.network
 ```
 
-At the domain's registrar, give the bare domain one MX record for each line, and remove every other MX record it has. Do not use `boundary.dfinity.network` itself as a record: it takes no mail.
+Where you manage the domain's DNS records, give the bare domain one MX record for each line, and remove every other MX record it has. Do not use `boundary.dfinity.network` itself as a record: it takes no mail.
 
 Then check the whole deployment:
 
@@ -314,7 +316,63 @@ Once it is registered, sign in on both addresses as the same user: both open the
 
 ## Keeping it running
 
-- Keep cycles on the backend topped up. A canister that runs out of cycles is eventually deleted with its mail. `icp canister status email-canister --environment ic` shows its balance, and `icp canister top-up email-canister --amount 1t --environment ic` adds to it. What it uses grows with the mail it stores and handles: [the IC's prices](https://docs.internetcomputer.org/references/cycle-costs/). Look at the balance often in the first weeks, to learn what your mail costs.
+- Keep cycles on the backend topped up. A canister that runs out of cycles is eventually deleted with its mail. `icp canister status email-canister --environment ic` shows its balance, and `icp canister top-up email-canister --amount 1t --environment ic` adds to it.
 - Keep cycles on the domain canister too, where you have one: without it the gateway cannot find the backend.
 - Keep the domain registered and its MX records in line with the gateway's list.
 - Upgrade with each release you want, by its upgrade notes.
+
+## Trying it locally (optional)
+
+The backend and the webmail also run on a network on your own computer, with an Internet Identity of its own. It needs no domain, no Caffeine app and no bought cycles. Mail does not arrive from outside or leave there.
+
+1. Create an identity if you have none, as in "Before you start", and do it before step 3 here: the local network gives cycles to the identities it finds when it starts.
+2. Do step 1 of this guide in a folder of its own, such as `mail-try`, and create `icp.yaml` there as in step 2. Add this at its end, so the network has an Internet Identity:
+
+   ```yaml
+   networks:
+     - name: local
+       mode: managed
+       ii: true
+   ```
+
+3. Start the network and create the canisters. Without `--environment ic`, `icp` uses the local network:
+
+   ```bash
+   icp network start -d
+   icp canister create email-canister
+   icp canister create webmail
+   icp canister status email-canister --id-only
+   ```
+
+   The last command prints the `<backend id>`.
+4. Deploy both. The webmail's settings are for the local network, and name no origin:
+
+   ```bash
+   icp deploy email-canister
+   node vendor/email-canister/webmail/brand.mjs \
+     --dist vendor/email-canister/webmail/dist --out build/webmail \
+     --backend <backend id> --network local
+   icp deploy webmail
+   icp canister call email-canister admin_set_domain '("example.com")'
+   ```
+
+5. Open the address that `icp deploy webmail` prints, and follow "Make yourself the administrator" and "Create the mailboxes" of step 7, without `--environment ic`. For a passkey, the local Internet Identity asks for a "seed index": answer with any number at once, and with another number for the second identity.
+6. Put a message in the mailbox, here `alice`, as the gateway would:
+
+   ```bash
+   icp canister call email-canister smtp_request '(record {
+     message_id = opt "try-1"; gateway_flags = null;
+     envelope = opt record {
+       from = record { user = "friend"; domain = "example.org" };
+       to = vec { record { user = "alice"; domain = "example.com" } } };
+     message = opt record {
+       headers = vec {
+         record { name = "From"; value = "A friend <friend@example.org>" };
+         record { name = "To"; value = "alice@example.com" };
+         record { name = "Subject"; value = "Hello" } };
+       body = blob "It works." } })'
+   ```
+
+   It prints `(variant { Ok = record {} })`, and the message is in the Inbox a few seconds later.
+
+`icp network stop` ends the network. Delete the folder when you are done: nothing in it belongs to a real install.
