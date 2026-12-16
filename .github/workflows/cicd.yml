@@ -452,13 +452,15 @@ jobs:
 
   # The check that main's ruleset requires, for every job above: a matrix job
   # cannot be required itself, as GitHub names its skipped checks otherwise. A
-  # job skipped for its files passes; reproducible-build only runs, and is only
-  # waited for, where its own condition asks for it.
+  # job skipped for its files passes, and so does `neutral`, skipped for a fork;
+  # reproducible-build only runs, and is only waited for, where its own
+  # condition asks for it.
   # It always runs, as GitHub counts a skipped required check as passed. Only
-  # a pull request's run takes the required name: a run by hand on the same
-  # commit can leave out tests
+  # the run of a pull request into main takes the required name: a run by hand
+  # on the same commit can leave out tests, and one of a pull request into
+  # another branch tested its changes against that branch
   all-checks:
-    name: all checks${{ github.event_name != 'pull_request' && format(' ({0})', github.event_name) || '' }}
+    name: all checks${{ github.base_ref != 'main' && format(' ({0})', github.base_ref || github.event_name) || '' }}
     if: ${{ always() }}
     needs: [changes, neutral, static, build, native, replica-tests, webmail-tests, webmail-engines, bridge, reproducible-build]
     runs-on: ubuntu-22.04

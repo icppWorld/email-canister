@@ -124,16 +124,21 @@ def test__the_workflow_gates_a_job_on_each_output() -> None:
         assert re.search(rf"needs\.changes\.outputs\.{name} == 'true'", workflow), name
 
 
-def test__the_required_check_needs_every_job() -> None:
+def workflow_jobs() -> dict[str, str]:
     workflow = (ROOT / ".github" / "workflows" / "cicd.yml").read_text()
-    all_jobs = workflow.split("\njobs:\n")[1]
-    names = set(re.findall(r"^  ([\w-]+):$", all_jobs, re.MULTILINE))
-    gate = all_jobs.split("\n  all-checks:\n")[1]
+    parts = re.split(
+        r"^  ([\w-]+):\n", workflow.split("\njobs:\n")[1], flags=re.MULTILINE
+    )
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+def test__the_required_check_needs_every_job() -> None:
+    gate = workflow_jobs()["all-checks"]
     assert "if: ${{ always() }}" in gate
     needs = re.search(r"^    needs: \[(.*)\]$", gate, re.MULTILINE)
     assert needs
     # passed only marks the tree, after the jobs it needs passed
-    assert set(needs[1].split(", ")) == names - {"all-checks", "passed"}
+    assert set(needs[1].split(", ")) == set(workflow_jobs()) - {"all-checks", "passed"}
 
 
 @pytest.mark.parametrize(
@@ -147,16 +152,16 @@ def test__the_required_check_needs_every_job() -> None:
     ],
 )
 def test__the_required_check_fails_with_a_job(results: list[str], passes: bool) -> None:
-    workflow = (ROOT / ".github" / "workflows" / "cicd.yml").read_text()
-    script = workflow.split("\n  all-checks:\n")[1].split("run: |\n")[1]
+    script = workflow_jobs()["all-checks"].split("run: |\n")[1]
     needs = {f"job-{i}": {"result": result} for i, result in enumerate(results)}
     result = subprocess.run(
         ["bash", "-e", "-c", script],
         env={**os.environ, "NEEDS": json.dumps(needs)},
         capture_output=True,
+        text=True,
         check=False,
     )
-    assert (result.returncode == 0) == passes
+    assert result.returncode == (0 if passes else 1), result.stderr
 
 
 def test__a_name_that_is_not_utf8_is_read_as_text() -> None:
