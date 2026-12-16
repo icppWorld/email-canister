@@ -15,7 +15,7 @@
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit && node node_modules/typescript/bin/tsc --noEmit -p tsconfig.e2e.json"
   },
   "dependencies": {
-    "@icp-sdk/auth": "^11.2.0",
+    "@icp-sdk/auth": "^11.2.1",
     "@icp-sdk/core": "^6.1.1",
     "dompurify": "3.4.18",
     "ical.js": "2.2.1",

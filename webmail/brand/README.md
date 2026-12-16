@@ -11,7 +11,7 @@ node brand.mjs --dist <webmail build> --out <folder to deploy> \
 - `--backend` names the canister the webmail calls. The script also writes it to `.well-known/ic-smtp-canister-id`, which the SMTP gateway reads to find the canister that receives the domain's mail.
 - `--origin` is the Internet Identity derivation origin. Every user's principal depends on it, so set it before the first user is added and never change it. It is required on `ic`.
 - `--custom-domain` is another address the webmail answers on, such as `mail.example.com`, with the same principals, because they still come from `--origin`. The script writes `.well-known/ic-domains` for the IC's custom-domain service and `.well-known/ii-alternative-origins` for Internet Identity. Repeat it for up to 10 addresses. It needs `--origin`, and must not be a canister address such as `<id>.icp0.io`. Internet Identity reads the list from the `--origin` host, so `--origin` must be this webmail's own address, `https://<webmail canister id>.icp0.io` (or `.ic0.app`), not the backend's; the script refuses any other. The release's `docs/setup-guide.md` lists the DNS records and the registration.
-- `--network` is `ic` (the default) or `local` for a local replica.
+- `--network` is `ic` (the default) or `local` for a local replica. On `local`, Internet Identity asks for a seed number in a browser prompt; answer it within 10 seconds, or the sign-in ends and you try again.
 - `--brand` gives the deployment its company's look. Without it the webmail has its default look, the onicai brand in `default-brand/`, and is called "Mail".
 - `--out` must be a new or empty folder, or the script's own earlier output, which it replaces.
 

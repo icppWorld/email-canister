@@ -1,9 +1,10 @@
 // Sign-in with id.ai. The e2e build swaps in a fixed key, because a passkey
 // ceremony cannot be automated; the branch is compiled out of a real build.
 
-import { AuthClient } from '@icp-sdk/auth/client'
+import { AuthClient, SupersededError } from '@icp-sdk/auth/client'
 import type { Identity } from '@icp-sdk/core/agent'
 
+import { errorText, expiryRefused } from './api'
 import { deployment } from './settings'
 
 const SESSION_NS = BigInt(7 * 24 * 60 * 60) * 1_000_000_000n
@@ -30,6 +31,39 @@ function localIdentityProvider() {
   }
 }
 
+// What to do about each failure the sign-in library names by these texts. The
+// second also ends a sign-in that another tab took over, or whose window did
+// not answer for 10 seconds
+const SIGN_IN_ERRORS = new Map([
+  [
+    'Signer window could not be opened',
+    'Your browser blocked the sign-in window. Allow pop-ups for this page, then try again.',
+  ],
+  [
+    'Channel was closed before a response was received',
+    'Sign-in was closed before it finished. Try again.',
+  ],
+  [
+    'Communication channel is closed',
+    'Sign-in was closed before it finished. Try again.',
+  ],
+  [
+    'Communication channel could not be established within a reasonable time',
+    'The sign-in window closed before Internet Identity answered. Try again, and check your connection if it keeps happening.',
+  ],
+])
+
+function signInErrorText(error: unknown): string {
+  if (expiryRefused(error)) return errorText(error)
+  if (error instanceof SupersededError)
+    return 'Another sign-in or sign-out in this browser took over. Try again.'
+  const text = errorText(error)
+  return (
+    SIGN_IN_ERRORS.get(text) ??
+    `Sign-in did not finish. Try again. If it keeps failing, send your administrator this: ${text}`
+  )
+}
+
 function realSession(): Session {
   const { network, derivationOrigin } = deployment()
   const local = network === 'local'
@@ -49,7 +83,13 @@ function realSession(): Session {
       return client.isAuthenticated() ? client.getIdentity() : null
     },
     // The idle limit is left to id.ai, whose default is also 7 days
-    signIn: () => client.signIn({ maxTimeToLive: SESSION_NS }),
+    async signIn() {
+      try {
+        return await client.signIn({ maxTimeToLive: SESSION_NS })
+      } catch (error) {
+        throw new Error(signInErrorText(error), { cause: error })
+      }
+    },
     signOut: () => client.signOut(),
     watch(onEnd) {
       let timer: ReturnType<typeof setTimeout> | undefined
