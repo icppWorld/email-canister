@@ -17,6 +17,7 @@ import {
 } from 'react'
 
 import { LONG_PRESS_SLOP } from './Bulk'
+import { showOnPage } from './Busy'
 import { Icon, type IconName } from './Icon'
 
 export type SwipeAction = {
@@ -106,9 +107,11 @@ export function SwipeRow({
       reset()
       return
     }
+    // The row springs back or closes, so the page's bar shows it under way
+    const run = () => showOnPage(action.run())
     if (!action.leaves) {
       reset()
-      await action.run()
+      await run()
       return
     }
     setMoving('settle')
@@ -117,7 +120,7 @@ export function SwipeRow({
     // Gone meanwhile, as when the member opened another folder: the action
     // still runs, without the row to close
     if (!live.current) {
-      await action.run()
+      await run()
       return
     }
     // Closed, its divider too, and out of reach, until the list drops the
@@ -135,7 +138,7 @@ export function SwipeRow({
     li.inert = true
     let left = false
     try {
-      left = await action.run()
+      left = await run()
     } finally {
       if (!left && live.current) {
         closing.cancel()

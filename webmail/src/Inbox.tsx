@@ -1351,7 +1351,10 @@ export function Inbox({
             className="more"
             label={activeQuery ? 'Keep searching' : 'Older mail'}
             icon="chevronDown"
-            onClick={() => load(cursor, true, activeQuery)}
+            // A read, not a change: it shows nothing under way
+            onClick={() => {
+              load(cursor, true, activeQuery)
+            }}
           />
         )}
       </section>

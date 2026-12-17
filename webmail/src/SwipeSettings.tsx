@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { Backend } from './api'
+import { BusyNote, Spinner, useChange, useSteady } from './Busy'
 import { IconButton } from './Buttons'
 import { focusMenu } from './Drawer'
 import { useModal } from './modal'
@@ -154,11 +155,13 @@ export function SwipeDialog({
 }: {
   swipes: Swipes
   ready: SwipesRead // only a choice read can change
-  onChoose: (next: Swipes) => void
+  onChoose: (next: Swipes) => Promise<void> // ends once it is stored
   onClose: () => void
 }) {
   const box = useRef<HTMLDialogElement>(null)
   useModal(box, focusMenu)
+  const [busy, track] = useChange()
+  const saving = useSteady(busy)
   const first = useRef<HTMLSelectElement>(null)
   // The first choice, once it can change after the dialog opened waiting
   const waited = useRef(ready !== 'read')
@@ -177,7 +180,7 @@ export function SwipeDialog({
         value={swipes[key]}
         disabled={ready !== 'read'}
         onChange={(e) =>
-          onChoose({ ...swipes, [key]: e.target.value as SwipeChoice })
+          track(onChoose({ ...swipes, [key]: e.target.value as SwipeChoice }))
         }
       >
         {SWIPE_CHOICES.map(([value, name]) => (
@@ -198,6 +201,8 @@ export function SwipeDialog({
     >
       <div className="compose-bar">
         <h2>Swipe actions</h2>
+        {saving && <Spinner />}
+        <BusyNote />
         <IconButton
           className="bare"
           label="Close"

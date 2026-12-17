@@ -3,10 +3,11 @@
 // (meetings.ts). A room's invite code goes into its stored link only when the
 // room gives it to guests: members only is the default.
 
-import { type FormEvent, useState } from 'react'
+import { useState } from 'react'
 
 import { type MeetingRoom } from './api'
 import { attempt } from './batch'
+import { ChangeForm } from './Busy'
 import { IconButton } from './Buttons'
 import {
   hasCode,
@@ -72,8 +73,7 @@ export function RoomEditor({
     return done
   }
 
-  const save = async (e: FormEvent) => {
-    e.preventDefault()
+  const save = async () => {
     if (!editing) return
     const typed = roomLinkOf(link)
     // Members only: the link without its invite code
@@ -124,7 +124,7 @@ export function RoomEditor({
         </ul>
       )}
       {editing ? (
-        <form className="room-form" onSubmit={save}>
+        <ChangeForm className="room-form" onSubmit={save}>
           <label>
             Name
             <input
@@ -186,7 +186,7 @@ export function RoomEditor({
               }}
             />
           </div>
-        </form>
+        </ChangeForm>
       ) : (
         rooms !== null &&
         rooms.length < MAX_ROOMS && (

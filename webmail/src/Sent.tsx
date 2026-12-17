@@ -603,7 +603,10 @@ export function Sent({
             className="more"
             label="Older mail"
             icon="chevronDown"
-            onClick={older}
+            // A read, not a change: it shows nothing under way
+            onClick={() => {
+              older()
+            }}
           />
         )}
       </section>

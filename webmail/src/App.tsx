@@ -25,6 +25,15 @@ import { SwipeDialog, useSwipes } from './SwipeSettings'
 import { AppBar, PageBar, usePhone } from './AppBar'
 import { BlockedSenders } from './Blocked'
 import { RetentionSettings, useRetention } from './Retention'
+import {
+  BusyBar,
+  BusyNote,
+  forgetChanges,
+  showOnPage,
+  Spinner,
+  useChange,
+  useSteady,
+} from './Busy'
 import { IconButton } from './Buttons'
 import { formatBytes } from './format'
 import { Icon, type IconName } from './Icon'
@@ -161,11 +170,13 @@ function SignIn({
   ended,
   keptDraft,
 }: {
-  onSignIn: () => void
+  onSignIn: () => Promise<void>
   error: string
   ended: boolean
   keptDraft: boolean
 }) {
+  const [signingIn, track] = useChange()
+  const busy = useSteady(signingIn)
   return (
     <main className="centered">
       <div className="card">
@@ -183,9 +194,12 @@ function SignIn({
         <button
           type="button"
           className="text-button primary"
-          onClick={onSignIn}
+          aria-busy={busy || undefined}
+          // Another click while it waits goes through: it opens Internet
+          // Identity again when its window is lost behind others
+          onClick={() => track(onSignIn())}
         >
-          <Icon name="signIn" />
+          {busy ? <Spinner /> : <Icon name="signIn" />}
           Sign in with Internet Identity
         </button>
         {error && (
@@ -566,6 +580,8 @@ export function App() {
     }
     owner.current = who
     setEnded(false)
+    // A sign-in or sign-out before this one may still be under way
+    forgetChanges()
     setMe(reply)
     setBackend(api)
   }, [])
@@ -573,6 +589,7 @@ export function App() {
   // Ends the session's calls too: a late reply finds no backend to match
   const closeSession = () => {
     latestBackend.current = null
+    forgetChanges()
     setBackend(null)
     setMe(null)
     setToast(null)
@@ -807,8 +824,12 @@ export function App() {
       onTheme={
         me.mailboxes.length > 0 && hasDarkTheme()
           ? (next) =>
-              chooseTheme(next).catch((e) =>
-                notify({ text: `The theme could not be kept: ${errorText(e)}` })
+              showOnPage(
+                chooseTheme(next).catch((e) =>
+                  notify({
+                    text: `The theme could not be kept: ${errorText(e)}`,
+                  })
+                )
               )
           : undefined
       }
@@ -968,13 +989,13 @@ export function App() {
         <SwipeDialog
           swipes={swipes}
           ready={swipesRead}
-          onChoose={(next) => {
+          onChoose={(next) =>
             chooseSwipes(next).catch((e) =>
               notify({
                 text: `The swipe actions could not be kept: ${errorText(e)}`,
               })
             )
-          }}
+          }
           onClose={() => setChoosingSwipes(false)}
         />
       )}
@@ -1130,6 +1151,9 @@ export function App() {
           }}
         />
       )}
+      <BusyBar />
+      {/* The Admin page says itself what it does */}
+      {current !== 'admin' && <BusyNote />}
       <ToastBar
         toast={toast}
         onAction={runToast}

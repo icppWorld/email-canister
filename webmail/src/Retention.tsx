@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { errorText, type Mailbox, type Retention } from './api'
+import { ChangeForm } from './Busy'
 import { IconButton } from './Buttons'
 import { messages } from './format'
 import { Icon } from './Icon'
@@ -211,12 +212,7 @@ export function RetentionSettings({
         </p>
       )}
       {draft && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            save()
-          }}
-        >
+        <ChangeForm onSubmit={save}>
           <ul className="members">
             {BOXES.map(({ box, name, field, then }) => {
               const choices = CHOICES.includes(draft[field])
@@ -262,7 +258,7 @@ export function RetentionSettings({
               </p>
             )}
           </div>
-        </form>
+        </ChangeForm>
       )}
     </section>
   )

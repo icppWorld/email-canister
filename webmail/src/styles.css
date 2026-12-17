@@ -678,7 +678,7 @@ button.star {
 button.star.on {
   color: var(--warning);
 }
-button.star.on .icon {
+button.star.on .icon:not(.spinner) {
   fill: currentColor;
 }
 .message {
@@ -2247,4 +2247,81 @@ button.background-choice[aria-pressed='true'] {
   border-radius: var(--radius-sm);
   background: var(--surface-muted) center / cover no-repeat;
   border: 1px solid var(--border);
+}
+/* A change under way (Busy.tsx): a spinner in place of its button's icon, or
+   the bar over the top edge of the page */
+.icon.spinner {
+  fill: none;
+  animation: busy-turn 0.8s linear infinite;
+}
+.spinner-still {
+  display: none;
+}
+/* A disabled button is not faded while it is the one at work */
+button[aria-busy='true']:disabled {
+  opacity: 1;
+}
+/* A row's actions stay while one of them is at work, also once the pointer
+   has left the row */
+li.message-row .row-actions:has([aria-busy='true']) {
+  display: flex;
+}
+li.message-row:has(.row-actions [aria-busy='true']) .date {
+  visibility: hidden;
+}
+/* On a strip of the page's own surface, as a picture can lie behind it */
+.busy-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 40;
+  height: 4px;
+  overflow: hidden;
+  background: var(--surface-raised);
+  pointer-events: none;
+}
+.busy-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 35%;
+  background: var(--action-text);
+  animation: busy-pass 1.2s ease-in-out infinite;
+}
+/* For a screen reader alone */
+.busy-note {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@keyframes busy-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes busy-pass {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(286%);
+  }
+}
+/* Without motion: an hourglass, and the bar over the whole width */
+@media (prefers-reduced-motion: reduce) {
+  .icon.spinner {
+    animation: none;
+  }
+  .spinner-ring {
+    display: none;
+  }
+  .spinner-still {
+    display: inline;
+  }
+  .busy-bar::before {
+    width: 100%;
+    animation: none;
+  }
 }

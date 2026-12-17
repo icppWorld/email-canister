@@ -1,14 +1,7 @@
 // Admins only, enforced by the backend: hiding this is just tidiness. It
 // shows counts and sizes, and the backend has no call that returns mail here.
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-} from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Principal } from '@icp-sdk/core/principal'
 
 import {
@@ -22,6 +15,7 @@ import {
   type Settings,
   type StorageTotals,
 } from './api'
+import { BusyNote, ChangeForm, showOnPage } from './Busy'
 import { IconButton } from './Buttons'
 import { formatBytes as size, memberName, shortId } from './format'
 import { RoomEditor } from './MeetingRooms'
@@ -275,8 +269,7 @@ export function AdminPanel({
   // that the canister refuses whole for an address in use. It never adds
   // anyone to an existing mailbox: that gives them all its mail, so it is a
   // separate, confirmed action on the mailbox's row.
-  const create = (event: FormEvent) => {
-    event.preventDefault()
+  const create = () => {
     const quotaText = newQuota.trim()
     const bytes = quotaBytes(quotaText)
     if (quotaText !== '' && bytes === null) {
@@ -285,7 +278,7 @@ export function AdminPanel({
       )
       return
     }
-    run('Creating…', async () => {
+    return run('Creating…', async () => {
       const id = pickedId(first, people)
       await backend.admin_create_mailbox({
         local: local.trim(),
@@ -322,10 +315,14 @@ export function AdminPanel({
     )
       return
     setAdding(null)
-    run(
-      'Adding…',
-      () => backend.admin_add_member(entry.local, member, [entry.uidvalidity]),
-      button
+    // Its dialog is closed, so the page's bar shows it
+    showOnPage(
+      run(
+        'Adding…',
+        () =>
+          backend.admin_add_member(entry.local, member, [entry.uidvalidity]),
+        button
+      )
     )
   }
 
@@ -334,8 +331,7 @@ export function AdminPanel({
 
   // Names someone who is in no mailbox yet, so that they can be chosen by
   // name. It gives them access to nothing.
-  const addPerson = (event: FormEvent) => {
-    event.preventDefault()
+  const addPerson = () =>
     run('Saving…', async () => {
       const person = userId(newId)
       if (person.isAnonymous())
@@ -349,7 +345,6 @@ export function AdminPanel({
       setNewId('')
       setNewName('')
     })
-  }
 
   // The list holds the caller, so this is known once it loads
   const isController = stored.some(
@@ -365,7 +360,7 @@ export function AdminPanel({
       )
     )
       return
-    run('Saving…', () =>
+    return run('Saving…', () =>
       backend.admin_add_admin(Principal.fromText(person.principal))
     )
   }
@@ -378,7 +373,7 @@ export function AdminPanel({
         ? 'This is you: you can no longer use this page. You stay a member of your mailboxes.'
         : 'They can no longer use this page. They stay a member of their mailboxes.'
     if (!window.confirm(`Take the admin role from ${who}? ${after}`)) return
-    run('Saving…', () =>
+    return run('Saving…', () =>
       backend.admin_remove_admin(Principal.fromText(person.principal))
     )
   }
@@ -390,7 +385,7 @@ export function AdminPanel({
       )
     )
       return
-    run('Removing…', () =>
+    return run('Removing…', () =>
       backend.admin_remove_member(entry.local, member.principal)
     )
   }
@@ -398,7 +393,7 @@ export function AdminPanel({
   // An empty name removes it: members then see the start of the User ID
   const saveName = (person: Person) => {
     const typed = names[person.principal] ?? person.name
-    run('Saving…', async () => {
+    return run('Saving…', async () => {
       await backend.admin_set_name(
         Principal.fromText(person.principal),
         typed.trim()
@@ -414,7 +409,7 @@ export function AdminPanel({
       )
     )
       return
-    run(`Purging ${entry.local}…`, async () => {
+    return run(`Purging ${entry.local}…`, async () => {
       let remaining = 1n
       while (remaining > 0n) {
         remaining = (await backend.admin_purge(entry.local)).remaining
@@ -459,7 +454,7 @@ export function AdminPanel({
       setError('Enter a number of GB, at least 0.001.')
       return
     }
-    run('Saving…', () => backend.admin_set_quota(entry.local, bytes))
+    return run('Saving…', () => backend.admin_set_quota(entry.local, bytes))
   }
 
   return (
@@ -475,6 +470,8 @@ export function AdminPanel({
           {busy}
         </p>
       )}
+      {/* The line above says it; this one speaks for the meeting rooms */}
+      {!busy && <BusyNote />}
       {notice && (
         <p className="hint" role="status" data-testid="notice">
           {notice}
@@ -555,7 +552,7 @@ export function AdminPanel({
         </details>
 
         <h3>New mailbox</h3>
-        <form className="row wrap" onSubmit={create}>
+        <ChangeForm className="row wrap" onSubmit={create}>
           <input
             aria-label="Address"
             placeholder="Address, before the @"
@@ -583,7 +580,7 @@ export function AdminPanel({
             label="Create"
             icon="plus"
           />
-        </form>
+        </ChangeForm>
 
         <h3>Mailboxes</h3>
         <table>
@@ -705,7 +702,7 @@ export function AdminPanel({
           person with no mailbox and no role leaves this list once their name is
           removed.
         </p>
-        <form className="row wrap" onSubmit={addPerson}>
+        <ChangeForm className="row wrap" onSubmit={addPerson}>
           <input
             aria-label="New person’s name"
             placeholder="Name members see"
@@ -725,7 +722,7 @@ export function AdminPanel({
             label="Add person"
             icon="plus"
           />
-        </form>
+        </ChangeForm>
         {people.length > 0 && (
           <table>
             <thead>
@@ -743,12 +740,9 @@ export function AdminPanel({
                   data-testid={`person-${person.principal}`}
                 >
                   <td>
-                    <form
+                    <ChangeForm
                       className="row tight"
-                      onSubmit={(e) => {
-                        e.preventDefault()
-                        saveName(person)
-                      }}
+                      onSubmit={() => saveName(person)}
                     >
                       <input
                         aria-label="Name"
@@ -766,7 +760,7 @@ export function AdminPanel({
                         label="Save name"
                         icon="check"
                       />
-                    </form>
+                    </ChangeForm>
                   </td>
                   <td data-label="User ID" className="mono">
                     {person.principal}
@@ -824,16 +818,15 @@ export function AdminPanel({
         {settings && (
           <>
             <h3>Settings</h3>
-            <form
+            <ChangeForm
               className="row"
-              onSubmit={(e) => {
-                e.preventDefault()
+              onSubmit={() =>
                 run('Saving…', async () => {
                   await backend.admin_set_domain(domain.trim())
                   // Saved, so the reload shows it as the canister stores it
                   shown.current.domain = domain
                 })
-              }}
+              }
             >
               <input
                 aria-label="Domain"
@@ -842,14 +835,13 @@ export function AdminPanel({
                 onChange={(e) => setDomain(e.target.value)}
               />
               <IconButton type="submit" label="Save domain" icon="check" />
-            </form>
+            </ChangeForm>
             {/* Only a controller sets it, as the bridge sees all sent mail */}
-            <form
+            <ChangeForm
               className="row"
-              onSubmit={(e) => {
-                e.preventDefault()
+              onSubmit={() => {
                 if (!isController) return
-                run('Saving…', async () => {
+                return run('Saving…', async () => {
                   await backend.admin_set_bridge(
                     Principal.fromText(bridge.trim())
                   )
@@ -867,7 +859,7 @@ export function AdminPanel({
               {isController && (
                 <IconButton type="submit" label="Save bridge" icon="check" />
               )}
-            </form>
+            </ChangeForm>
             {!isController && (
               <p className="hint">
                 Only a controller of the canister can change the bridge that

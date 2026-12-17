@@ -17,6 +17,7 @@ import {
   type Choice,
   type NewChoice,
 } from './Background'
+import { Spinner, useChange } from './Busy'
 import { IconButton } from './Buttons'
 import { focusMenu } from './Drawer'
 import { Icon } from './Icon'
@@ -36,6 +37,7 @@ export function BackgroundDialog({
   const box = useRef<HTMLDialogElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState('')
+  const [, track] = useChange()
   const [error, setError] = useState('')
   // Opened from the ☰ drawer, which closed as it did, the focus goes to ☰,
   // or wider than a phone, should its opener be gone, to the account menu
@@ -62,7 +64,8 @@ export function BackgroundDialog({
     setError('')
     setBusy(doing)
     try {
-      await work()
+      // Closed before it ends, the page's bar shows it
+      await track(work())
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -185,7 +188,7 @@ export function BackgroundDialog({
         </p>
         {busy && (
           <p className="hint" role="status">
-            {busy}
+            <Spinner /> {busy}
           </p>
         )}
         {error && (

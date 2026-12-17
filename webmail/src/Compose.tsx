@@ -9,6 +9,7 @@ import {
   type Backend,
   type MailboxInfo,
 } from './api'
+import { Spinner } from './Busy'
 import { IconButton } from './Buttons'
 import { Icon } from './Icon'
 import { MessageBody } from './MessageBody'
@@ -190,6 +191,8 @@ export function Compose({
       >
         <div className="compose-bar">
           <h2>{subject.trim() || 'New message'}</h2>
+          {/* Minimised, Send and its spinner are out of sight */}
+          {minimised && sending && <Spinner />}
           <IconButton
             className="bare"
             label={minimised ? 'Restore' : 'Minimise'}
