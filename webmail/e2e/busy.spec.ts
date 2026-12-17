@@ -32,7 +32,7 @@ import {
 test.beforeAll(() => freshBackend())
 
 const bar = (page: Page) => page.getByTestId('busy-bar')
-const note = (page: Page) => page.getByTestId('busy-note')
+const note = (page: Page | Locator) => page.getByTestId('busy-note')
 
 const isBusy = (button: Locator) =>
   expect(button).toHaveAttribute('aria-busy', 'true')
@@ -241,6 +241,64 @@ test('on the Admin page the button of each action is busy until it ends, also th
   await expect(bar(page)).toBeVisible()
   adding.release()
   await expect(bar(page)).toHaveCount(0)
+  await context.close()
+})
+
+test('in the calendar the button of a change is busy, also once its confirmation has closed, and its dialog says so', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A)
+  await navItem(page, 'Calendar')
+  await page.getByRole('button', { name: 'New event', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  const button = (name: string) =>
+    dialog.getByRole('button', { name, exact: true })
+
+  // Refused, the form stays and can be saved again
+  const refused = await hold(page, 'mail_cal_put', { refuse: true })
+  await dialog.getByLabel('Title').fill('Busy bunting')
+  await button('Save').click()
+  await isBusy(button('Save'))
+  await isIdle(button('Close'))
+  await expect(note(dialog)).toHaveText('Working…')
+  refused.release()
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await isIdle(button('Save'))
+
+  const saving = await hold(page, 'mail_cal_put')
+  await button('Save').click()
+  await isBusy(button('Save'))
+  saving.release()
+  await expect(dialog).toHaveCount(0)
+
+  const deleting = await hold(page, 'mail_cal_delete')
+  await page.getByRole('button', { name: /Busy bunting/ }).click()
+  await button('Delete').click()
+  await isBusy(button('Delete'))
+  await isIdle(button('Save'))
+  deleting.release()
+  await expect(dialog).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+
+  // The private link: the button that asked shows it, not the bar behind
+  await page.getByRole('button', { name: 'Show in a calendar app' }).click()
+  const linking = await hold(page, 'mail_cal_feed_reset')
+  await button('Create link').click()
+  await button('Create the link').click()
+  await isBusy(button('Create link'))
+  await expect(bar(page)).toHaveCount(0)
+  linking.release()
+  await expect(dialog.getByLabel('Private link')).toBeVisible()
+  await button('Close').click()
+
+  // A choice without a button: beside its name
+  await page.getByRole('button', { name: 'Meeting rooms' }).click()
+  const choosing = await hold(page, 'mail_meeting_preset_set')
+  await dialog.getByLabel('New events start with').selectOption('2:0')
+  await expect(dialog.locator('.spinner')).toBeVisible()
+  await expect(note(dialog)).toHaveText('Working…')
+  choosing.release()
+  await expect(dialog.locator('.spinner')).toHaveCount(0)
   await context.close()
 })
 

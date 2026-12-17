@@ -4,7 +4,6 @@
 
 import {
   type CSSProperties,
-  type FormEvent,
   type ReactNode,
   useCallback,
   useEffect,
@@ -22,6 +21,7 @@ import {
 } from './api'
 import { mediaQueryHook, usePhone } from './AppBar'
 import { attempt } from './batch'
+import { BusyNote, ChangeForm, Spinner, useChange, useSteady } from './Busy'
 import { IconButton } from './Buttons'
 import { shown } from './format'
 import type { IconName } from './Icon'
@@ -968,6 +968,7 @@ function Dialog({
           onClick={onClose}
         />
       </div>
+      <BusyNote />
       {children}
     </dialog>
   )
@@ -1032,6 +1033,9 @@ const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const guestCount = (n: number) => `${n} guest${n === 1 ? '' : 's'}`
 
+// The changes of an event's form, each with its button
+type EventChange = 'save' | 'delete' | 'accept' | 'decline'
+
 function EventDialog({
   backend,
   address,
@@ -1053,8 +1057,10 @@ function EventDialog({
 }) {
   const [f, setF] = useState(initial)
   const [error, setError] = useState('')
-  // A save or delete is running
-  const [busy, setBusy] = useState(false)
+  // A change is running, and its button, which shows it
+  const [changing, setChanging] = useState<EventChange | null>(null)
+  const busy = changing !== null
+  const [, track] = useChange()
   // The address being typed into Guests
   const [adding, setAdding] = useState('')
   // The Video meeting chosen, and the link pasted for one
@@ -1116,14 +1122,20 @@ function EventDialog({
   const answering = f.invitation?.organizer != null
 
   // Runs a change, then closes; a refusal shows and the form stays
-  const run = async (work: () => Promise<unknown>, movedTo?: string) => {
-    setBusy(true)
+  const run = async (
+    change: EventChange,
+    work: () => Promise<unknown>,
+    movedTo?: string
+  ) => {
+    setChanging(change)
     let done = false
-    await attempt(async () => {
-      await work()
-      done = true
-    }, setError)
-    setBusy(false)
+    await track(
+      attempt(async () => {
+        await work()
+        done = true
+      }, setError)
+    )
+    setChanging(null)
     if (done) onSaved(movedTo)
   }
 
@@ -1191,6 +1203,7 @@ function EventDialog({
     }
     setAsking(null)
     run(
+      'save',
       async () => {
         await backend.mail_cal_put(
           buildEvent({ ...next, sequence: isNew ? 0 : f.sequence + 1 })
@@ -1218,7 +1231,7 @@ function EventDialog({
       return
     }
     setAsking(null)
-    run(async () => {
+    run('delete', async () => {
       if (telling) await backend.mail_cal_uninvite(f.uid, stored)
       await backend.mail_cal_delete(f.uid)
     })
@@ -1500,6 +1513,7 @@ function EventDialog({
               variant="primary"
               label="Save"
               icon="check"
+              busy={changing === 'save'}
               disabled={busy || asking !== null}
             />
           )}
@@ -1508,9 +1522,10 @@ function EventDialog({
               variant="primary"
               label="Accept"
               icon="check"
+              busy={changing === 'accept'}
               disabled={busy}
               onClick={() =>
-                run(() =>
+                run('accept', () =>
                   answering
                     ? backend.mail_cal_answer(f.uid, true)
                     : backend.mail_cal_accept(f.uid)
@@ -1523,8 +1538,11 @@ function EventDialog({
               variant="danger"
               label="Decline"
               icon="close"
+              busy={changing === 'decline'}
               disabled={busy}
-              onClick={() => run(() => backend.mail_cal_answer(f.uid, false))}
+              onClick={() =>
+                run('decline', () => backend.mail_cal_answer(f.uid, false))
+              }
             />
           )}
           {!isNew && (
@@ -1532,6 +1550,7 @@ function EventDialog({
               variant="danger"
               label="Delete"
               icon="trash"
+              busy={changing === 'delete'}
               disabled={busy || asking !== null}
               onClick={() => remove(false)}
             />
@@ -1583,8 +1602,10 @@ function SubscribeDialog({
   // undefined while it loads, null while there is no link
   const [token, setToken] = useState<string | null | undefined>(undefined)
   const [error, setError] = useState('')
-  // A change of the link is running
-  const [busy, setBusy] = useState(false)
+  // A change of the link is running, and its button shows it
+  const [changing, setChanging] = useState<LinkChange | null>(null)
+  const busy = changing !== null
+  const [, track] = useChange()
   // The change asked for, until it is confirmed or cancelled
   const [asking, setAsking] = useState<LinkChange | null>(null)
   // The link last copied: "Copied" shows only while it is the one shown
@@ -1617,17 +1638,19 @@ function SubscribeDialog({
 
   const run = async (change: LinkChange) => {
     setAsking(null)
-    setBusy(true)
-    await attempt(
-      async () =>
-        setToken(
-          change === 'stop'
-            ? await backend.mail_cal_feed_stop().then(() => null)
-            : await backend.mail_cal_feed_reset()
-        ),
-      setError
+    setChanging(change)
+    await track(
+      attempt(
+        async () =>
+          setToken(
+            change === 'stop'
+              ? await backend.mail_cal_feed_stop().then(() => null)
+              : await backend.mail_cal_feed_reset()
+          ),
+        setError
+      )
     )
-    setBusy(false)
+    setChanging(null)
     setChanged((n) => n + 1)
   }
 
@@ -1640,6 +1663,7 @@ function SubscribeDialog({
       label={LINK_CHANGES[change].label}
       icon={LINK_CHANGES[change].icon}
       aria-expanded={asking === change}
+      busy={changing === change}
       disabled={busy}
       onClick={() => setAsking(asking === change ? null : change)}
     />
@@ -1714,7 +1738,10 @@ function SubscribeDialog({
             icon="check"
             danger={asking === 'stop'}
             busy={busy}
-            onConfirm={() => run(asking)}
+            onConfirm={() => {
+              // The change's own button shows it: this one is gone
+              run(asking)
+            }}
             onCancel={() => setAsking(null)}
           />
         )}
@@ -1795,6 +1822,9 @@ function MeetingRoomsDialog({
   const [editorBusy, setEditorBusy] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
+  // The select has no icon for the spinner to replace: its name shows it
+  const [choosing, track] = useChange()
+  const choosingShown = useSteady(choosing)
   const openchat = typed ?? rooms?.openchat ?? ''
 
   const run = async (change: () => Promise<unknown>, done: string) => {
@@ -1814,8 +1844,7 @@ function MeetingRoomsDialog({
     setBusy(false)
   }
 
-  const saveOpenchat = (e: FormEvent) => {
-    e.preventDefault()
+  const saveOpenchat = () => {
     const id = openchat.trim() ? openchatIdOf(openchat) : ''
     if (id === null) {
       setError(
@@ -1823,7 +1852,7 @@ function MeetingRoomsDialog({
       )
       return
     }
-    run(
+    return run(
       async () => {
         await setOpenchat(id)
         setTyped(null)
@@ -1854,7 +1883,7 @@ function MeetingRoomsDialog({
           </p>
         )}
         <h3 className="share-settings">Direct chat with me</h3>
-        <form className="share-link" onSubmit={saveOpenchat}>
+        <ChangeForm className="share-link" onSubmit={saveOpenchat}>
           <input
             aria-label="OpenChat user id"
             placeholder="Your OpenChat user id or profile link"
@@ -1869,7 +1898,7 @@ function MeetingRoomsDialog({
             icon="check"
             disabled={rooms === null || busy || editorBusy}
           />
-        </form>
+        </ChangeForm>
         <p className="hint">
           For meetings of two, in all your mailboxes: the invitation opens the
           guest’s direct chat with you. In OpenChat, open Profile settings: your
@@ -1904,16 +1933,18 @@ function MeetingRoomsDialog({
         <p className="hint">The admin sets these up, for every mailbox.</p>
         {rooms && (
           <label>
-            New events start with
+            <span>New events start with {choosingShown && <Spinner />}</span>
             <select
               aria-label="New events start with"
               value={presetValue(rooms)}
               disabled={busy || editorBusy}
               onChange={(e) => {
                 const [kind, room] = e.target.value.split(':').map(BigInt)
-                run(
-                  () => backend.mail_meeting_preset_set({ kind, room }),
-                  'New events start with that.'
+                track(
+                  run(
+                    () => backend.mail_meeting_preset_set({ kind, room }),
+                    'New events start with that.'
+                  )
                 )
               }}
             >
