@@ -1152,7 +1152,8 @@ export function App() {
         />
       )}
       <BusyBar />
-      <BusyNote />
+      {/* The Admin page says itself what it does */}
+      {current !== 'admin' && <BusyNote />}
       <ToastBar
         toast={toast}
         onAction={runToast}

@@ -4,6 +4,8 @@
 
 import { expect, type Locator, type Page, test } from '@playwright/test'
 import {
+  ADMIN,
+  answer,
   compose,
   deliver,
   endSignIn,
@@ -197,6 +199,48 @@ test('Retention and Swipe actions show that they are saving', async ({
   await expect(dialog.getByTestId('busy-note')).toHaveText('Working…')
   storing.release()
   await expect(dialog.locator('.spinner')).toHaveCount(0)
+  await context.close()
+})
+
+test('on the Admin page the button of each action is busy until it ends, also that of a form submitted with Enter, and only the line at the top says what is done', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, ADMIN)
+  answer(page, true)
+  const entry = page.getByTestId('entry-bob')
+  const disabling = await hold(page, 'admin_set_disabled')
+  const disable = entry.getByRole('button', { name: 'Disable' })
+  await disable.click()
+  await isBusy(disable)
+  await expect(disable).toHaveCSS('opacity', '1')
+  // The others wait, as before, and show nothing
+  await isIdle(entry.getByRole('button', { name: 'Quota' }))
+  await expect(page.getByText('Saving…')).toBeVisible()
+  await expect(note(page)).toHaveCount(0)
+  disabling.release()
+  const enable = entry.getByRole('button', { name: 'Enable' })
+  await expect(enable).toBeEnabled()
+  await isIdle(enable)
+
+  // Refused, it ends too
+  const creating = await hold(page, 'admin_create_mailbox', { refuse: true })
+  await page.getByLabel('Address', { exact: true }).fill('busybody')
+  await page.getByLabel('Address', { exact: true }).press('Enter')
+  const create = page.getByRole('button', { name: 'Create', exact: true })
+  await isBusy(create)
+  creating.release()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await isIdle(create)
+
+  // Its dialog closes on the confirmation, so the bar shows it
+  const adding = await hold(page, 'admin_add_member')
+  await entry.getByRole('button', { name: 'Add member' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Person').selectOption({ index: 1 })
+  await dialog.getByRole('button', { name: 'Give access' }).click()
+  await expect(bar(page)).toBeVisible()
+  adding.release()
+  await expect(bar(page)).toHaveCount(0)
   await context.close()
 })
 
