@@ -1,7 +1,9 @@
 // The webmail tests of the Admin panel.
 // Each spec file runs on a backend of its own (freshBackend in support.ts).
 
-import { expect, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
+import { asUser } from './as_user'
+import { env } from './local'
 import {
   ADMIN,
   answer,
@@ -10,9 +12,12 @@ import {
   callsTo,
   deliver,
   DOMAIN,
+  firstMemberById,
   freshBackend,
   hold,
+  navButton,
   openMail,
+  PHONE,
   principalOf,
   signedIn,
   USER_A,
@@ -25,6 +30,20 @@ import {
 test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(() => freshBackend())
+
+const memberDialog = (page: Page) => page.getByRole('dialog')
+
+const giveAccess = (page: Page) =>
+  memberDialog(page).getByRole('button', { name: 'Give access' }).click()
+
+// Adds a member by their User ID in the mailbox row's dialog; the test
+// answers the confirm
+async function addMemberById(page: Page, row: Locator, id: string) {
+  await row.getByRole('button', { name: 'Add member' }).click()
+  await memberDialog(page).getByLabel('Person').selectOption('other')
+  await memberDialog(page).getByLabel('User ID').fill(id)
+  await giveAccess(page)
+}
 
 test('the Admin panel retries mail that could not be moved', async ({
   browser,
@@ -150,29 +169,23 @@ test('an existing mailbox gains a member only through its row, once confirmed', 
   const { context, page } = await signedIn(browser, ADMIN)
   const row = page.getByTestId('entry-bob')
   await expect(row).toBeVisible()
-  const shown = answer(
-    page,
-    member,
-    false,
-    member,
-    true,
-    principalOf(USER_B),
-    true
-  )
+  const shown = answer(page, false, true, true)
   try {
-    // Declined: nothing changes
-    await row.getByRole('button', { name: 'Add member' }).click()
-    await expect.poll(() => shown.length).toBe(2)
-    expect(shown[1]).toBe(
+    // Declined: nothing changes, and the dialog stays
+    await addMemberById(page, row, member)
+    await expect.poll(() => shown.length).toBe(1)
+    expect(shown[0]).toBe(
       `Give ${member} access to all mail in bob@${DOMAIN}? They can read, delete and send from it.`
     )
     await expect(row.getByTitle(member, { exact: true })).toHaveCount(0)
 
-    await row.getByRole('button', { name: 'Add member' }).click()
+    await giveAccess(page)
     await expect(row.getByTitle(member, { exact: true })).toBeVisible()
+    await expect(memberDialog(page)).toHaveCount(0)
+    await expect(row.getByRole('button', { name: 'Add member' })).toBeFocused()
 
     // The canister still refuses one already there
-    await row.getByRole('button', { name: 'Add member' }).click()
+    await addMemberById(page, row, principalOf(USER_B))
     await expect(page.getByRole('alert')).toContainText(
       'already a member of this mailbox'
     )
@@ -242,13 +255,13 @@ test('the Admin panel makes a shared mailbox, names its members and removes one'
   )
   expect(sets).toHaveLength(0)
   expect(backend('admin_list_entries')).toContain('quota_bytes = 1_000_000_000')
-  const shown = answer(page, petrel, true, shag, true, true)
-  await row.getByRole('button', { name: 'Add member' }).click()
+  const shown = answer(page, true, true, true)
+  await addMemberById(page, row, petrel)
   await expect(row.getByTitle(petrel, { exact: true })).toBeVisible()
-  await row.getByRole('button', { name: 'Add member' }).click()
+  await addMemberById(page, row, shag)
   await expect(row.getByTitle(shag, { exact: true })).toBeVisible()
 
-  // People lists everyone who is a member somewhere, and names them
+  // People lists them, and names them
   const person = page.getByTestId(`person-${petrel}`)
   await expect(person).toContainText('deck')
   await person.getByLabel('Name', { exact: true }).fill('Petrel P')
@@ -260,10 +273,13 @@ test('the Admin panel makes a shared mailbox, names its members and removes one'
 
   // A saved name stays shown while the list reloads, so a second Save
   // cannot write the old one back
-  const reload = await hold(page, 'admin_list_entries')
+  const reloads = [
+    await hold(page, 'admin_list_entries'),
+    await hold(page, 'admin_people'),
+  ]
   await person.getByLabel('Name', { exact: true }).fill('Petrel Q')
   await person.getByRole('button', { name: 'Save name' }).click()
-  await reload.seen
+  await Promise.all(reloads.map((reload) => reload.seen))
   await expect(person.getByRole('button', { name: 'Save name' })).toBeEnabled()
   await expect(person.getByLabel('Name', { exact: true })).toHaveValue(
     'Petrel Q'
@@ -271,7 +287,7 @@ test('the Admin panel makes a shared mailbox, names its members and removes one'
   // and the reload shows the name stored, even one set meanwhile elsewhere
   backend('admin_set_name', `(principal "${petrel}", "Petrel R")`)
   backend('admin_set_name', `(principal "${shag}", "Petrel R")`)
-  reload.release()
+  for (const reload of reloads) reload.release()
   await expect(person.getByLabel('Name', { exact: true })).toHaveValue(
     'Petrel R'
   )
@@ -285,12 +301,17 @@ test('the Admin panel makes a shared mailbox, names its members and removes one'
   await row
     .getByRole('button', { name: `Remove ${removing} from deck` })
     .click()
-  await expect.poll(() => shown.length).toBe(5)
-  expect(shown[4]).toBe(
+  await expect.poll(() => shown.length).toBe(3)
+  expect(shown[2]).toBe(
     `Remove ${removing} from deck@${DOMAIN}? They lose access to all of its mail at once.`
   )
   await expect(row.getByTitle(shag, { exact: true })).toHaveCount(0)
-  await expect(page.getByTestId(`person-${shag}`)).toHaveCount(0)
+  // People keeps them by their name, to be chosen again, until it is removed
+  const removed = page.getByTestId(`person-${shag}`)
+  await expect(removed.getByRole('cell').nth(2)).toHaveText('—')
+  await removed.getByLabel('Name', { exact: true }).fill('')
+  await removed.getByRole('button', { name: 'Save name' }).click()
+  await expect(removed).toHaveCount(0)
   await member.page.reload()
   await expect(
     member.page.getByRole('heading', { name: 'Not activated yet' })
@@ -322,8 +343,8 @@ test('a member is added only to the mailbox the Admin panel listed', async ({
   )
   // A principal no other test uses
   const member = principalOf('c4'.repeat(32))
-  answer(page, member, true, '2vxsx-fae', true, member, true)
-  await row.getByRole('button', { name: 'Add member' }).click()
+  answer(page, true, true, true)
+  await addMemberById(page, row, member)
   await expect(page.getByRole('alert')).toHaveText(
     'skerry was created again since it was listed. Reload, and check that it is the mailbox you mean.'
   )
@@ -332,11 +353,11 @@ test('a member is added only to the mailbox the Admin panel listed', async ({
   await page.reload()
   await expect(row).toBeVisible()
   // The anonymous principal is never a member
-  await row.getByRole('button', { name: 'Add member' }).click()
+  await addMemberById(page, row, '2vxsx-fae')
   await expect(page.getByRole('alert')).toContainText(
     'the anonymous principal cannot be a member'
   )
-  await row.getByRole('button', { name: 'Add member' }).click()
+  await addMemberById(page, row, member)
   await expect(row.getByTitle(member, { exact: true })).toBeVisible()
   await context.close()
 })
@@ -360,7 +381,11 @@ test('the Admin panel starts no action while another runs', async ({
     page.getByRole('button', { name: 'Save domain' }),
     page.getByRole('button', { name: 'Save bridge' }),
     // The reload when it ends would undo what is typed in Domain and Bridge
-    page.getByLabel('User ID'),
+    page.getByRole('button', { name: 'Add person' }),
+    page
+      .getByTestId(`person-${principalOf(USER_B)}`)
+      .getByRole('button', { name: 'Make admin' }),
+    page.getByLabel('First member'),
     page.getByLabel('Address'),
     page.getByLabel('Domain', { exact: true }),
     page.getByLabel('Bridge', { exact: true }),
@@ -461,11 +486,21 @@ test('the Admin panel refuses a user ID that is not a principal', async ({
   browser,
 }) => {
   const { context, page } = await signedIn(browser, ADMIN)
-  await page.getByLabel('User ID').fill('not-a-principal')
+  await firstMemberById(page, 'not-a-principal')
   await page.getByLabel('Address').fill('zed')
   await page.getByRole('button', { name: 'Create', exact: true }).click()
-  await expect(page.getByRole('alert')).toBeVisible()
+  const refusal = 'That is not a whole User ID.'
+  await expect(page.getByRole('alert')).toContainText(refusal)
   await expect(page.getByTestId('entry-zed')).toHaveCount(0)
+  // Nor are spaces taken for no first member
+  await page.getByLabel('User ID', { exact: true }).fill('  ')
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(
+    page.locator('input:invalid[aria-label="User ID"]')
+  ).toBeVisible()
+  // Nor does Add member, whose dialog says so and stays
+  await addMemberById(page, page.getByTestId('entry-bob'), 'not-a-principal')
+  await expect(memberDialog(page).getByRole('alert')).toContainText(refusal)
   await context.close()
 })
 
@@ -474,12 +509,12 @@ test('a refused first member creates no mailbox, and the retry creates it', asyn
 }) => {
   // zcrew sorts after team, which the user sees first
   const { context, page } = await signedIn(browser, ADMIN)
-  await page.getByLabel('User ID').fill('2vxsx-fae')
+  await firstMemberById(page, '2vxsx-fae')
   await page.getByLabel('Address').fill('zcrew')
   await page.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('anonymous')
   expect(backend('admin_list_entries')).not.toContain('local = "zcrew"')
-  await page.getByLabel('User ID').fill(principalOf(USER_C))
+  await firstMemberById(page, principalOf(USER_C))
   await page.getByLabel('Address').fill('zcrew')
   await page.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(
@@ -508,7 +543,7 @@ test('an address in use the panel does not know of is not shared by mistake', as
   )
   // A principal no other test adds anywhere
   const member = principalOf('a8'.repeat(32))
-  await page.getByLabel('User ID').fill(member)
+  await firstMemberById(page, member)
   await page.getByLabel('Address').fill('zmoor')
   await page.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(
@@ -549,4 +584,214 @@ test("the admin's meeting rooms show for every member, who cannot change them", 
     'no such room'
   )
   expect(backend('admin_meeting_rooms')).toContain('"Team"')
+})
+
+test('a mailbox and its members share a row colour, unlike the next ones', async ({
+  browser,
+}) => {
+  for (const options of [
+    { colorScheme: 'light' },
+    { colorScheme: 'dark' },
+    { colorScheme: 'light', viewport: PHONE },
+  ] as const) {
+    const { context, page } = await signedIn(browser, ADMIN, options)
+    const rows = page.locator('tr[data-testid^="entry-"]')
+    await expect(rows.nth(2)).toBeVisible()
+    // As drawn: the row's own colour, or the table's under it
+    const colours = await rows.evaluateAll((all) =>
+      all.map((row) => {
+        const own = getComputedStyle(row).backgroundColor
+        return own === 'rgba(0, 0, 0, 0)'
+          ? getComputedStyle(row.closest('table')!).backgroundColor
+          : own
+      })
+    )
+    expect(colours[1]).not.toBe(colours[0])
+    colours.forEach((colour, i) => expect(colour).toBe(colours[i % 2]))
+    await context.close()
+  }
+})
+
+// Two people of one name, in no mailbox
+const DUNLIN = 'd7'.repeat(32)
+const DUNLIN_2 = 'd8'.repeat(32)
+
+test('a member is chosen by name from the people not in the mailbox yet', async ({
+  browser,
+}) => {
+  const [one, two] = [principalOf(DUNLIN), principalOf(DUNLIN_2)]
+  backend('admin_set_name', `(principal "${two}", "Dunlin")`)
+  const { context, page } = await signedIn(browser, ADMIN)
+  // Added by hand, as someone who signed in and sent their User ID
+  await page.getByLabel('New person’s name').fill('Dunlin')
+  await page.getByLabel('New person’s ID').fill(one)
+  await page.getByRole('button', { name: 'Add person' }).click()
+  const person = page.getByTestId(`person-${one}`)
+  await expect(person.getByLabel('Name', { exact: true })).toHaveValue('Dunlin')
+  expect(backend('admin_list_entries')).not.toContain(one)
+  // Once: a name they have is changed in their row
+  await page.getByLabel('New person’s name').fill('Other')
+  await page.getByLabel('New person’s ID').fill(one)
+  await page.getByRole('button', { name: 'Add person' }).click()
+  await expect(page.getByRole('alert')).toContainText('is in People already')
+  // Nor is a name given elsewhere, which this list does not show yet, replaced
+  const late = principalOf('da'.repeat(32))
+  backend('admin_set_name', `(principal "${late}", "Godwit")`)
+  await page.getByLabel('New person’s ID').fill(late)
+  await page.getByRole('button', { name: 'Add person' }).click()
+  await expect(page.getByRole('alert')).toContainText(`${late} is in People`)
+  expect(backend('admin_people')).toContain('"Godwit"')
+  // Nobody is the anonymous principal
+  await page.getByLabel('New person’s ID').fill('2vxsx-fae')
+  await page.getByRole('button', { name: 'Add person' }).click()
+  await expect(page.getByRole('alert')).toContainText('not signed in')
+  expect(backend('admin_people')).not.toContain('"2vxsx-fae"')
+
+  // The first member of a new mailbox, told apart by the start of their ID
+  const first = page.getByLabel('First member')
+  const short = (id: string) => `Dunlin (${id.slice(0, 11)}…)`
+  await expect(first.getByRole('option', { name: short(two) })).toHaveCount(1)
+  await page.getByLabel('Address').fill('mudflat')
+  await first.selectOption(short(one))
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  const row = page.getByTestId('entry-mudflat')
+  await expect(row.getByTitle(one, { exact: true })).toBeVisible()
+  await expect(row.getByTitle(two, { exact: true })).toHaveCount(0)
+  await expect(first).toHaveValue('')
+
+  // Who was picked and lost their name since is no longer picked, nor again
+  // once the name is back
+  await first.selectOption(short(one))
+  await person.getByLabel('Name', { exact: true }).fill('')
+  await person.getByRole('button', { name: 'Save name' }).click()
+  await expect(first).toHaveValue('')
+  await person.getByLabel('Name', { exact: true }).fill('Dunlin')
+  await person.getByRole('button', { name: 'Save name' }).click()
+  await expect(first.getByRole('option', { name: short(one) })).toHaveCount(1)
+  await expect(first).toHaveValue('')
+  await page.getByLabel('Address').fill('saltpan')
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  const saltpan = page.getByTestId('entry-saltpan')
+  await expect(saltpan.getByRole('cell').nth(1)).toHaveText('—')
+
+  // The dialog leaves the member out, starts on the list and adds nobody
+  // until someone is chosen and confirmed
+  const shown = answer(page, true)
+  await row.getByRole('button', { name: 'Add member' }).click()
+  const list = memberDialog(page).getByLabel('Person')
+  await expect(list).toBeFocused()
+  await expect(list.getByRole('option', { name: short(one) })).toHaveCount(0)
+  await giveAccess(page)
+  await expect(memberDialog(page).getByRole('alert')).toHaveText(
+    'Choose who to add.'
+  )
+  expect(shown).toEqual([])
+  await list.selectOption(short(two))
+  await giveAccess(page)
+  await expect(row.getByTitle(two, { exact: true })).toBeVisible()
+  expect(shown).toEqual([
+    `Give Dunlin (${two}) access to all mail in mudflat@${DOMAIN}? They can read, delete and send from it.`,
+  ])
+  await context.close()
+})
+
+test('an admin is made and removed in People, each confirmed', async ({
+  browser,
+}) => {
+  const id = principalOf(DUNLIN)
+  const api = await asUser(DUNLIN, env.url, env.backend)
+  const { context, page } = await signedIn(browser, ADMIN)
+  const person = page.getByTestId(`person-${id}`)
+  const role = person.getByRole('cell').nth(3)
+  const make = person.getByRole('button', { name: 'Make admin' })
+  // A name and a mailbox give no role
+  await expect(role).toHaveText('—')
+  await expect(api.admin_people()).rejects.toThrow('admins only')
+  // A controller's is not given or taken here
+  const controller = page.getByTestId(`person-${principalOf(ADMIN)}`)
+  await expect(controller.getByRole('cell').nth(3)).toHaveText('Controller')
+  await expect(controller.getByRole('button', { name: /admin/i })).toHaveCount(
+    0
+  )
+
+  const shown = answer(page, false, true)
+  await make.click()
+  await expect.poll(() => shown.length).toBe(1)
+  expect(shown[0]).toContain(`Make Dunlin (${id}) an admin?`)
+  expect(shown[0]).toContain(
+    'They can add anyone, themselves included, to any mailbox, and then read its mail.'
+  )
+  expect(shown[0]).toContain('the bridge that sends the mail')
+  await expect(role).toHaveText('—')
+  expect((await api.mail_me()).is_admin).toBe(false)
+  await make.click()
+  await expect(role).toHaveText('Admin')
+  await context.close()
+
+  // They have the Admin page, beside their own mailbox, and take the role
+  // away from themselves: they are back in that mailbox
+  const theirs = await signedIn(browser, DUNLIN)
+  // A clock the test moves on, from the page's next load
+  await theirs.page.clock.install()
+  await theirs.page.reload()
+  await expect(theirs.page.getByTestId('address')).toHaveText(
+    `mudflat@${DOMAIN}`
+  )
+  await navButton(theirs.page, 'Admin').click()
+  await expect(theirs.page.getByTestId('entry-alice')).toBeVisible()
+  const asked = answer(theirs.page, true)
+  await theirs.page
+    .getByTestId(`person-${id}`)
+    .getByRole('button', { name: 'Remove admin role' })
+    .click()
+  await expect(
+    theirs.page.getByRole('heading', { name: 'Administration' })
+  ).toHaveCount(0)
+  expect(asked[0]).toContain(`Take the admin role from Dunlin (${id})?`)
+  expect(asked[0]).toContain('This is you')
+  await expect(navButton(theirs.page, 'Admin')).toHaveCount(0)
+  await expect(navButton(theirs.page, 'Inbox')).toHaveAttribute(
+    'aria-current',
+    'true'
+  )
+  await expect(api.admin_list_entries()).rejects.toThrow('admins only')
+  // Given back, the role shows again at the next refresh, and takes them
+  // nowhere by itself
+  const again = `(principal "${id}")`
+  backend('admin_add_admin', again)
+  await theirs.page.clock.fastForward(31_000)
+  await expect(navButton(theirs.page, 'Admin')).toBeVisible()
+  await expect(navButton(theirs.page, 'Inbox')).toHaveAttribute(
+    'aria-current',
+    'true'
+  )
+  backend('admin_remove_admin', again)
+  await theirs.context.close()
+})
+
+test('an admin in no mailbox has the Admin page, until the role is gone', async ({
+  browser,
+}) => {
+  const seed = 'd9'.repeat(32)
+  const role = `(principal "${principalOf(seed)}")`
+  backend('admin_add_admin', role)
+  const { context, page } = await signedIn(browser, seed)
+  await expect(page.getByTestId('entry-alice')).toBeVisible()
+  // They stay on it once they are a member of one
+  await firstMemberById(page, principalOf(seed))
+  await page.getByLabel('Address').fill('zostera')
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(navButton(page, 'Inbox')).toBeVisible()
+  await expect(navButton(page, 'Admin')).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByTestId('entry-zostera')).toBeVisible()
+  backend(
+    'admin_remove_member',
+    `("zostera", principal "${principalOf(seed)}")`
+  )
+  backend('admin_remove_admin', role)
+  await page.reload()
+  await expect(
+    page.getByRole('heading', { name: 'Not activated yet' })
+  ).toBeVisible()
+  await context.close()
 })

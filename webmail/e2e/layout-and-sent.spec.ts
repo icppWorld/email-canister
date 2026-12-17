@@ -1058,7 +1058,7 @@ test('at phone width the drawer holds Blocked senders, and the account with the 
   const { context, page } = await signedInPhone(browser, USER_A)
   await openDrawer(page)
   await expect(drawerButton(page, 'Blocked senders')).toBeVisible()
-  // Admin only for a controller
+  // Admin only for an admin
   await expect(drawerButton(page, 'Admin')).toHaveCount(0)
   // The account's menu opens upward in the drawer, which stays open
   await accountSummary(drawer(page)).click()

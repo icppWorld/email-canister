@@ -3,11 +3,14 @@
 // it does not answer returns null.
 
 import { AnonymousIdentity } from '@icp-sdk/core/agent'
+import { Principal } from '@icp-sdk/core/principal'
 
 import type {
   Backend,
+  Entry,
   MeetingRooms,
   MailboxInfo,
+  Person,
   StoredBackground,
   Summary,
 } from '../src/api'
@@ -134,11 +137,157 @@ let rooms: MeetingRooms = {
 }
 let nextRoom = 2n
 
+// The Admin page: people, two of one name and one without, and mailboxes with
+// their members, by their place in the list. What is changed there stays
+// until the page reloads, but the domain and the bridge.
+const me = new AnonymousIdentity().getPrincipal()
+const person = (n: number, name: string, role = false): Person => ({
+  principal: Principal.fromUint8Array(
+    Uint8Array.from({ length: 29 }, (_, i) => (i * 37 + n * 91) % 256)
+  ),
+  name: name ? [name] : [],
+  is_controller: false,
+  admin_role: role,
+})
+let people: Person[] = [
+  { ...person(0, 'Alex Example'), principal: me, is_controller: true },
+  person(1, 'Ada Lovelace', true),
+  person(2, 'Grace Hopper'),
+  person(3, 'Alan Turing'),
+  person(4, 'Barbara Liskov'),
+  person(5, 'Alan Turing'),
+  person(6, ''),
+]
+const entry = (local: string, members: number[], messages: bigint): Entry => ({
+  local,
+  members: members.map((n) => ({
+    principal: people[n].principal,
+    name: [], // withNames fills it in
+  })),
+  vacant: false,
+  disabled: false,
+  quota_bytes: 2n * 1024n ** 3n,
+  used_bytes: messages * 61_000n,
+  message_count: messages,
+  needs_repair: [],
+  uidvalidity: 1n,
+})
+let entries: Entry[] = [
+  entry('ada', [1], 412n),
+  entry('alex', [0], 97n),
+  { ...entry('archive', [], 2310n), disabled: true },
+  entry('dmarc-reports', [0, 3], 58n),
+  entry('team', [0, 1, 2, 4], 1204n),
+  entry('visitors', [5, 6], 12n),
+]
+const is = (a: Principal) => (b: { principal: Principal }) =>
+  b.principal.toText() === a.toText()
+const changePerson = (who: Principal, change: Partial<Person>) => {
+  if (!people.some(is(who)))
+    people = [...people, { ...person(0, ''), principal: who }]
+  people = people.map((p) => (is(who)(p) ? { ...p, ...change } : p))
+}
+const changeEntry = (local: string, change: (e: Entry) => Partial<Entry>) => {
+  entries = entries.map((e) => (e.local === local ? { ...e, ...change(e) } : e))
+}
+const withNames = (e: Entry): Entry => ({
+  ...e,
+  members: e.members.map((m) => ({
+    ...m,
+    name: people.find(is(m.principal))?.name ?? [],
+  })),
+})
+
 const answers: Partial<Backend> = {
+  // As the backend: whoever has a name, a role or a mailbox, and the caller
+  admin_people: async () =>
+    people.filter(
+      (p) =>
+        p.name.length > 0 ||
+        p.admin_role ||
+        p.is_controller ||
+        entries.some((e) => e.members.some(is(p.principal)))
+    ),
+  admin_add_admin: async (who) => changePerson(who, { admin_role: true }),
+  admin_remove_admin: async (who) => changePerson(who, { admin_role: false }),
+  admin_set_name: async (who, name) =>
+    changePerson(who, { name: name ? [name] : [] }),
+  admin_list_entries: async () => entries.map(withNames),
+  admin_create_mailbox: async ({
+    local,
+    quota_bytes: quota,
+    first_member: first,
+  }) => {
+    if (entries.some((e) => e.local === local && !e.vacant))
+      throw new Error(`${local} already exists.`)
+    first.forEach((principal) => changePerson(principal, {}))
+    const created = entry(local, [], 0n)
+    entries = [
+      ...entries.filter((e) => e.local !== local),
+      {
+        ...created,
+        quota_bytes: quota[0] ?? created.quota_bytes,
+        members: first.map((principal) => ({ principal, name: [] })),
+      },
+    ]
+  },
+  admin_add_member: async (local, principal) => {
+    changePerson(principal, {})
+    changeEntry(local, (e) => ({
+      members: [...e.members, { principal, name: [] }],
+    }))
+  },
+  admin_remove_member: async (local, principal) =>
+    changeEntry(local, (e) => ({
+      members: e.members.filter((m) => !is(principal)(m)),
+    })),
+  admin_set_disabled: async (local, disabled) =>
+    changeEntry(local, () => ({ disabled })),
+  admin_set_quota: async (local, quota) =>
+    changeEntry(local, () => ({ quota_bytes: quota })),
+  admin_purge: async (local) => {
+    changeEntry(local, () => ({
+      vacant: true,
+      members: [],
+      message_count: 0n,
+      used_bytes: 0n,
+    }))
+    return { remaining: 0n }
+  },
+  admin_retry_moves: async () => 0n,
+  admin_check: async () => ({ result: 'ok', instructions: 0n }),
+  admin_settings: async () => ({ domain: 'example.com', bridge: [] }),
+  admin_storage_totals: async () => ({
+    mailboxes: BigInt(entries.length),
+    messages: entries.reduce((sum, e) => sum + e.message_count, 0n),
+    used_bytes: entries.reduce((sum, e) => sum + e.used_bytes, 0n),
+    database_bytes: 301_000_000n,
+    stable_memory_bytes: 1_073_741_824n,
+  }),
+  admin_ingest_stats: async () => ({
+    queued: 0n,
+    indexed: entries.reduce((sum, e) => sum + e.message_count, 0n),
+    quarantined: 0n,
+    quarantined_moves: 0n,
+  }),
+  admin_meeting_rooms: async () => rooms.deployment,
+  admin_meeting_room_put: async (room) => {
+    const id = room.id === 0n ? nextRoom++ : room.id
+    const others = rooms.deployment.filter((r) => r.id !== id)
+    rooms = { ...rooms, deployment: [...others, { ...room, id }] }
+    return id
+  },
+  admin_meeting_room_delete: async (id) => {
+    rooms = {
+      ...rooms,
+      deployment: rooms.deployment.filter((r) => r.id !== id),
+    }
+  },
   mail_me: async () => ({
-    principal: new AnonymousIdentity().getPrincipal(),
+    principal: me,
     name: [],
-    is_controller: false,
+    is_controller: true,
+    is_admin: true,
     mailboxes: [box('alex', 1n), box('team', 3n), box('dmarc-reports', 2n)],
   }),
   // A message opens as plain text: its preview as the body

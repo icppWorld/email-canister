@@ -388,6 +388,12 @@ export async function menuItem(
 export const nav = (page: Page) =>
   page.getByRole('navigation', { name: 'Navigation' })
 
+// The first member of the Admin panel's new mailbox, by their User ID
+export async function firstMemberById(page: Page, id: string): Promise<void> {
+  await page.getByLabel('First member').selectOption('other')
+  await page.getByLabel('User ID').fill(id)
+}
+
 // Folded by ☰, the rail of the folders' icons in its place
 export const rail = (page: Page) =>
   page.getByRole('navigation', { name: 'Folders' })

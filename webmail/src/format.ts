@@ -32,6 +32,9 @@ export function formatBytes(bytes: bigint): string {
   return `${Math.ceil(n / 1024)} KB`
 }
 
+// The start of a principal, enough to tell two people apart
+export const shortId = (principal: string) => `${principal.slice(0, 11)}…`
+
 // A member of a mailbox as the others see them: "you", the name an admin gave
 // them, or the start of their principal
 export function memberName(
@@ -40,7 +43,7 @@ export function memberName(
   me?: string
 ): string {
   if (principal === me) return 'you'
-  return name[0] ?? `${principal.slice(0, 11)}…`
+  return name[0] ?? shortId(principal)
 }
 
 const timeFormat = new Intl.DateTimeFormat(undefined, {

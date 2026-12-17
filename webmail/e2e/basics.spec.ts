@@ -16,17 +16,18 @@ import {
 import { asUser } from './as_user'
 import { env } from './local'
 import {
-  chooseMailbox,
   ADMIN,
   asAlice,
   backend,
   bodyOf,
   callsTo,
+  chooseMailbox,
   compose,
   deliver,
   DOMAIN,
   download,
   endSignIn,
+  firstMemberById,
   freshBackend,
   joinTeam,
   menu,
@@ -199,7 +200,7 @@ test('onboards two users through the Admin panel', async ({ browser }) => {
     [principalA, 'alice'],
     [principalB, 'bob'],
   ]) {
-    await admin.page.getByLabel('User ID').fill(principal)
+    await firstMemberById(admin.page, principal)
     await admin.page.getByLabel('Address').fill(local)
     await admin.page
       .getByRole('button', { name: 'Create', exact: true })
@@ -212,7 +213,7 @@ test('onboards two users through the Admin panel', async ({ browser }) => {
   }
 
   // Creating never adds anyone to a mailbox that exists
-  await admin.page.getByLabel('User ID').fill(principalB)
+  await firstMemberById(admin.page, principalB)
   await admin.page.getByLabel('Address').fill('alice')
   await admin.page.getByRole('button', { name: 'Create', exact: true }).click()
   // and says what each way on does, sharing and purging alike

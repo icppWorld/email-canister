@@ -92,6 +92,8 @@ const PATHS = {
     'M21 12H9',
   ],
   admin: [SHIELD],
+  addAdmin: [SHIELD, 'M9 12h6', 'M12 9v6'],
+  removeAdmin: [SHIELD, 'M9 12h6'],
   checkMailbox: [SHIELD, 'm9 12 2 2 4-4'],
   check: ['M20 6 9 17l-5-5'],
   code: ['m16 18 6-6-6-6', 'm8 6-6 6 6 6'],

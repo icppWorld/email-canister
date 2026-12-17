@@ -108,8 +108,8 @@ void test_meetings(MockIC &mock_ic) {
   {
     const std::string test = "only an admin sets up the deployment's rooms";
     TRAPS(test, admin_meeting_room_put, room("0", "Team", GROUP), USER_C,
-          "controllers only");
-    TRAPS(test, admin_meeting_rooms, "()", USER_C, "controllers only");
+          "admins only");
+    TRAPS(test, admin_meeting_rooms, "()", USER_C, "admins only");
     admin_room = id_of(CALL(test, admin_meeting_room_put,
                             room("0", "Team", GROUP), CONTROLLER));
     check(test, !admin_room.empty(), "no id");

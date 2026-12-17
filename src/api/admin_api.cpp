@@ -1,4 +1,5 @@
-// Controllers only. These methods never return message data.
+// Admins only: who was given the role, and the controllers. These methods
+// never return message data.
 
 #include <algorithm>
 #include <cctype>
@@ -39,7 +40,7 @@ int64_t dedupe_window_ns() { return g_dedupe_window_ns; }
 
 void admin_set_domain() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   std::string domain;
   ic_api.from_wire(CandidTypeText{&domain});
   if (!store::set_domain(lower(domain)))
@@ -49,7 +50,7 @@ void admin_set_domain() {
 
 void admin_set_bridge() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   std::string bridge;
   ic_api.from_wire(CandidTypePrincipal{&bridge});
   if (!store::set_bridge(bridge)) IC_API::trap("could not store the bridge");
@@ -58,7 +59,7 @@ void admin_set_bridge() {
 
 void admin_settings() {
   IC_API ic_api(CanisterQuery{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   const std::string bridge = store::bridge();
   CandidTypeRecord r;
   r.append("domain", CandidTypeText{store::domain()});
@@ -70,7 +71,7 @@ void admin_settings() {
 
 void admin_create_mailbox() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   std::string local;
   std::optional<uint64_t> quota;
   std::optional<std::string> first;
@@ -103,7 +104,7 @@ void admin_create_mailbox() {
 
 void admin_add_member() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   std::string local;
   std::string principal;
   std::optional<uint64_t> uidvalidity;
@@ -123,7 +124,7 @@ void admin_add_member() {
 // Takes effect at the member's next call
 void admin_remove_member() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   std::string local;
   std::string principal;
   CandidArgs args;
@@ -141,7 +142,7 @@ void admin_remove_member() {
 // The name the members of a mailbox see for a principal; "" removes it
 void admin_set_name() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   std::string principal;
   std::string name;
   CandidArgs args;
@@ -153,9 +154,54 @@ void admin_set_name() {
   ic_api.to_wire();
 }
 
+// Everyone an admin may want to name, add or give the role: who has a name, is
+// a member of a mailbox or has the admin role, and the caller
+void admin_people() {
+  IC_API ic_api(CanisterQuery{std::string(__func__)}, false);
+  require_admin(ic_api);
+  const auto value = [](const store::Person &p, bool controller) -> CandidType {
+    CandidTypeRecord r;
+    r.append("principal", CandidTypePrincipal{p.principal});
+    r.append("name", CandidTypeOptText{p.name});
+    r.append("is_controller", CandidTypeBool{controller});
+    r.append("admin_role", CandidTypeBool{p.admin_role});
+    return r;
+  };
+  const auto people = store::people(ic_api.get_caller().get_text());
+  // A list cut short would hide who has the role
+  if (!people) IC_API::trap("the people cannot be read");
+  std::vector<CandidType> elements;
+  for (const store::Person &p : *people)
+    elements.push_back(
+        value(p, ic_api.is_controller(CandidTypePrincipal{p.principal})));
+  ic_api.to_wire(CandidTypeVecOf(value(store::Person{}, false), elements));
+}
+
+// Gives a principal the admin role: the only method that does
+void admin_add_admin() {
+  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
+  require_admin(ic_api);
+  std::string principal;
+  ic_api.from_wire(CandidTypePrincipal{&principal});
+  const std::string refused = store::add_admin(principal);
+  if (!refused.empty()) IC_API::trap(refused);
+  ic_api.to_wire();
+}
+
+// Takes effect at their next call. A controller stays an admin without it.
+void admin_remove_admin() {
+  IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
+  require_admin(ic_api);
+  std::string principal;
+  ic_api.from_wire(CandidTypePrincipal{&principal});
+  const std::string refused = store::remove_admin(principal);
+  if (!refused.empty()) IC_API::trap(refused);
+  ic_api.to_wire();
+}
+
 void admin_set_disabled() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   std::string local;
   bool disabled = false;
   CandidArgs args;
@@ -171,7 +217,7 @@ void admin_set_disabled() {
 
 void admin_set_quota() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   std::string local;
   uint64_t quota = 0;
   CandidArgs args;
@@ -188,7 +234,7 @@ void admin_set_quota() {
 // Call until remaining is 0: each call shortens the mailbox's file by a step
 void admin_purge() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   std::string local;
   ic_api.from_wire(CandidTypeText{&local});
   store::Entry entry;
@@ -206,7 +252,7 @@ void admin_purge() {
 // many messages.
 void admin_retry_moves() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   std::string local;
   ic_api.from_wire(CandidTypeText{&local});
   store::Entry entry;
@@ -223,7 +269,7 @@ void admin_retry_moves() {
 // releases it when it finds none.
 void admin_check() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   std::string local;
   std::optional<std::string> table;
   CandidArgs args;
@@ -265,7 +311,7 @@ void admin_check() {
 
 void admin_list_entries() {
   IC_API ic_api(CanisterQuery{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   const auto member = [](const store::Member &m) -> CandidType {
     CandidTypeRecord r;
     r.append("principal", CandidTypePrincipal{m.principal});
@@ -308,7 +354,7 @@ void admin_list_entries() {
 
 void admin_storage_totals() {
   IC_API ic_api(CanisterQuery{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   const store::Totals totals = store::storage_totals();
   CandidTypeRecord r;
   r.append("mailboxes",
@@ -325,7 +371,7 @@ void admin_storage_totals() {
 
 void admin_ingest_stats() {
   IC_API ic_api(CanisterQuery{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   const store::IngestStats counts = store::ingest_stats();
   CandidTypeRecord stats;
   stats.append("queued", CandidTypeNat64{static_cast<uint64_t>(counts.queued)});

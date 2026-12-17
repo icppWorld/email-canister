@@ -508,7 +508,16 @@ export function App() {
     () => (backend && local !== undefined ? mailbox(backend, local) : null),
     [backend, local]
   )
-  const current = box !== null ? view : 'admin'
+  // Who is no admin any more is back in their mailbox
+  const current: View =
+    box === null ? 'admin' : view === 'admin' && !me?.is_admin ? 'inbox' : view
+  // and stays there if the role comes back, as an admin who had no mailbox
+  // stays in Admin once they are a member of one
+  useEffect(() => {
+    if (!me) return
+    if (me.is_admin && me.mailboxes.length === 0) setView('admin')
+    if (!me.is_admin) setView((v) => (v === 'admin' ? 'inbox' : v))
+  }, [me])
   const [retention, setRetention] = useRetention(box ?? undefined)
   const download = useDownload(box, shown?.address ?? '', backend)
   // The dialog asked before a download, which names what it holds
@@ -748,7 +757,7 @@ export function App() {
     )
   }
 
-  if (!shown && !me.is_controller) {
+  if (!shown && !me.is_admin) {
     return <NotActivated me={me} onSignOut={signOut} />
   }
 
@@ -866,7 +875,7 @@ export function App() {
           ))}
         </>
       )}
-      {me.is_controller && (
+      {me.is_admin && (
         <button
           aria-current={current === 'admin'}
           onClick={() => setView('admin')}
@@ -929,7 +938,7 @@ export function App() {
                   )}
                 </li>
               ))}
-            {me.is_controller && (
+            {me.is_admin && (
               <li>
                 <IconButton
                   label="Admin"
@@ -1064,7 +1073,13 @@ export function App() {
             />
           </Suspense>
         )}
-        {current === 'admin' && <AdminPanel backend={backend} />}
+        {current === 'admin' && (
+          <AdminPanel
+            backend={backend}
+            me={principal}
+            onChanged={reloadMailboxes}
+          />
+        )}
       </div>
       {/* Compose floats at the bottom right, and gives way to a message
           being written, whose window or minimised bar is there, and to the

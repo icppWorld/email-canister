@@ -49,7 +49,7 @@ def test__anonymous_caller_is_refused(identity_anonymous: Dict[str, str]) -> Non
         assert "code = 530" in call(method, request())
 
 
-def test__admin_methods_refuse_non_controllers(
+def test__admin_methods_refuse_non_admins(
     identity_anonymous: Dict[str, str],
 ) -> None:
     for method, argument in (
@@ -61,7 +61,7 @@ def test__admin_methods_refuse_non_controllers(
         ("admin_add_member", '("alice", principal "aaaaa-aa", null)'),
         ("admin_ingest_stats", "()"),
     ):
-        assert "controllers only" in call(method, argument)
+        assert "admins only" in call(method, argument)
 
 
 def test__validate_accepts_only_known_mailboxes() -> None:

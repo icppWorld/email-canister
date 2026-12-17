@@ -36,6 +36,10 @@ void admin_add_member()
 void admin_remove_member()
     WASM_SYMBOL_EXPORTED("canister_update admin_remove_member");
 void admin_set_name() WASM_SYMBOL_EXPORTED("canister_update admin_set_name");
+void admin_people() WASM_SYMBOL_EXPORTED("canister_query admin_people");
+void admin_add_admin() WASM_SYMBOL_EXPORTED("canister_update admin_add_admin");
+void admin_remove_admin()
+    WASM_SYMBOL_EXPORTED("canister_update admin_remove_admin");
 void admin_set_disabled()
     WASM_SYMBOL_EXPORTED("canister_update admin_set_disabled");
 void admin_set_quota() WASM_SYMBOL_EXPORTED("canister_update admin_set_quota");

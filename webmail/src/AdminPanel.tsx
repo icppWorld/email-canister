@@ -1,4 +1,4 @@
-// Controllers only, enforced by the backend: hiding this is just tidiness. It
+// Admins only, enforced by the backend: hiding this is just tidiness. It
 // shows counts and sizes, and the backend has no call that returns mail here.
 
 import {
@@ -18,12 +18,21 @@ import {
   type IngestStats,
   type MeetingRoom,
   type Member,
+  type Person as StoredPerson,
   type Settings,
   type StorageTotals,
 } from './api'
 import { IconButton } from './Buttons'
-import { formatBytes as size, memberName } from './format'
+import { formatBytes as size, memberName, shortId } from './format'
 import { RoomEditor } from './MeetingRooms'
+import {
+  MemberDialog,
+  NOBODY,
+  pickedId,
+  PersonPicker,
+  UserIdInput,
+  type Named,
+} from './PersonPicker'
 
 const GIB = 1024 ** 3
 
@@ -37,34 +46,58 @@ function quotaBytes(text: string): bigint | null {
     : null
 }
 
-// A member as an action names them: the name alone could be anyone's
-function identified(member: Member): string {
-  const principal = member.principal.toText()
-  return member.name[0] ? `${member.name[0]} (${principal})` : principal
+// A User ID as typed or pasted; what is wrong with it helps nobody fix it
+function userId(text: string): Principal {
+  try {
+    return Principal.fromText(text.trim())
+  } catch {
+    throw new Error(
+      'That is not a whole User ID. Copy it again from where it was sent.'
+    )
+  }
 }
 
-// Everyone who is a member somewhere, with the mailboxes they are in
-interface Person {
-  principal: string
-  name: string
+// Someone as an action names them: the name alone could be anyone's
+const identified = (principal: string, name = '') =>
+  name ? `${name} (${principal})` : principal
+const identifiedMember = (member: Member) =>
+  identified(member.principal.toText(), member.name[0])
+
+// Everyone the canister knows by a name, a membership or the admin role, with
+// the mailboxes they are in
+interface Person extends Named {
   mailboxes: string[]
+  controller: boolean // an admin without the role, which is not given here
+  admin: boolean // has the admin role
 }
 
-function peopleOf(entries: Entry[]): Person[] {
-  const people = new Map<string, Person>()
+function peopleOf(stored: StoredPerson[], entries: Entry[]): Person[] {
+  const mailboxes = new Map<string, string[]>()
   for (const entry of entries) {
     for (const member of entry.members) {
       const principal = member.principal.toText()
-      const person = people.get(principal) ?? {
-        principal,
-        name: member.name[0] ?? '',
-        mailboxes: [],
-      }
-      person.mailboxes.push(entry.local)
-      people.set(principal, person)
+      const theirs = mailboxes.get(principal)
+      if (theirs) theirs.push(entry.local)
+      else mailboxes.set(principal, [entry.local])
     }
   }
-  return [...people.values()].sort(
+  const named = new Map<string, number>()
+  for (const { name } of stored)
+    if (name[0]) named.set(name[0], (named.get(name[0]) ?? 0) + 1)
+  const people = stored.map((person) => {
+    const principal = person.principal.toText()
+    const name = person.name[0] ?? ''
+    return {
+      principal,
+      name,
+      label:
+        (named.get(name) ?? 0) > 1 ? `${name} (${shortId(principal)})` : name,
+      mailboxes: mailboxes.get(principal) ?? [],
+      controller: person.is_controller,
+      admin: person.admin_role,
+    }
+  })
+  return people.sort(
     (a, b) =>
       (a.name || '\uffff').localeCompare(b.name || '\uffff') ||
       a.principal.localeCompare(b.principal)
@@ -77,12 +110,35 @@ function status(entry: Entry): string {
   return entry.disabled ? 'Disabled' : 'Active'
 }
 
-export function AdminPanel({ backend }: { backend: Backend }) {
+const roleOf = (person: Person) =>
+  [person.controller && 'Controller', person.admin && 'Admin']
+    .filter(Boolean)
+    .join(', ') || '—'
+
+export function AdminPanel({
+  backend,
+  me,
+  onChanged,
+}: {
+  backend: Backend
+  me: string // who is signed in
+  onChanged: () => void // after any action, which may change what they may see
+}) {
   const [entries, setEntries] = useState<Entry[]>([])
+  const [stored, setStored] = useState<StoredPerson[]>([])
   const [totals, setTotals] = useState<StorageTotals | null>(null)
   const [stats, setStats] = useState<IngestStats | null>(null)
   const [settings, setSettings] = useState<Settings | null>(null)
-  const [principal, setPrincipal] = useState('')
+  const [first, setFirst] = useState(NOBODY)
+  // The mailbox a member is being added to, as listed when that began, and
+  // the button that began it
+  const [adding, setAdding] = useState<{
+    entry: Entry
+    button: HTMLElement
+  } | null>(null)
+  // The person being added to People
+  const [newId, setNewId] = useState('')
+  const [newName, setNewName] = useState('')
   const [local, setLocal] = useState('')
   const [newQuota, setNewQuota] = useState('')
   // Names being typed, by principal, kept across reloads until saved
@@ -126,18 +182,20 @@ export function AdminPanel({ backend }: { backend: Backend }) {
   const load = useCallback(async () => {
     const request = ++latestLoad.current
     try {
-      const [e, t, s, c] = await Promise.all([
+      const [e, p, t, s, c] = await Promise.all([
         backend.admin_list_entries(),
+        backend.admin_people(),
         backend.admin_storage_totals(),
         backend.admin_ingest_stats(),
         backend.admin_settings(),
       ])
       if (request !== latestLoad.current) return
       setEntries(e)
+      setStored(p)
       // A name typed in People stays until it is saved, or the list shows
       // it stored
-      const stored = new Map(
-        peopleOf(e).map((person) => [person.principal, person.name])
+      const held = new Map(
+        p.map((person) => [person.principal.toText(), person.name[0] ?? ''])
       )
       const saved = savedNames.current
       savedNames.current = new Map()
@@ -145,8 +203,8 @@ export function AdminPanel({ backend }: { backend: Backend }) {
         Object.fromEntries(
           Object.entries(typed).filter(
             ([principal, name]) =>
-              stored.has(principal) &&
-              stored.get(principal) !== name.trim() &&
+              held.has(principal) &&
+              held.get(principal) !== name.trim() &&
               saved.get(principal) !== name
           )
         )
@@ -177,12 +235,13 @@ export function AdminPanel({ backend }: { backend: Backend }) {
     load()
   }, [load])
 
-  const run = async (label: string, action: () => Promise<unknown>) => {
+  const run = async (
+    label: string,
+    action: () => Promise<unknown>,
+    from: Element | null = document.activeElement
+  ) => {
     // The controls are disabled meanwhile, which takes the focus away
-    refocus.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null
+    refocus.current = from instanceof HTMLElement ? from : null
     setBusy(label)
     setNotice('')
     setError('')
@@ -194,11 +253,18 @@ export function AdminPanel({ backend }: { backend: Backend }) {
       setBusy('')
       // Also after a refusal: the action may have changed something first.
       // The controls do not wait for it, so a reload that hangs holds nothing.
+      onChanged()
       load()
     }
   }
 
-  const people = useMemo(() => peopleOf(entries), [entries])
+  const people = useMemo(() => peopleOf(stored, entries), [stored, entries])
+
+  // Who can no longer be chosen is not picked again if their name comes back
+  useEffect(() => {
+    if (first.id !== '' && pickedId(first, people) === '')
+      setFirst((now) => (now.other ? now : NOBODY))
+  }, [first, people])
 
   const addressOf = (local: string) => {
     const saved = settings?.domain
@@ -220,13 +286,13 @@ export function AdminPanel({ backend }: { backend: Backend }) {
       return
     }
     run('Creating…', async () => {
-      const first = principal.trim()
+      const id = pickedId(first, people)
       await backend.admin_create_mailbox({
         local: local.trim(),
         quota_bytes: bytes === null ? [] : [bytes],
-        first_member: first === '' ? [] : [Principal.fromText(first)],
+        first_member: id === '' ? [] : [userId(id)],
       })
-      setPrincipal('')
+      setFirst(NOBODY)
       setLocal('')
       setNewQuota('')
     })
@@ -235,33 +301,87 @@ export function AdminPanel({ backend }: { backend: Backend }) {
   // Gives one more principal access to all of an existing mailbox's mail,
   // once the admin has confirmed it for this mailbox by name. The canister
   // refuses it if the address was created again since this list was read.
-  const addMember = (entry: Entry) => {
-    const text = window.prompt(
-      `User ID (principal) to give access to ${entry.local}`
-    )
-    if (!text) return
+  // Returns why the User ID is none, for the dialog, which stays open then
+  // and when the admin declines.
+  const addMember = (
+    entry: Entry,
+    id: string,
+    button: HTMLElement
+  ): string | undefined => {
     let member: Principal
     try {
-      member = Principal.fromText(text.trim())
+      member = userId(id)
     } catch (e) {
-      setError(errorText(e))
-      return
+      return errorText(e)
     }
+    const who = identified(member.toText(), nameOf(member.toText()))
     if (
       !window.confirm(
-        `Give ${member.toText()} access to all mail in ${addressOf(entry.local)}? They can read, delete and send from it.`
+        `Give ${who} access to all mail in ${addressOf(entry.local)}? They can read, delete and send from it.`
       )
     )
       return
-    run('Adding…', () =>
-      backend.admin_add_member(entry.local, member, [entry.uidvalidity])
+    setAdding(null)
+    run(
+      'Adding…',
+      () => backend.admin_add_member(entry.local, member, [entry.uidvalidity]),
+      button
+    )
+  }
+
+  const nameOf = (principal: string) =>
+    people.find((person) => person.principal === principal)?.name
+
+  // Names someone who is in no mailbox yet, so that they can be chosen by
+  // name. It gives them access to nothing.
+  const addPerson = (event: FormEvent) => {
+    event.preventDefault()
+    run('Saving…', async () => {
+      const person = userId(newId)
+      if (person.isAnonymous())
+        throw new Error('That is the User ID of everyone who is not signed in.')
+      // A name they have is changed in their own row, not by mistake here.
+      // The list shown may be old, or not loaded.
+      const stored = await backend.admin_people()
+      if (stored.some((p) => p.principal.toText() === person.toText()))
+        throw new Error(`${person.toText()} is in People already.`)
+      await backend.admin_set_name(person, newName.trim())
+      setNewId('')
+      setNewName('')
+    })
+  }
+
+  // The admin role is given and taken only here, each time confirmed with
+  // the person's name and what it means
+  const makeAdmin = (person: Person) => {
+    if (
+      !window.confirm(
+        `Make ${identified(person.principal, person.name)} an admin? They can do everything on this page: create, disable and purge mailboxes, change members, names and settings, and give and take the admin role. They can add anyone, themselves included, to any mailbox, and then read its mail. They can also choose the bridge that sends the mail, which sees all that is sent.`
+      )
+    )
+      return
+    run('Saving…', () =>
+      backend.admin_add_admin(Principal.fromText(person.principal))
+    )
+  }
+
+  const removeAdmin = (person: Person) => {
+    const who = identified(person.principal, person.name)
+    const after = person.controller
+      ? 'They stay an admin, as a controller of the canister.'
+      : person.principal === me
+        ? 'This is you: you can no longer use this page. You stay a member of your mailboxes.'
+        : 'They can no longer use this page. They stay a member of their mailboxes.'
+    if (!window.confirm(`Take the admin role from ${who}? ${after}`)) return
+    run('Saving…', () =>
+      backend.admin_remove_admin(Principal.fromText(person.principal))
     )
   }
 
   const removeMember = (entry: Entry, member: Member) => {
     if (
       !window.confirm(
-        `Remove ${identified(member)} from ${addressOf(entry.local)}? They lose access to all of its mail at once.`
+        `Remove ${identifiedMember(member)} from ${addressOf(entry.local)}? They lose access to all of its mail at once.`
       )
     )
       return
@@ -407,8 +527,8 @@ export function AdminPanel({ backend }: { backend: Backend }) {
           </p>
           <ul>
             <li>
-              <strong>Their own mailbox:</strong> create it with their User ID
-              as its first member.
+              <strong>Their own mailbox:</strong> create it with them as its
+              first member.
             </li>
             <li>
               <strong>A shared mailbox</strong>, such as one for a team: create
@@ -418,7 +538,13 @@ export function AdminPanel({ backend }: { backend: Backend }) {
             </li>
             <li>
               One sign-in shows every mailbox the person is a member of. Under{' '}
-              <em>People</em>, give them the name the other members see.
+              <em>People</em>, give them the name the other members see, and by
+              which you can choose them here.
+            </li>
+            <li>
+              <strong>Another admin:</strong> under <em>People</em>, use{' '}
+              <em>Make admin</em> on their row. An admin can do everything on
+              this page.
             </li>
           </ul>
         </details>
@@ -432,11 +558,12 @@ export function AdminPanel({ backend }: { backend: Backend }) {
             onChange={(e) => setLocal(e.target.value)}
             required
           />
-          <input
-            aria-label="User ID"
-            placeholder="First member's User ID (optional)"
-            value={principal}
-            onChange={(e) => setPrincipal(e.target.value)}
+          <PersonPicker
+            people={people}
+            label="First member"
+            none="First member (optional)"
+            picked={first}
+            onPick={setFirst}
           />
           <input
             aria-label="Quota in GB"
@@ -486,7 +613,7 @@ export function AdminPanel({ backend }: { backend: Backend }) {
                               )}
                             </span>
                             <IconButton
-                              label={`Remove ${identified(member)} from ${entry.local}`}
+                              label={`Remove ${identifiedMember(member)} from ${entry.local}`}
                               icon="removeMember"
                               onClick={() => removeMember(entry, member)}
                             />
@@ -523,7 +650,10 @@ export function AdminPanel({ backend }: { backend: Backend }) {
                         <IconButton
                           label="Add member"
                           icon="addMember"
-                          onClick={() => addMember(entry)}
+                          onClick={(e) => {
+                            setError('')
+                            setAdding({ entry, button: e.currentTarget })
+                          }}
                         />
                       )}
                       {!vacant && (
@@ -564,15 +694,41 @@ export function AdminPanel({ backend }: { backend: Backend }) {
         </table>
 
         <h3>People</h3>
-        {people.length === 0 ? (
-          <p className="hint">No one is a member of a mailbox yet.</p>
-        ) : (
+        <p className="hint">
+          Someone in no mailbox yet can be added here, to be chosen by name
+          above or made an admin. That alone gives them access to nothing. A
+          person with no mailbox and no role leaves this list once their name is
+          removed.
+        </p>
+        <form className="row wrap" onSubmit={addPerson}>
+          <input
+            aria-label="New person’s name"
+            placeholder="Name members see"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            pattern=".*\S.*"
+            required
+          />
+          <UserIdInput
+            label="New person’s ID"
+            value={newId}
+            onChange={setNewId}
+          />
+          <IconButton
+            variant="primary"
+            type="submit"
+            label="Add person"
+            icon="plus"
+          />
+        </form>
+        {people.length > 0 && (
           <table>
             <thead>
               <tr>
                 <th>Name</th>
                 <th>User ID</th>
                 <th>Mailboxes</th>
+                <th>Role</th>
               </tr>
             </thead>
             <tbody>
@@ -610,7 +766,29 @@ export function AdminPanel({ backend }: { backend: Backend }) {
                   <td data-label="User ID" className="mono">
                     {person.principal}
                   </td>
-                  <td data-label="Mailboxes">{person.mailboxes.join(', ')}</td>
+                  <td data-label="Mailboxes">
+                    {person.mailboxes.join(', ') || '—'}
+                  </td>
+                  <td data-label="Role">
+                    <span className="role">
+                      {roleOf(person)}
+                      {person.admin ? (
+                        <IconButton
+                          label="Remove admin role"
+                          icon="removeAdmin"
+                          onClick={() => removeAdmin(person)}
+                        />
+                      ) : (
+                        !person.controller && (
+                          <IconButton
+                            label="Make admin"
+                            icon="addAdmin"
+                            onClick={() => makeAdmin(person)}
+                          />
+                        )
+                      )}
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -683,6 +861,16 @@ export function AdminPanel({ backend }: { backend: Backend }) {
           </>
         )}
       </fieldset>
+      {adding && (
+        <MemberDialog
+          address={addressOf(adding.entry.local)}
+          people={people.filter(
+            (person) => !person.mailboxes.includes(adding.entry.local)
+          )}
+          onAdd={(id) => addMember(adding.entry, id, adding.button)}
+          onClose={() => setAdding(null)}
+        />
+      )}
     </section>
   )
 }
