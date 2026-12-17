@@ -27,7 +27,8 @@ inline void require_controller(IC_API &ic_api) {
 // and every controller, who needs none
 inline bool is_admin(IC_API &ic_api) {
   CandidTypePrincipal caller = ic_api.get_caller();
-  return ic_api.is_controller(caller) || store::has_admin_role(caller.get_text());
+  return ic_api.is_controller(caller) ||
+         store::has_admin_role(caller.get_text());
 }
 
 // For the admin methods. Read at every call, so a role taken away ends at once.

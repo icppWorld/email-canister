@@ -21,7 +21,8 @@ struct AdminCall {
   Method fn;
   std::string args;
 };
-#define ADMIN_CALL(method, args) AdminCall{#method, method, args}
+#define ADMIN_CALL(method, args)                                               \
+  AdminCall { #method, method, args }
 
 std::vector<AdminCall> admin_calls() {
   const std::string d = "principal \"" + USER_D + "\"";
@@ -318,8 +319,7 @@ void test_admin(MockIC &mock_ic) {
     const std::string me = CALL(test, mail_me, "()", USER_A);
     expect(test, me, "is_admin = true");
     expect(test, me, "is_controller = false");
-    expect(test,
-           person(CALL(test, admin_people, "()", CONTROLLER), USER_A),
+    expect(test, person(CALL(test, admin_people, "()", CONTROLLER), USER_A),
            "admin_role = true");
     // Every admin method, the role's own included
     std::string room;
