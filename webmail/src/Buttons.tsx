@@ -1,14 +1,17 @@
 // Buttons that look and read the same wherever they appear
 
-import type { ButtonHTMLAttributes, Ref } from 'react'
+import type { ButtonHTMLAttributes, MouseEvent, Ref } from 'react'
 
+import { Spinner, useBusyClick } from './Busy'
 import { Icon, type IconName } from './Icon'
 
 // A button that is only its icon: the label is its tooltip, and with `name`,
 // which says what it acts on where there are several, its name. A bare one
 // keeps the icon's own size, as in a list row. In a form it submits only
 // with type="submit": a plain button by default, so that an action such as
-// Delete never also saves.
+// Delete never also saves. While the promise its onClick returns is under
+// way, a spinner takes the icon's place and another click does nothing; `busy`
+// shows the same for a form's button, which has no onClick.
 export function IconButton({
   label,
   name,
@@ -16,17 +19,22 @@ export function IconButton({
   variant,
   className,
   type = 'button',
+  busy,
+  onClick,
   ...props
 }: {
   label: string
   name?: string
   icon: IconName
   variant?: 'primary' | 'danger' | 'bare'
+  busy?: boolean
+  onClick?: (e: MouseEvent<HTMLButtonElement>) => unknown
   ref?: Ref<HTMLButtonElement>
 } & Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
-  'aria-label' | 'title' | 'children' | 'name'
+  'aria-label' | 'title' | 'children' | 'name' | 'onClick'
 >) {
+  const [shown, click] = useBusyClick(onClick, busy)
   const kind = variant === 'bare' ? ['bare'] : ['icon-button', variant]
   return (
     <button
@@ -35,8 +43,10 @@ export function IconButton({
       className={[...kind, className].filter(Boolean).join(' ')}
       aria-label={name ? `${label}: ${name}` : label}
       title={label}
+      aria-busy={shown || undefined}
+      onClick={click}
     >
-      <Icon name={icon} />
+      {shown ? <Spinner /> : <Icon name={icon} />}
     </button>
   )
 }
@@ -59,8 +69,9 @@ export function StarButton({
 }: {
   flagged: boolean
   name?: string
-  onClick: () => void
+  onClick: () => unknown
 }) {
+  const [shown, click] = useBusyClick(onClick)
   const label = starLabel(flagged)
   return (
     <button
@@ -68,9 +79,10 @@ export function StarButton({
       aria-label={name ? `${label} ${name}` : label}
       aria-pressed={flagged}
       title={label}
-      onClick={onClick}
+      aria-busy={shown || undefined}
+      onClick={click}
     >
-      <Icon name="star" />
+      {shown ? <Spinner /> : <Icon name="star" />}
     </button>
   )
 }
@@ -89,7 +101,7 @@ export function KeepButton({
   kept: boolean
   name?: string // which message, where there are several
   variant?: 'bare' // in a list row
-  onClick: () => void
+  onClick: () => unknown
 }) {
   return (
     <IconButton

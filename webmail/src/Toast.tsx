@@ -27,7 +27,8 @@ export function ToastBar({
   onHold,
 }: {
   toast: ShownToast | null
-  onAction: (action: ToastAction) => void
+  // Closes the note; the page's bar shows a promise it returns until it ends
+  onAction: (action: ToastAction) => unknown
   onClose: () => void
   // True while the pointer is over it or the focus is in it
   onHold: (held: boolean) => void

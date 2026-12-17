@@ -16,6 +16,7 @@ import {
 } from 'react'
 
 import { AppBar, usePhone } from './AppBar'
+import { showOnPage, Spinner, useBusyClick } from './Busy'
 import { IconButton } from './Buttons'
 import { Icon, type IconName } from './Icon'
 import { Menu } from './Menu'
@@ -24,7 +25,7 @@ export type BulkAction = {
   label: string
   icon: IconName
   danger?: true // it cannot be undone
-  run: () => void
+  run: () => unknown // a promise shows as busy until it ends
 }
 
 // The messages ticked among `ids`, the ones listed that can be ticked
@@ -329,7 +330,8 @@ export function ListBar({
   )
 }
 
-// An action as an item of a ⋮ menu
+// An action as an item of a ⋮ menu. The menu closes on the click, so the
+// page's bar shows a change under way, and the item does when opened again.
 export function MenuAction({
   action,
   disabled = false,
@@ -337,9 +339,18 @@ export function MenuAction({
   action: BulkAction
   disabled?: boolean
 }) {
+  const [busy, click] = useBusyClick(() => {
+    const change = action.run()
+    showOnPage(change)
+    return change
+  })
   return (
-    <button disabled={disabled} onClick={action.run}>
-      <Icon name={action.icon} />
+    <button
+      disabled={disabled}
+      aria-busy={busy || undefined}
+      onClick={() => click()}
+    >
+      {busy ? <Spinner /> : <Icon name={action.icon} />}
       {action.label}
     </button>
   )
