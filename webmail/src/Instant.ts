@@ -81,5 +81,14 @@ export function useRefusal(
   )
 }
 
-// What the note says of a change refused after its page was left
-export const lostText = (text: string) => `A change was not saved: ${text}`
+// The same for a list: in a note once its page was left, and while `hidden`, as
+// an open message hides the list and its error at phone width
+export function useListRefusal(
+  hidden: boolean,
+  here: (text: string) => void,
+  notify: (toast: { text: string }) => void
+): (text: string) => void {
+  const lost = (text: string) =>
+    notify({ text: `A change was not saved: ${text}` })
+  return useRefusal((text) => (text && hidden ? lost(text) : here(text)), lost)
+}

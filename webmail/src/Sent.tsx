@@ -24,7 +24,7 @@ import {
 } from './Bulk'
 import { memberName, messages, noteOf, shown, was } from './format'
 import { Icon } from './Icon'
-import { lostText, useInstant, useRefusal } from './Instant'
+import { useInstant, useListRefusal, useRefusal } from './Instant'
 import { MessageBody } from './MessageBody'
 import { ExpiryMark, RetentionLine } from './Retention'
 import { frameBody, saveFile } from './mime'
@@ -432,11 +432,10 @@ export function Sent({
   const act = (run: () => Promise<unknown>) => attempt(run, setActionError)
   const selected = items.find((m) => m.id === selectedId) ?? null
   const phone = usePhone()
-  const lost = (text: string) => notify({ text: lostText(text) })
-  // At phone width an open message hides the list, and its error
-  const refused = useRefusal(
-    (text) => (text && phone && selected ? lost(text) : setActionError(text)),
-    lost
+  const refused = useListRefusal(
+    phone && selected !== null,
+    setActionError,
+    notify
   )
 
   // Keeps a row's message for ever, or stops, as its reader does

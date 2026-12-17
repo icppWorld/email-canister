@@ -35,7 +35,7 @@ import {
   shown,
 } from './format'
 import { Icon, type IconName } from './Icon'
-import { lostText, useInstant, useRefusal } from './Instant'
+import { useInstant, useListRefusal, useRefusal } from './Instant'
 import { MessageBody } from './MessageBody'
 import { ExpiryMark, RetentionLine } from './Retention'
 import {
@@ -1104,12 +1104,7 @@ export function Inbox({
 
   // A refusal in the list shows above it
   const act = (run: () => Promise<unknown>) => attempt(run, setError)
-  const lost = (text: string) => notify({ text: lostText(text) })
-  // At phone width an open message hides the list, and its error
-  const refused = useRefusal(
-    (text) => (text && phone && selected ? lost(text) : setError(text)),
-    lost
-  )
+  const refused = useListRefusal(phone && selected !== null, setError, notify)
   // Runs an action; one that shows at once returns nothing to wait for
   const start = (action: Action, uids: bigint[]) => {
     const run = () => action.run(uids)
