@@ -8,12 +8,14 @@ the pump cleans out expired mail with the upgraded registry, the mailbox
 gains a calendar, and a member can set a background, a theme, swipe
 actions and meeting rooms.
 
-From v0.26.0, the last final release with a backend of its own, the mailbox
-files are at this build's schema, 11, and control.db at its version, 8,
-already. The mail, the calendar and its secret address stay, and so do an
-accepted invitation and the organizer an answer goes to, which its sender's
-update still finds, a cancelled invitation's event, which stays deleted, a
-guest's answer, which an answer to a later version follows, a member's
+From v1.0.0, for as long as 1.x lasts, and from the last final release with a
+backend of its own, which is v1.0.0 too for now: an upgrade within 1.x keeps all
+mail, also when it skips releases, and its Candid interface breaks no caller, as
+icp checks. The mailbox files are at this build's schema, 11, and control.db at
+its version, 8, already. The mail, the calendar and its secret address stay, and
+so do an accepted invitation and the organizer an answer goes to, which its
+sender's update still finds, a cancelled invitation's event, which stays
+deleted, a guest's answer, which an answer to a later version follows, a member's
 background, theme and swipe actions, which they can then change, the meeting
 rooms of the deployment and of the mailbox, a member's OpenChat user id and the
 mailbox's preset, which deleting its room then sets to none, the windows a
@@ -91,12 +93,15 @@ SCHEMA_RELEASE = (
     "v0.5.0",
     "093dee53a3c369bd4b345f74f2d5d141bc4882b05a1d73183a27d076e7b39882",
 )
+# The first production release, which stays here through 1.x: a deployment may
+# skip every release between it and this build
+FIRST_PRODUCTION_RELEASE = (
+    "v1.0.0",
+    "dfd6004f4afab9fa5e5908ddcb2083332989d758075ed25e929519f5c8997a7c",
+)
 # The last final release with a backend of its own, moved to each such
 # release once it is published
-LAST_RELEASE = (
-    "v0.26.0",
-    "71900e7350e3e542e06b60b511e30d7fc70738c0cc077df86f23141eeb8e490b",
-)
+LAST_RELEASE = FIRST_PRODUCTION_RELEASE
 REPO = "onicai/email-canister"
 
 GROUP = "https://oc.app/group/ryjl3-tyaaa-aaaaa-aaaba-cai"
@@ -144,9 +149,16 @@ def release_wasm(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return download(tmp_path_factory.mktemp("release"), SCHEMA_RELEASE)
 
 
-@pytest.fixture(scope="module")
-def last_release_wasm(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return download(tmp_path_factory.mktemp("last_release"), LAST_RELEASE)
+# Each once, also while both are the same release
+@pytest.fixture(
+    scope="module",
+    params=sorted({FIRST_PRODUCTION_RELEASE, LAST_RELEASE}),
+    ids=lambda release: release[0],
+)
+def production_wasm(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Path:
+    return download(tmp_path_factory.mktemp("production"), request.param)
 
 
 def reinstall(identity: str, wasm: Path) -> None:
@@ -289,10 +301,10 @@ def invitations() -> str:
     return listed(1_796_245_200, 1_796_245_200 + 60)  # when ics() has them
 
 
-def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
-    identity: str, last_release_wasm: Path
+def test__an_upgrade_from_a_production_release_keeps_the_mail_and_the_calendar(
+    identity: str, production_wasm: Path
 ) -> None:
-    reinstall(identity, last_release_wasm)
+    reinstall(identity, production_wasm)
     for n, bird in enumerate(("razorbill", "fulmar")):
         assert re.search(OK, deliver(f"Kept {bird}", f"<last{n}@sender.example>"))
     assert re.search(OK, deliver("Lapsed gannet", "<last2@sender.example>"))
@@ -363,7 +375,7 @@ def test__an_upgrade_from_the_last_release_keeps_the_mail_and_the_calendar(
     preset = f"(record {{ kind = 3 : nat64; room = {box} : nat64 }})"
     assert mail("mail_meeting_preset_set", "alice", preset, USER_A) == "()"
 
-    assert upgrade(identity) == ""
+    assert upgrade(identity, accept_breaking=False) == ""
     wait_until(lambda: not busy(), "alice's mailbox")
     assert "Kept razorbill" in page(USER_A)
     # The background stays
