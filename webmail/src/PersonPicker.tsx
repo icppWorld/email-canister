@@ -4,13 +4,13 @@
 import { useEffect, useRef, useState, type FormEvent, type Ref } from 'react'
 
 import { IconButton } from './Buttons'
-import { shortId } from './format'
 import { useModal } from './modal'
 
-// Someone with a name, by principal
+// Someone with a name, by principal. The label tells two of one name apart.
 export interface Named {
   principal: string
   name: string
+  label: string
 }
 
 // Who is picked: a person of the list, or with `other` a User ID as typed
@@ -27,9 +27,32 @@ export const pickedId = (picked: Picked, people: Named[]): string =>
 // The option after the people; no principal reads so
 const OTHER = 'other'
 
+// Where a User ID is typed or pasted
+export function UserIdInput({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: string
+  onChange: (text: string) => void
+}) {
+  return (
+    <input
+      aria-label={label}
+      placeholder="Their User ID"
+      autoCapitalize="none"
+      autoCorrect="off"
+      spellCheck={false}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      required
+    />
+  )
+}
+
 export function PersonPicker({
   people,
-  everyone,
   label,
   none,
   picked,
@@ -37,15 +60,12 @@ export function PersonPicker({
   ref,
 }: {
   people: Named[] // to choose from; those without a name are left out
-  everyone: Named[] // a name two of them have is shown with the start of its ID
   label: string
   none: string // what the list says while nobody is picked
   picked: Picked
   onPick: (picked: Picked) => void
   ref?: Ref<HTMLSelectElement>
 }) {
-  const shared = (name: string) =>
-    everyone.filter((p) => p.name === name).length > 1
   return (
     <>
       <select
@@ -65,21 +85,16 @@ export function PersonPicker({
           .filter((p) => p.name !== '')
           .map((p) => (
             <option key={p.principal} value={p.principal}>
-              {shared(p.name) ? `${p.name} (${shortId(p.principal)})` : p.name}
+              {p.label}
             </option>
           ))}
         <option value={OTHER}>Someone else, by User ID…</option>
       </select>
       {picked.other && (
-        <input
-          aria-label="User ID"
-          placeholder="Their User ID"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
+        <UserIdInput
+          label="User ID"
           value={picked.id}
-          onChange={(e) => onPick({ other: true, id: e.target.value })}
-          required
+          onChange={(id) => onPick({ other: true, id })}
         />
       )}
     </>
@@ -91,13 +106,11 @@ export function PersonPicker({
 export function MemberDialog({
   address,
   people,
-  everyone,
   onAdd,
   onClose,
 }: {
   address: string
   people: Named[] // who is not a member yet
-  everyone: Named[]
   onAdd: (id: string) => string | undefined
   onClose: () => void
 }) {
@@ -140,7 +153,6 @@ export function MemberDialog({
         <PersonPicker
           ref={list}
           people={people}
-          everyone={everyone}
           label="Person"
           none="Choose a person"
           picked={picked}

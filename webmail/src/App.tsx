@@ -1070,7 +1070,7 @@ export function App() {
           <AdminPanel
             backend={backend}
             me={principal}
-            onRoles={reloadMailboxes}
+            onChanged={reloadMailboxes}
           />
         )}
       </div>

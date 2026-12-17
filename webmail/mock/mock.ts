@@ -162,7 +162,7 @@ const entry = (local: string, members: number[], messages: bigint): Entry => ({
   local,
   members: members.map((n) => ({
     principal: people[n].principal,
-    name: people[n].name,
+    name: [], // withNames fills it in
   })),
   vacant: false,
   disabled: false,
