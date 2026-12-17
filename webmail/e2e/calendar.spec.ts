@@ -398,6 +398,72 @@ test('a click on a day, or on a day of a week, opens New event there', async ({
   await context.close()
 })
 
+// Whether the part of an event, its title or its time, lies inside its block
+// and is tall enough for its 12px text
+async function readable(event: Locator, part: string): Promise<boolean> {
+  return event.evaluate((block, selector) => {
+    const text = block.querySelector(selector)
+    if (!text) throw new Error(`no ${selector}`)
+    const [outer, inner] = [
+      block.getBoundingClientRect(),
+      text.getBoundingClientRect(),
+    ]
+    return (
+      inner.height >= 14 &&
+      inner.top >= outer.top &&
+      inner.bottom <= outer.bottom &&
+      inner.right <= outer.right
+    )
+  }, part)
+}
+
+test('a short event shows its title in a week and a day', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  const today = new Date()
+  const day = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
+  const timed = (start: string, end: string) => async (p: Page) => {
+    await dialog(p).getByLabel('Start date').fill(day)
+    await dialog(p).getByLabel('Start time').fill(start)
+    await dialog(p).getByLabel('End time').fill(end)
+  }
+  const long = `Plans ${'for the next quarter '.repeat(12)}`.trim()
+  await addEvent(page, 'Sync', timed('10:00', '10:15'))
+  await addEvent(page, 'Half', timed('11:00', '11:30'))
+  await addEvent(page, 'Most', timed('12:00', '12:45'))
+  await addEvent(page, long, timed('13:00', '13:15'))
+
+  const view = (name: string) => page.getByRole('button', { name, exact: true })
+  const event = (name: RegExp) =>
+    page.locator('.timegrid').getByRole('button', { name })
+  for (const name of ['Week', 'Day']) {
+    await view(name).click()
+    // Its accessible name holds both its title and its time
+    for (const short of [/Sync.*10:00/, /Half.*11:00/, /Most.*12:00/]) {
+      await expect(event(short)).toHaveCount(1)
+      expect(await readable(event(short), '.event-title')).toBe(true)
+      expect(await readable(event(short), '.event-time')).toBe(true)
+    }
+    // A title too long for the block has the line to itself, cut short
+    const cut = event(/^Plans/)
+    expect(await readable(cut, '.event-title')).toBe(true)
+    expect(await readable(cut, '.event-time')).toBe(false)
+    expect(
+      await cut
+        .locator('.event-title')
+        .evaluate((title) => title.scrollWidth > title.clientWidth)
+    ).toBe(true)
+    // The tooltip has all of it
+    await expect(cut).toHaveAttribute(
+      'title',
+      new RegExp(`^${long}\\n.*0?1:00.* – .*0?1:15`)
+    )
+  }
+  await context.close()
+})
+
 test('on a touch screen the days, their names and the events are large enough to tap', async ({
   browser,
 }) => {

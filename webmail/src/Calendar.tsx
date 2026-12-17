@@ -238,11 +238,22 @@ function newFields(date: string, hour = 9, allDay = false): EventFields {
   }
 }
 
+const titleText = ({ title }: EventFields) => title || '(no title)'
+
 // What became of an invitation, or nothing to say of any other event
 function invitationText({ invitation }: EventFields): string | undefined {
   if (!invitation) return undefined
   const { sender, state } = invitation
   return `Invitation from ${sender}, ${state === 'accepted' ? 'accepted' : 'not answered'}.`
+}
+
+// A timed event in a week or a day, in full, as its block may cut it short
+function timedTooltip({ start, end, fields }: Occurrence): string {
+  const time =
+    end > start ? `${timeText(start)} – ${timeText(end)}` : timeText(start)
+  return [titleText(fields), time, invitationText(fields)]
+    .filter(Boolean)
+    .join('\n')
 }
 
 function chipClass({ allDay, invitation }: EventFields): string {
@@ -417,7 +428,7 @@ export function Calendar({
         {!o.fields.allDay && (
           <span className="event-time">{timeText(o.start)}</span>
         )}
-        <span className="event-title">{o.fields.title || '(no title)'}</span>
+        <span className="event-title">{titleText(o.fields)}</span>
       </button>
     </li>
   )
@@ -631,6 +642,9 @@ const HOUR_PX = 48
 const MIN_MINUTES = 20
 // On a touch screen, 44 pixels
 const TOUCH_MINUTES = Math.ceil((44 / HOUR_PX) * 60)
+// The least height, in pixels, that holds an event's title above its time;
+// a shorter event has both on one line
+const TWO_LINES_PX = 36
 // The hour a week or a day opens at, or with today in it, the hour before now
 const FIRST_HOUR = 8
 const firstHour = (todayShown: boolean) =>
@@ -851,24 +865,25 @@ function TimeGrid({
                 }}
               >
                 {placed[i].map((p, n) => {
-                  const height = Math.max(p.to - p.from, least)
+                  const height = (Math.max(p.to - p.from, least) / 60) * HOUR_PX
+                  const lines = height < TWO_LINES_PX ? ' one-line' : ''
                   const style = {
                     top: (p.from / 60) * HOUR_PX,
-                    height: (height / 60) * HOUR_PX,
+                    '--height': `${height}px`,
                     left: `${(p.lane / p.lanes) * 100}%`,
                     width: `${100 / p.lanes}%`,
-                  }
+                  } as CSSProperties
                   return (
                     <button
                       key={`${p.o.fields.uid}/${n}`}
-                      className={`${chipClass(p.o.fields)} timed`}
+                      className={`${chipClass(p.o.fields)} timed${lines}`}
                       style={style}
-                      title={invitationText(p.o.fields)}
+                      title={timedTooltip(p.o)}
                       disabled={stale}
                       onClick={() => onOpen(p.o)}
                     >
                       <span className="event-title">
-                        {p.o.fields.title || '(no title)'}
+                        {titleText(p.o.fields)}
                       </span>
                       <span className="event-time">{timeText(p.o.start)}</span>
                     </button>
