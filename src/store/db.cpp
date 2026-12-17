@@ -414,6 +414,11 @@ CREATE TABLE openchat_ids(
   user_id TEXT NOT NULL
 );
 )sql",
+    // Version 9: who was given the admin role. The controllers have it
+    // without a row.
+    R"sql(
+CREATE TABLE admins(principal TEXT PRIMARY KEY) WITHOUT ROWID;
+)sql",
 };
 
 // The control.db version that added each box's window

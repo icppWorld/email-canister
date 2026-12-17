@@ -149,13 +149,13 @@ void mail_openchat_set() {
 
 void admin_meeting_rooms() {
   IC_API ic_api(CanisterQuery{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   ic_api.to_wire(rooms_value(store::k_deployment_rooms));
 }
 
 void admin_meeting_room_put() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   RoomIn in;
   ic_api.from_wire(in.record());
   ic_api.to_wire(CandidTypeNat64{put_room(store::k_deployment_rooms, in)});
@@ -163,7 +163,7 @@ void admin_meeting_room_put() {
 
 void admin_meeting_room_delete() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  require_controller(ic_api);
+  require_admin(ic_api);
   uint64_t id = 0;
   ic_api.from_wire(CandidTypeNat64{&id});
   delete_room(store::k_deployment_rooms, id);

@@ -35,6 +35,7 @@ from .support import (
     number,
     purge,
     record_with,
+    request,
     stats,
     text,
     wait_until,
@@ -62,6 +63,9 @@ ADMIN_CALLS = {
     "admin_add_member": '("x", principal "aaaaa-aa", null)',
     "admin_remove_member": '("x", principal "aaaaa-aa")',
     "admin_set_name": '(principal "aaaaa-aa", "x")',
+    "admin_people": "()",
+    "admin_add_admin": '(principal "aaaaa-aa")',
+    "admin_remove_admin": '(principal "aaaaa-aa")',
     "admin_set_disabled": '("x", true)',
     "admin_set_quota": '("x", 1 : nat64)',
     "admin_purge": '("x")',
@@ -243,8 +247,41 @@ def test__every_admin_method_is_listed() -> None:
 
 @pytest.mark.parametrize("method", sorted(ADMIN_CALLS))
 @pytest.mark.parametrize("caller", [USER_A, "anonymous"])
-def test__admin_is_for_controllers_only(method: str, caller: str) -> None:
-    assert "controllers only" in call(method, ADMIN_CALLS[method], caller)
+def test__admin_is_for_admins_only(method: str, caller: str) -> None:
+    assert "admins only" in call(method, ADMIN_CALLS[method], caller)
+
+
+def test__an_admin_has_the_role_until_it_is_removed(users: Dict[str, str]) -> None:
+    role = f'(principal "{users[USER_C]}")'
+    assert "is_admin = false" in call("mail_me", "()", USER_C)
+    # Neither a name nor a membership gives it
+    call("admin_set_name", f'(principal "{users[USER_C]}", "Cara")')
+    assert "error" not in add_mailbox("roles", users[USER_C]).lower()
+    assert "admins only" in call("admin_people", "()", USER_C)
+
+    assert call("admin_add_admin", role) == "()"
+    try:
+        me = call("mail_me", "()", USER_C)
+        assert "is_admin = true" in me and "is_controller = false" in me
+        assert 'local = "alice"' in call("admin_list_entries", "()", USER_C)
+        assert "admin_role = true" in call("admin_people", "()", USER_C)
+        # An admin gives the role, and has no mail but their mailboxes'
+        other = f'(principal "{users[NOBODY]}")'
+        assert call("admin_add_admin", other, USER_C) == "()"
+        assert call("admin_remove_admin", other, USER_C) == "()"
+        assert NO_MAILBOX in mail(
+            "mail_list", "alice", MAILBOX_CALLS["mail_list"], USER_C
+        )
+        # The SMTP methods stay the gateway's and the controllers'
+        smuggled = request("From an admin", "<admin@sender.example>")
+        assert "code = 530" in call("smtp_request", smuggled, USER_C)
+    finally:
+        call("admin_remove_admin", role)
+    for method, argument in ADMIN_CALLS.items():
+        assert "admins only" in call(method, argument, USER_C), method
+    assert "is_admin = false" in call("mail_me", "()", USER_C)
+    purge("roles")
+    call("admin_set_name", f'(principal "{users[USER_C]}", "")')
 
 
 @pytest.mark.parametrize(
@@ -299,7 +336,8 @@ def test__me_shows_the_address_of_a_member() -> None:
 
 
 def test__controller_is_told_it_is_one() -> None:
-    assert re.search(r"is_controller = true", call("mail_me"))
+    me = call("mail_me")
+    assert "is_controller = true" in me and "is_admin = true" in me
 
 
 def test__one_principal_has_two_mailboxes(users: Dict[str, str]) -> None:

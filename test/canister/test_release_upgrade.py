@@ -11,8 +11,11 @@ actions and meeting rooms.
 From v1.0.0, for as long as 1.x lasts, and from the last final release with a
 backend of its own, which is v1.0.0 too for now: an upgrade within 1.x keeps all
 mail, also when it skips releases, and its Candid interface breaks no caller, as
-icp checks. The mailbox files are at this build's schema, 11, and control.db at
-its version, 8, already. The mail, the calendar and its secret address stay, and
+icp checks. The mailbox files are at this build's schema, 11, already, and
+control.db goes from version 8 to this build's, 9, which adds the admin role:
+the controllers are admins as before, nobody else is, and it can be given. The
+release cannot take that control.db back: its upgrade is refused, and this build
+goes on with the mail. The mail, the calendar and its secret address stay, and
 so do an accepted invitation and the organizer an answer goes to, which its
 sender's update still finds, a cancelled invitation's event, which stays
 deleted, a guest's answer, which an answer to a later version follows, a member's
@@ -130,6 +133,21 @@ def check_meeting_rooms() -> None:
     assert number(rooms, "kind") == 0 and 'openchat = ""' in rooms
     assert "oc.app" not in rooms
     add_meeting_rooms()
+
+
+def check_admins() -> None:
+    """control.db's version 9: nobody has the admin role after the upgrade, a
+    member is no admin, and the role can be given and taken"""
+    assert "is_admin = true" in call("mail_me")
+    assert "is_admin = false" in call("mail_me", "()", USER_A)
+    people = call("admin_people")
+    assert principal_of(USER_A) in people and "admin_role = true" not in people
+    role = f'(principal "{principal_of(USER_A)}")'
+    assert call("admin_add_admin", role) == "()"
+    assert "is_admin = true" in call("mail_me", "()", USER_A)
+    assert principal_of(USER_A) in call("admin_people", "()", USER_A)
+    assert call("admin_remove_admin", role) == "()"
+    assert "admins only" in call("admin_people", "()", USER_A)
 
 
 def download(folder: Path, release: Tuple[str, str]) -> Path:
@@ -274,6 +292,7 @@ def test__an_upgrade_from_the_schema_release_keeps_the_mail(
     swipes = call("mail_swipes", "()", USER_A)
     assert (number(swipes, "left"), number(swipes, "right")) == (2, 4)
     check_meeting_rooms()
+    check_admins()
 
     # control.db's version 2: new mail finds the mail past its 30 days in
     # Trash, and has the pump delete it. The block still holds.
@@ -470,3 +489,22 @@ def test__an_upgrade_from_a_production_release_keeps_the_mail_and_the_calendar(
     token = re.search(r'"([0-9a-f]{32})"', address)
     assert token and token.group(1) in mail("mail_cal_feed", "alice", "()", USER_A)
     assert 'result = "ok"' in call("admin_check", '("alice", null)')
+    check_admins()
+
+    # Back to the release: refused, as it does not know control.db's version 9,
+    # and this build goes on with the mail
+    refused = run_icp(
+        "canister",
+        "install",
+        CANISTER_NAME,
+        "--mode",
+        "upgrade",
+        "--yes",
+        "--wasm",
+        str(production_wasm),
+        identity=identity,
+    )
+    assert refused.returncode != 0
+    assert "control.db is from a newer release" in refused.stdout + refused.stderr
+    assert "Kept razorbill" in page(USER_A)
+    assert "is_admin = true" in call("mail_me")

@@ -65,8 +65,8 @@ void test_check(MockIC &) {
   const auto version = [release](int64_t ahead) {
     return std::to_string(release + ahead);
   };
-  TRAPS("only a controller checks a mailbox", admin_check, "(\"bob\", null)",
-        USER_B, "controllers only");
+  TRAPS("only an admin checks a mailbox", admin_check, "(\"bob\", null)", USER_B,
+        "admins only");
   TRAPS("a check refuses an address that has no entry", admin_check,
         "(\"ghost\", null)", CONTROLLER, "no such entry");
   TRAPS("a check refuses a table the file does not have", admin_check,

@@ -1,5 +1,5 @@
 // A mailbox the caller is a member of. Every owner method names its mailbox
-// by its local part, and a controller gets no override.
+// by its local part, and an admin or a controller gets no override.
 
 #pragma once
 
@@ -17,10 +17,22 @@
 #include "mail_store.h"
 #include "outbox_store.h"
 
-// For the admin methods
+// For the test build's methods
 inline void require_controller(IC_API &ic_api) {
   CandidTypePrincipal caller = ic_api.get_caller();
   if (!ic_api.is_controller(caller)) IC_API::trap("controllers only");
+}
+
+// Whether the caller may use the admin methods: whoever was given the role,
+// and every controller, who needs none
+inline bool is_admin(IC_API &ic_api) {
+  CandidTypePrincipal caller = ic_api.get_caller();
+  return ic_api.is_controller(caller) || store::has_admin_role(caller.get_text());
+}
+
+// For the admin methods. Read at every call, so a role taken away ends at once.
+inline void require_admin(IC_API &ic_api) {
+  if (!is_admin(ic_api)) IC_API::trap("admins only");
 }
 
 // A time in nanoseconds as an opt nat64, null when there is none

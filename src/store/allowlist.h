@@ -88,6 +88,21 @@ bool valid_address(const std::string &address);
 std::string set_name(const std::string &principal, const std::string &name);
 std::optional<std::string> name_of(const std::string &principal);
 
+// The admin role, as it was given: a controller is an admin without it
+bool has_admin_role(const std::string &principal);
+// Return why they were refused, or an empty string
+std::string add_admin(const std::string &principal);
+std::string remove_admin(const std::string &principal);
+
+struct Person {
+  std::string principal;
+  std::optional<std::string> name;
+  bool admin_role{false};
+};
+// Who has a name, is a member of a mailbox or has the admin role, and
+// `caller`, by principal; nullopt when they cannot be read
+std::optional<std::vector<Person>> people(const std::string &caller);
+
 // Returns why it was refused, or an empty string. A mailbox being purged
 // cannot be enabled.
 std::string set_disabled(const std::string &local, bool disabled);

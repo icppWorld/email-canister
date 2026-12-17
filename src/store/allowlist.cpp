@@ -248,6 +248,49 @@ std::optional<std::string> name_of(const std::string &principal) {
   return select.column_text(0);
 }
 
+bool has_admin_role(const std::string &principal) {
+  db::Stmt select(db::control(), "SELECT 1 FROM admins WHERE principal = ?");
+  return select && select.text(1, principal).row();
+}
+
+std::string add_admin(const std::string &principal) {
+  // Whoever calls without signing in
+  if (principal == k_anonymous)
+    return "the anonymous principal cannot be an admin";
+  if (has_admin_role(principal)) return "already an admin";
+  db::Stmt insert(db::control(), "INSERT INTO admins(principal) VALUES(?)");
+  return insert && insert.text(1, principal).done() ? ""
+                                                    : "could not add the admin";
+}
+
+std::string remove_admin(const std::string &principal) {
+  db::Stmt remove(db::control(), "DELETE FROM admins WHERE principal = ?");
+  if (!remove || !remove.text(1, principal).done())
+    return "could not remove the admin";
+  return db::changes(db::control()) == 1 ? "" : "does not have the admin role";
+}
+
+std::optional<std::vector<Person>> people(const std::string &caller) {
+  db::Stmt select(
+      db::control(),
+      "SELECT u.principal, p.name, a.principal IS NOT NULL FROM ("
+      "SELECT principal FROM people UNION SELECT principal FROM members "
+      "UNION SELECT principal FROM admins UNION SELECT ?1) u "
+      "LEFT JOIN people p ON p.principal = u.principal "
+      "LEFT JOIN admins a ON a.principal = u.principal ORDER BY u.principal");
+  if (!select) return std::nullopt;
+  select.text(1, caller);
+  std::vector<Person> found;
+  while (select.row()) {
+    Person person{select.column_text(0), std::nullopt,
+                  select.column_integer(2) != 0};
+    if (!select.column_is_null(1)) person.name = select.column_text(1);
+    found.push_back(std::move(person));
+  }
+  if (select.failed()) return std::nullopt;
+  return found;
+}
+
 std::string set_disabled(const std::string &local, bool disabled) {
   Entry entry;
   if (!find_entry(local, entry) || entry.vacant) return "no such entry";

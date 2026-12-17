@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "api.h"
 #include "support.h"
@@ -13,6 +14,53 @@ namespace {
 
 const std::string USER_D =
     "ny7xv-gaeaq-caiba-eaqca-ibaea-qcaib-aeaqc-aibae-aqcai-baeaq-cae";
+
+// Every admin method, with an argument it takes for the mailbox "roles"
+struct AdminCall {
+  std::string method;
+  Method fn;
+  std::string args;
+};
+#define ADMIN_CALL(method, args) AdminCall{#method, method, args}
+
+std::vector<AdminCall> admin_calls() {
+  const std::string d = "principal \"" + USER_D + "\"";
+  return {
+      ADMIN_CALL(admin_set_domain, "(\"mail.example\")"),
+      ADMIN_CALL(admin_set_bridge, "(principal \"" + USER_C + "\")"),
+      ADMIN_CALL(admin_settings, "()"),
+      ADMIN_CALL(admin_create_mailbox,
+                 "(record { local = \"roles\"; quota_bytes = null; "
+                 "first_member = null })"),
+      ADMIN_CALL(admin_add_member, "(\"roles\", " + d + ", null)"),
+      ADMIN_CALL(admin_remove_member, "(\"roles\", " + d + ")"),
+      ADMIN_CALL(admin_set_name, "(" + d + ", \"Dora\")"),
+      ADMIN_CALL(admin_people, "()"),
+      ADMIN_CALL(admin_add_admin, "(" + d + ")"),
+      ADMIN_CALL(admin_remove_admin, "(" + d + ")"),
+      ADMIN_CALL(admin_set_quota, "(\"roles\", 2_147_483_648)"),
+      ADMIN_CALL(admin_retry_moves, "(\"roles\")"),
+      ADMIN_CALL(admin_check, "(\"roles\", null)"),
+      ADMIN_CALL(admin_list_entries, "()"),
+      ADMIN_CALL(admin_ingest_stats, "()"),
+      ADMIN_CALL(admin_storage_totals, "()"),
+      ADMIN_CALL(admin_meeting_rooms, "()"),
+      ADMIN_CALL(admin_meeting_room_put,
+                 "(record { id = 0; name = \"Roles\"; link = "
+                 "\"https://oc.app/group/ryjl3-tyaaa-aaaaa-aaaba-cai\" })"),
+      ADMIN_CALL(admin_meeting_room_delete, ""), // its id is in the put's reply
+      ADMIN_CALL(admin_set_disabled, "(\"roles\", true)"),
+      ADMIN_CALL(admin_purge, "(\"roles\")"),
+  };
+}
+
+// The record of `principal` in admin_people's reply
+std::string person(const std::string &people, const std::string &principal) {
+  const size_t at = people.find("\"" + principal + "\"");
+  if (at == std::string::npos) return "";
+  const size_t begin = people.rfind("record", at);
+  return people.substr(begin, people.find('}', at) - begin);
+}
 
 uint64_t uidvalidity(const std::string &test, const std::string &caller) {
   const std::string value =
@@ -122,20 +170,6 @@ void test_admin(MockIC &mock_ic) {
   TRAPS("only a member is removed", admin_remove_member,
         "(\"alice\", principal \"" + USER_B + "\")", CONTROLLER,
         "not a member of this mailbox");
-  for (
-      const auto &[method, fn, args] :
-      {std::tuple<std::string, Method, std::string>{
-           "admin_create_mailbox", admin_create_mailbox,
-           "(record { local = \"x\"; quota_bytes = null; first_member = null })"},
-       {"admin_add_member", admin_add_member,
-        "(\"alice\", principal \"" + USER_B + "\", null)"},
-       {"admin_remove_member", admin_remove_member,
-        "(\"alice\", principal \"" + USER_A + "\")"},
-       {"admin_set_name", admin_set_name,
-        "(principal \"" + USER_A + "\", \"A\")"}}) {
-    traps(method + " is for controllers only", fn, method, args, USER_A,
-          "controllers only");
-  }
   {
     // The names members see: set, changed, removed
     const std::string test = "a principal's name";
@@ -249,5 +283,92 @@ void test_admin(MockIC &mock_ic) {
     expect(test, CALL(test, mail_me, "()", USER_A), "local = \"dora\"");
     CALL(test, admin_remove_member, "(\"dora\", principal \"" + USER_A + "\")",
          CONTROLLER);
+  }
+
+  // The admin role: given and taken by its own methods only
+  const std::string a = "(principal \"" + USER_A + "\")";
+  const auto refused_all = [&](const std::string &test,
+                               const std::string &caller) {
+    for (const AdminCall &c : admin_calls())
+      traps(test + ": " + c.method, c.fn, c.method,
+            c.args.empty() ? "(1)" : c.args, caller, "admins only");
+  };
+  refused_all("a member is no admin", USER_A); // with a name, and in mailboxes
+  refused_all("the anonymous caller is no admin", ANONYMOUS);
+  {
+    const std::string test = "who is an admin";
+    const std::string me = CALL(test, mail_me, "()", USER_A);
+    expect(test, me, "is_admin = false");
+    const std::string controller = CALL(test, mail_me, "()", CONTROLLER);
+    expect(test, controller, "is_admin = true");
+    expect(test, controller, "is_controller = true");
+    const std::string people = CALL(test, admin_people, "()", CONTROLLER);
+    const std::string alice = person(people, USER_A);
+    expect(test, alice, "name = opt \"Alice A\"");
+    expect(test, alice, "is_controller = false");
+    expect(test, alice, "admin_role = false");
+    // A member without a name, and the caller, who is neither
+    expect(test, person(people, USER_B), "name = null");
+    expect(test, person(people, CONTROLLER), "is_controller = true");
+    expect(test, person(people, CONTROLLER), "admin_role = false");
+  }
+  {
+    const std::string test = "an admin who is no controller";
+    CALL(test, admin_add_admin, a, CONTROLLER);
+    const std::string me = CALL(test, mail_me, "()", USER_A);
+    expect(test, me, "is_admin = true");
+    expect(test, me, "is_controller = false");
+    expect(test,
+           person(CALL(test, admin_people, "()", CONTROLLER), USER_A),
+           "admin_role = true");
+    // Every admin method, the role's own included
+    std::string room;
+    for (const AdminCall &c : admin_calls()) {
+      call(test, c.fn, c.method, c.args.empty() ? "(" + room + ")" : c.args,
+           USER_A);
+      if (c.method == "admin_meeting_room_put")
+        room = std::to_string(control_integer(
+            "SELECT id FROM meeting_rooms WHERE name = 'Roles'"));
+    }
+    // but nobody's mail, and not what only a controller may do
+    TRAPS(test, mail_list, in("bob", list_args("1")), USER_A,
+          "no such mailbox for this principal");
+    TRAPS(test, dev_pause, "(true)", USER_A, "controllers only");
+  }
+  TRAPS("an admin is added once", admin_add_admin, a, CONTROLLER,
+        "already an admin");
+  TRAPS("the anonymous principal is no admin", admin_add_admin,
+        "(principal \"" + ANONYMOUS + "\")", CONTROLLER,
+        "the anonymous principal cannot be an admin");
+  TRAPS("only an admin is removed", admin_remove_admin,
+        "(principal \"" + USER_B + "\")", CONTROLLER,
+        "does not have the admin role");
+  {
+    // An admin may take their own role away, like anyone's
+    const std::string test = "a removed admin";
+    CALL(test, admin_remove_admin, a, USER_A);
+    refused_all(test, USER_A);
+    expect(test, CALL(test, mail_me, "()", USER_A), "is_admin = false");
+    // It ends no membership
+    expect(test, CALL(test, mail_me, "()", USER_A), "local = \"alice\"");
+  }
+  {
+    // Given the role too, a controller stays an admin without it
+    const std::string test = "a controller with the role";
+    const std::string c = "(principal \"" + CONTROLLER + "\")";
+    CALL(test, admin_add_admin, c, CONTROLLER);
+    CALL(test, admin_remove_admin, c, CONTROLLER);
+    CALL(test, admin_people, "()", CONTROLLER);
+  }
+  {
+    // A name kept after its mailbox went is still listed, until it is removed
+    const std::string test = "a person with a name only";
+    const std::string d = "principal \"" + USER_D + "\"";
+    CALL(test, admin_remove_member, "(\"dora\", " + d + ")", CONTROLLER);
+    expect(test, person(CALL(test, admin_people, "()", CONTROLLER), USER_D),
+           "name = opt \"Dora\"");
+    CALL(test, admin_set_name, "(" + d + ", \"\")", CONTROLLER);
+    expect_not(test, CALL(test, admin_people, "()", CONTROLLER), USER_D);
+    CALL(test, admin_add_member, "(\"dora\", " + d + ", null)", CONTROLLER);
   }
 }

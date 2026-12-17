@@ -113,6 +113,7 @@ void mail_me() {
   r.append("name", CandidTypeOptText{store::name_of(caller)});
   r.append("is_controller",
            CandidTypeBool{ic_api.is_controller(ic_api.get_caller())});
+  r.append("is_admin", CandidTypeBool{is_admin(ic_api)});
   r.append("mailboxes",
            CandidTypeVecOf(mailbox_value(store::Entry{}, ""), mailboxes));
   ic_api.to_wire(r);
