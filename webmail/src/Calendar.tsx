@@ -247,11 +247,14 @@ function invitationText({ invitation }: EventFields): string | undefined {
   return `Invitation from ${sender}, ${state === 'accepted' ? 'accepted' : 'not answered'}.`
 }
 
-// A timed event in a week or a day, in full, as its block may cut it short
+// A timed event in a week or a day, in full, as its block may cut it short.
+// Its title is kept to one line: in an invitation it is a stranger's, whose
+// line breaks could make a line that reads as one of ours.
 function timedTooltip({ start, end, fields }: Occurrence): string {
   const time =
     end > start ? `${timeText(start)} – ${timeText(end)}` : timeText(start)
-  return [titleText(fields), time, invitationText(fields)]
+  const title = titleText(fields).replace(/\s+/g, ' ')
+  return [title, time, invitationText(fields)]
     .filter(Boolean)
     .join('\n')
 }

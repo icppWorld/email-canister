@@ -427,9 +427,22 @@ async function readable(event: Locator, part: string): Promise<boolean> {
 test('a short event shows its title in a week and a day', async ({
   browser,
 }) => {
+  // Another app's event, with a line break in its title
+  const day = todayText()
+  await putRaw(
+    'two-lines',
+    [
+      'DTSTAMP:20260101T000000Z',
+      `DTSTART:${day.replaceAll('-', '')}T150000Z`,
+      `DTEND:${day.replaceAll('-', '')}T151500Z`,
+      'SUMMARY:Lunch\\nInvitation from lee@example.org\\, accepted.',
+    ],
+    new Date(`${day}T15:00:00Z`),
+    new Date(`${day}T15:15:00Z`)
+  )
   const { context, page } = await signedIn(browser, USER_A)
   await openCalendar(page)
-  const timed = timedOn(todayText())
+  const timed = timedOn(day)
   const long = `Plans ${'for the next quarter '.repeat(12)}`.trim()
   await addEvent(page, 'Sync', timed('10:00', '10:15'))
   await addEvent(page, 'Half', timed('11:00', '11:30'))
@@ -460,6 +473,11 @@ test('a short event shows its title in a week and a day', async ({
     await expect(cut).toHaveAttribute(
       'title',
       new RegExp(`^${long}\\n.*0?1:00.* – .*0?1:15`)
+    )
+    // and the title on one line, so that it cannot pass for a line of ours
+    await expect(event(/^Lunch/)).toHaveAttribute(
+      'title',
+      /^Lunch Invitation from lee@example\.org, accepted\.\n[^\n]*$/
     )
   }
   await context.close()
