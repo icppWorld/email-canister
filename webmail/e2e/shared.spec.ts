@@ -194,7 +194,6 @@ test('a flag set while the message is being marked read stays set', async ({
     page.getByRole('button', { name: 'Unstar', exact: true })
   ).toBeVisible()
   release()
-  // The list shows the message read only once the held call has completed
   await expect(page.locator('button.message.unread')).toHaveCount(0)
   await expect(
     page.getByRole('button', { name: 'Unstar', exact: true })
@@ -497,6 +496,7 @@ test('a late reply does not undo a flag set and cleared while the message loads'
   await gail.mail_set_flags('shore', [uid], FLAG_FLAGGED, 0n)
   // The message's reply holds that flag, and arrives after both clicks
   const reply = await hold(page, 'mail_get', { late: true })
+  const writes = watch(page, 'mail_set_flags')
   await row.click()
   await reply.seen
   await page.getByRole('button', { name: 'Star', exact: true }).click()
@@ -512,13 +512,19 @@ test('a late reply does not undo a flag set and cleared while the message loads'
   await expect(
     page.getByRole('button', { name: 'Star', exact: true })
   ).toBeVisible()
-  const { items } = await gail.mail_search('shore', {
-    query: 'Late plover',
-    folder: 0n,
-    cursor: [],
-    limit: 1n,
-  })
-  expect(items[0].flags & FLAG_FLAGGED).toBe(0n)
+  // The star, its taking off, sent once the star is stored, and the read mark
+  await expect.poll(() => writes.length).toBe(3)
+  await expect
+    .poll(async () => {
+      const { items } = await gail.mail_search('shore', {
+        query: 'Late plover',
+        folder: 0n,
+        cursor: [],
+        limit: 1n,
+      })
+      return items[0].flags & FLAG_FLAGGED
+    })
+    .toBe(0n)
   await context.close()
 })
 

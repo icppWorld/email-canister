@@ -41,50 +41,50 @@ const isBusy = (button: Locator) =>
 const isIdle = (button: Locator) =>
   expect(button).not.toHaveAttribute('aria-busy')
 
-test('a button whose change is under way shows a spinner in place of its icon, takes no second click, and is itself again once the change is made or refused', async ({
+test('a button whose change is under way shows a spinner in place of its icon, takes no second click, and is itself again once the change is refused', async ({
   browser,
 }) => {
   deliver({ subject: 'Busy bittern', body: '<p>A bittern.</p>' })
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
-  await searchShows(page, 'bittern', 'Busy bittern', 1)
-  const calls = watch(page, 'mail_set_flags')
-  const starring = await hold(page, 'mail_set_flags')
-  const star = page.getByRole('button', { name: 'Star Busy bittern' })
-  const unstar = page.getByRole('button', { name: 'Unstar Busy bittern' })
+  await openMail(page, 'bittern')
+  const button = reader(page).getByRole('button', {
+    name: 'Delete',
+    exact: true,
+  })
   const size = async () => {
-    const box = await star.boundingBox()
+    const box = await button.boundingBox()
     return [box?.width, box?.height]
   }
   const before = await size()
 
-  await star.click()
-  await isBusy(star)
-  await expect(star.locator('.spinner')).toBeVisible()
+  // Refused: the error shows, and the button can be tried again
+  const refusing = await hold(page, 'mail_move', { refuse: true })
+  await button.click()
+  await isBusy(button)
+  await expect(button.locator('.spinner')).toBeVisible()
   expect(await size()).toEqual(before)
   await expect(note(page)).toHaveText('Working…')
   // The button shows it, so the bar does not
+  await page.waitForTimeout(500)
   await expect(bar(page)).toHaveCount(0)
-  await star.click()
-  await starring.seen
-  // Not shown as done before the canister has answered
-  await expect(star).toHaveAttribute('aria-pressed', 'false')
-  starring.release()
-  await expect(unstar).toBeVisible()
-  await isIdle(unstar)
-  await expect(note(page)).toHaveText('')
-  expect(calls).toHaveLength(1)
-
-  // Refused: the error shows, and the button can be tried again
-  const refusing = await hold(page, 'mail_set_flags', { refuse: true })
-  await unstar.click()
-  await isBusy(unstar)
-  // The ring stays open: the star's own fill is not for it
-  await expect(unstar.locator('.spinner')).toHaveCSS('fill', 'none')
   refusing.release()
-  await expect(page.getByRole('alert')).toBeVisible()
-  await isIdle(unstar)
-  await expect(unstar.locator('.spinner')).toHaveCount(0)
+  await expect(reader(page).getByRole('alert')).toBeVisible()
+  await isIdle(button)
+  await expect(button.locator('.spinner')).toHaveCount(0)
+  await expect(note(page)).toHaveText('')
+
+  const calls = watch(page, 'mail_move')
+  const deleting = await hold(page, 'mail_move')
+  await button.click()
+  await isBusy(button)
+  await button.click()
+  await deleting.seen
+  // Not shown as done before the canister has answered
+  await expect(messageRow(page, 'Busy bittern')).toHaveCount(1)
+  deleting.release()
+  await expect(messageRow(page, 'Busy bittern')).toHaveCount(0)
+  expect(calls).toHaveLength(1)
   await context.close()
 })
 
@@ -106,7 +106,7 @@ test("a row's action stays in sight while it is under way, also once the pointer
   await context.close()
 })
 
-test('a change whose button is gone, as Undo, a menu item or a swipe, shows on a bar at the top until it ends; a message marked read as it opens shows nothing', async ({
+test('a change whose button is gone, as a swipe, Undo or a menu item, shows on a bar at the top until it ends; a message marked read as it opens shows nothing', async ({
   browser,
 }) => {
   deliver({ subject: 'Busy bustard', body: '<p>A bustard.</p>' })
@@ -124,16 +124,6 @@ test('a change whose button is gone, as Undo, a menu item or a swipe, shows on a
   await expect(note(page)).toHaveText('')
   await expect(page.locator('[aria-busy]')).toHaveCount(0)
   marking.release()
-
-  // A menu item, whose menu closes
-  await expect(page.locator('button.message.unread')).toHaveCount(0)
-  const unreading = await hold(page, 'mail_set_flags')
-  await menuItem(page, 'More actions', 'Mark unread')
-  await expect(bar(page)).toBeVisible()
-  await expect(note(page)).toHaveText('Working…')
-  unreading.release()
-  await expect(bar(page)).toHaveCount(0)
-  await expect(note(page)).toHaveText('')
 
   // A swipe, whose row closes, and then Undo, whose note does
   const swiping = await hold(page, 'mail_move')
@@ -155,6 +145,23 @@ test('a change whose button is gone, as Undo, a menu item or a swipe, shows on a
   refusing.release()
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(bar(page)).toHaveCount(0)
+
+  // A menu item, whose menu closes
+  const moving = await hold(page, 'mail_move')
+  moving.release()
+  await swipeRow(page, 'Busy bustard', -0.6)
+  await expect(messageRow(page, 'Busy bustard')).toHaveCount(0)
+  await navItem(page, 'Trash')
+  await expect(messageRow(page, 'Busy bustard')).toHaveCount(1)
+  answer(page, true)
+  const emptying = await hold(page, 'mail_delete')
+  await menuItem(page, 'List actions', 'Empty Trash')
+  await expect(bar(page)).toBeVisible()
+  await expect(note(page)).toHaveText('Working…')
+  emptying.release()
+  await expect(messageRow(page, 'Busy bustard')).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+  await expect(note(page)).toHaveText('')
   await context.close()
 })
 
@@ -311,35 +318,36 @@ test('in the calendar the button of a change is busy, also once its confirmation
 test('a change under way as the sign-in ends does not show in the next session, and with reduced motion the spinner stands still', async ({
   browser,
 }) => {
-  deliver({ subject: 'Busy brambling', body: '<p>A brambling.</p>' })
+  for (const n of [1, 2])
+    deliver({ subject: `Busy brambling ${n}`, body: '<p>A brambling.</p>' })
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A, {
     reducedMotion: 'reduce',
   })
-  await openMail(page, 'Busy brambling')
-  const keeping = await hold(page, 'mail_keep')
-  const keep = reader(page).getByRole('button', { name: 'Keep for ever' })
-  await keep.click()
-  await isBusy(keep)
-  await expect(keep.locator('.spinner')).toHaveCSS('animation-name', 'none')
-  await expect(keep.locator('.spinner-still')).toBeVisible()
-  await expect(keep.locator('.spinner-ring')).toBeHidden()
+  await openMail(page, 'Busy brambling 1')
+  const deleting = await hold(page, 'mail_move')
+  const button = reader(page).getByRole('button', {
+    name: 'Delete',
+    exact: true,
+  })
+  await button.click()
+  await isBusy(button)
+  await expect(button.locator('.spinner')).toHaveCSS('animation-name', 'none')
+  await expect(button.locator('.spinner-still')).toBeVisible()
+  await expect(button.locator('.spinner-ring')).toBeHidden()
   // Its button gone with the page shown, the bar has it
   await navItem(page, 'Sent')
   await expect(bar(page)).toBeVisible()
   // And another, whose button is there until the session ends
   await navItem(page, 'Inbox')
-  const starring = await hold(page, 'mail_set_flags')
-  const star = page.getByRole('button', { name: 'Star Busy brambling' })
-  await star.click()
-  await isBusy(star)
+  await rowAction(page, 'Busy brambling 2', 'Delete')
+  await isBusy(page.getByRole('button', { name: 'Delete: Busy brambling 2' }))
   await endSignIn(page)
   await signInAgain(page, USER_A)
   await expect(page.getByTestId('address')).toBeVisible()
   await page.waitForTimeout(500)
   await expect(bar(page)).toHaveCount(0)
   await expect(note(page)).toHaveText('')
-  keeping.release()
-  starring.release()
+  deleting.release()
   await context.close()
 })

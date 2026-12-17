@@ -24,6 +24,7 @@ import {
 } from './Bulk'
 import { memberName, messages, noteOf, shown, was } from './format'
 import { Icon } from './Icon'
+import { lostText, useInstant, useRefusal } from './Instant'
 import { MessageBody } from './MessageBody'
 import { ExpiryMark, RetentionLine } from './Retention'
 import { frameBody, saveFile } from './mime'
@@ -72,22 +73,13 @@ async function deleteSent(
   if (error) throw error
 }
 
-// Keeps the message for ever, or stops keeping it once confirmed: past
-// Sent's window it is then deleted for good. Whether it changed.
-async function toggleKeep(
-  backend: Mailbox,
-  summary: OutboxSummary
-): Promise<boolean> {
-  if (
-    summary.kept &&
-    !window.confirm(
-      'Stop keeping this message? Once it is older than Sent keeps mail, it is deleted for good, which may be at once.'
-    )
+// Whether to keep a message for ever, or, once confirmed, no longer: past
+// Sent's window it is then deleted for good
+const keepAsked = (kept: boolean) =>
+  !kept ||
+  window.confirm(
+    'Stop keeping this message? Once it is older than Sent keeps mail, it is deleted for good, which may be at once.'
   )
-    return false
-  await backend.mail_outbox_keep(summary.id, !summary.kept)
-  return true
-}
 
 // The message as kept for ever or not, when it is message `id`
 const keptAs = (m: OutboxSummary, id: bigint, kept: boolean): OutboxSummary =>
@@ -115,7 +107,8 @@ function Details({
   summary,
   sentBy,
   onChanged,
-  onKept,
+  onKeep,
+  onRefused,
   onUsage,
   onBack,
 }: {
@@ -123,7 +116,8 @@ function Details({
   summary: OutboxSummary
   sentBy: string | null // which member sent it, in a mailbox others share
   onChanged: () => void
-  onKept: (kept: boolean) => void // shown at once, without a reload
+  onKeep: () => Promise<void> // keeps it for ever, or no longer, shown at once
+  onRefused: (text: string) => void // for a refusal once the reader is gone
   onUsage: () => void // the mailbox's usage changed
   onBack: () => void // to the list, at phone width
 }) {
@@ -171,12 +165,10 @@ function Details({
     }
   }
 
-  const keep = async () => {
-    try {
-      if (await toggleKeep(backend, summary)) onKept(!summary.kept)
-    } catch (e) {
-      setError(errorText(e))
-    }
+  // It leaves the message's own error, which this must not clear
+  const refused = useRefusal((text) => text && setError(text), onRefused)
+  const keep = () => {
+    if (keepAsked(summary.kept)) attempt(onKeep, refused)
   }
 
   const canResend =
@@ -299,7 +291,10 @@ export function Sent({
   retention: Retention | null // how long each box keeps mail
   swipes: Swipes // what a swipe to each side does, on a touch screen
 }) {
-  const [items, setItems] = useState<OutboxSummary[]>([])
+  // As the canister gave them; `items` has the changes under way too
+  const [stored, setItems] = useState<OutboxSummary[]>([])
+  const { show, change } = useInstant<OutboxSummary>((m) => m.id)
+  const items = stored.map(show)
   const [cursor, setCursor] = useState<[] | [bigint]>([])
   const [selectedId, setSelectedId] = useState<bigint | null>(null)
   // The messages ticked for an action on all of them. Mail being sent cannot
@@ -435,14 +430,16 @@ export function Sent({
   }
 
   const act = (run: () => Promise<unknown>) => attempt(run, setActionError)
+  const refused = useRefusal(setActionError, (text) =>
+    notify({ text: lostText(text) })
+  )
 
   const selected = items.find((m) => m.id === selectedId) ?? null
 
   // Keeps a row's message for ever, or stops, as its reader does
-  const keepRow = (m: OutboxSummary) =>
-    act(async () => {
-      if (await toggleKeep(backend, m)) showKept(m.id, !m.kept)
-    })
+  const keepRow = (m: OutboxSummary) => {
+    if (keepAsked(m.kept)) attempt(() => keep(m), refused)
+  }
 
   // A swipe's action on a row, by the member's choice, where Sent has it:
   // Trash deletes for good, once asked, and Keep for ever; none while
@@ -474,14 +471,26 @@ export function Sent({
         tone: 'accent',
         leaves: false,
         run: async () => {
-          await keepRow(m)
+          keepRow(m)
           return false
         },
       }
     return undefined
   }
 
-  // Shown at once, without a reload. A list reply that was on its way holds
+  // Keeps a message for ever, or no longer, shown at once
+  const keep = (m: OutboxSummary) =>
+    change(
+      [m.id],
+      'kept',
+      (now) => keptAs(now, m.id, !m.kept),
+      async () => {
+        await backend.mail_outbox_keep(m.id, !m.kept)
+        showKept(m.id, !m.kept)
+      }
+    )
+
+  // Once kept, or no longer, without a reload. A list reply that was on its way holds
   // the message as it was: the keep stays over it, and over any reply to a
   // load that started before it.
   const showKept = (id: bigint, kept: boolean) => {
@@ -615,7 +624,8 @@ export function Sent({
           key={selected.id.toString()}
           backend={backend}
           summary={selected}
-          onKept={(kept) => showKept(selected.id, kept)}
+          onKeep={() => keep(selected)}
+          onRefused={refused}
           sentBy={
             shared || selected.sent_by.toText() !== principal
               ? memberName(

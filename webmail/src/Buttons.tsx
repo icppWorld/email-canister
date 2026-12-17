@@ -76,9 +76,8 @@ export function StarButton({
 }: {
   flagged: boolean
   name?: string
-  onClick: () => unknown
+  onClick: () => void
 }) {
-  const [shown, click] = useBusyClick(onClick)
   const label = starLabel(flagged)
   return (
     <button
@@ -86,10 +85,9 @@ export function StarButton({
       aria-label={name ? `${label} ${name}` : label}
       aria-pressed={flagged}
       title={label}
-      aria-busy={shown || undefined}
-      onClick={click}
+      onClick={onClick}
     >
-      {shown ? <Spinner /> : <Icon name="star" />}
+      <Icon name="star" />
     </button>
   )
 }
@@ -108,7 +106,7 @@ export function KeepButton({
   kept: boolean
   name?: string // which message, where there are several
   variant?: 'bare' // in a list row
-  onClick: () => unknown
+  onClick: () => void
 }) {
   return (
     <IconButton
