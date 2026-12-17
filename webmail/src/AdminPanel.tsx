@@ -350,7 +350,7 @@ export function AdminPanel({
   const makeAdmin = (person: Person) => {
     if (
       !window.confirm(
-        `Make ${identified(person.principal, person.name)} an admin? They can do everything on this page: create, disable and purge mailboxes, change members, names and settings, and give and take the admin role. They can add anyone, themselves included, to any mailbox, and then read its mail.`
+        `Make ${identified(person.principal, person.name)} an admin? They can do everything on this page: create, disable and purge mailboxes, change members, names and settings, and give and take the admin role. They can add anyone, themselves included, to any mailbox, and then read its mail. They can also choose the bridge that sends the mail, which sees all that is sent.`
       )
     )
       return

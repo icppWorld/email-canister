@@ -716,6 +716,7 @@ test('an admin is made and removed in People, each confirmed', async ({
   expect(shown[0]).toContain(
     'They can add anyone, themselves included, to any mailbox, and then read its mail.'
   )
+  expect(shown[0]).toContain('the bridge that sends the mail')
   await expect(role).toHaveText('—')
   expect((await api.mail_me()).is_admin).toBe(false)
   await make.click()
