@@ -253,7 +253,7 @@ This Internet Identity can now add anyone to any mailbox, itself included, delet
 
 For another admin, have them sign in once and send you their ID. Under People in the Admin page, add them with a name if they are not listed, and use Make admin on their row. Any admin can do this, and can take the role away again, also from you. Your `icp` identity stays an admin whatever happens there, so it can always give the role back with the command above.
 
-A backend set up with release 1.0.0, which had no admin role, has your Internet Identity as a controller instead. That still works. To give it the role in its place, run the command above, and then `icp canister settings update email-canister --remove-controller <your ID> --environment ic`. Never remove your `icp` identity, which you need for every upgrade.
+A backend set up with release 1.0.0, which had no admin role, has your Internet Identity as a controller instead. That still works. To give it the role in its place, once the upgrade is confirmed and its snapshot deleted, run the command above, and then `icp canister settings update email-canister --remove-controller <your ID> --environment ic`. Never remove your `icp` identity, which you need for every upgrade.
 
 ### Create the mailboxes
 
