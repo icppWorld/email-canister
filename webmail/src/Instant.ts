@@ -12,6 +12,7 @@ interface Change<T> {
   ids: ReadonlySet<bigint>
   field: Field
   apply: (message: T) => T
+  sent: Promise<unknown> // it waits for none before it any more
   ended: Promise<unknown>
 }
 
@@ -36,8 +37,9 @@ export function useInstant<T>(idOf: (message: T) => bigint) {
       .filter((c) => c.field === field && ids.some((id) => c.ids.has(id)))
       .map((c) => c.ended)
     // Refused or not, what went before has its answer first
-    const ended = Promise.allSettled(before).then(call)
-    const mine = { ids: new Set(ids), field, apply, ended }
+    const sent = Promise.allSettled(before)
+    const ended = sent.then(call)
+    const mine = { ids: new Set(ids), field, apply, sent, ended }
     update([...running.current, mine])
     try {
       await ended
@@ -45,12 +47,20 @@ export function useInstant<T>(idOf: (message: T) => bigint) {
       update(running.current.filter((c) => c !== mine))
     }
   }
+  // Once every change of these messages is on its way, for a change that must
+  // not overtake one
+  const sent = (ids: bigint[]) =>
+    Promise.all(
+      running.current
+        .filter((c) => ids.some((id) => c.ids.has(id)))
+        .map((c) => c.sent)
+    )
   const show = (message: T): T =>
     changes.reduce(
       (now, c) => (c.ids.has(idOf(now)) ? c.apply(now) : now),
       message
     )
-  return { show, change }
+  return { show, change, sent }
 }
 
 // Shows a refusal `here`, or `elsewhere` once this part of the page is gone,

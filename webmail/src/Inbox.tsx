@@ -709,7 +709,7 @@ export function Inbox({
   const here = FOLDERS[folder].number
   // As the canister gave them; `items` has the changes under way too
   const [stored, setItems] = useState<Summary[]>([])
-  const { show, change } = useInstant<Summary>((m) => m.uid)
+  const { show, change, sent } = useInstant<Summary>((m) => m.uid)
   const items = stored.map(show)
   // Where the list goes on, and the search it belongs to
   const [more, setMore] = useState<{ search: string; cursor: [] | [bigint] }>({
@@ -826,16 +826,23 @@ export function Inbox({
   }
 
   // Kept for ever, or no longer: the list and the reader show it at once
-  const keep = (uids: bigint[], kept: boolean) =>
-    change(
-      uids,
+  const keep = async (uids: bigint[], kept: boolean) => {
+    // Mail not parsed yet cannot be kept
+    const now = listed()
+    const able = uids.filter((uid) => now.get(uid)?.state !== MESSAGE_QUEUED)
+    if (able.length === 0) return
+    await change(
+      able,
       'kept',
       (m) => keptAs(m, kept),
-      () => storeKeep(uids, kept)
+      () => storeKeep(able, kept)
     )
+  }
   const storeKeep = async (uids: bigint[], kept: boolean) => {
-    // Only what the canister changed: it skips mail not parsed yet, and mail
-    // no longer in the Inbox
+    // Only what the canister changed: it skips mail no longer in the Inbox,
+    // and mail kept so already, as by another member, which the list then
+    // shows once read again
+    const asked = new Set(uids)
     const changed = new Set<bigint>()
     const { error } = await inBatches(uids, async (part) => {
       for (const uid of await backend.mail_keep(part, kept)) changed.add(uid)
@@ -847,6 +854,10 @@ export function Inbox({
       setSelected((previous) => previous && apply(previous))
     }
     if (error) throw error
+    const skipped = stored.some(
+      (m) => asked.has(m.uid) && !changed.has(m.uid) && m.kept !== kept
+    )
+    if (skipped) await reload()
   }
 
   // Takes messages that moved or were deleted off the list and the reader
@@ -875,6 +886,9 @@ export function Inbox({
   // refusal leaves the list, and when some of it was no longer here, the
   // list loads again.
   const moveOut = async (uids: bigint[], to: Folder) => {
+    // Not past a keep still waiting for one before it: the move ends it, and
+    // Undo makes it again
+    await sent(uids)
     const outcome = await moveAll(backend, uids, to)
     if (anyUnread(outcome.done)) onCounts()
     drop(outcome.done)
@@ -991,11 +1005,14 @@ export function Inbox({
 
   const flag = async (uids: bigint[], set: bigint, clear: bigint) => {
     // Before the call, so a message loading in the reader keeps the change
+    touch(uids, set | clear)
+    await storeFlags(uids, set, clear)
+  }
+  const touch = (uids: bigint[], flags: bigint) => {
     for (const uid of uids) {
       if (touched.current.has(uid))
-        touched.current.set(uid, touched.current.get(uid)! | set | clear)
+        touched.current.set(uid, touched.current.get(uid)! | flags)
     }
-    await storeFlags(uids, set, clear)
   }
   // The list and the reader show it at once
   const storeFlags = (uids: bigint[], set: bigint, clear: bigint) => {
@@ -1009,6 +1026,9 @@ export function Inbox({
           backend.mail_set_flags(part, set, clear)
         )
         updateFlags(done, set, clear)
+        // Also for a message opened since the click. Its read mark is left
+        // out: opening it makes that.
+        touch(done, (set | clear) & FLAG_FLAGGED)
         if (seen) onCounts()
         if (error) throw error
       }
@@ -1088,8 +1108,11 @@ export function Inbox({
 
   // A refusal in the list shows above it
   const act = (run: () => Promise<unknown>) => attempt(run, setError)
-  const refused = useRefusal(setError, (text) =>
-    notify({ text: lostText(text) })
+  const lost = (text: string) => notify({ text: lostText(text) })
+  // At phone width an open message hides the list, and its error
+  const refused = useRefusal(
+    (text) => (text && phone && selected ? lost(text) : setError(text)),
+    lost
   )
   // Runs an action; one that shows at once returns nothing to wait for
   const start = (action: Action, uids: bigint[]) => {

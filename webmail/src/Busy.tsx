@@ -3,7 +3,8 @@
 // button clicked shows it in place of its icon (Buttons.tsx). Where that
 // button is gone, as with its menu, its note or a swiped row, one slim bar at
 // the top of the page does. What the page does by itself, such as a refresh or
-// marking an opened message read, shows nothing.
+// marking an opened message read, shows nothing, and neither does a change
+// that shows as made at once (Instant.ts).
 
 import {
   createContext,

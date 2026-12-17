@@ -430,11 +430,14 @@ export function Sent({
   }
 
   const act = (run: () => Promise<unknown>) => attempt(run, setActionError)
-  const refused = useRefusal(setActionError, (text) =>
-    notify({ text: lostText(text) })
-  )
-
   const selected = items.find((m) => m.id === selectedId) ?? null
+  const phone = usePhone()
+  const lost = (text: string) => notify({ text: lostText(text) })
+  // At phone width an open message hides the list, and its error
+  const refused = useRefusal(
+    (text) => (text && phone && selected ? lost(text) : setActionError(text)),
+    lost
+  )
 
   // Keeps a row's message for ever, or stops, as its reader does
   const keepRow = (m: OutboxSummary) => {
@@ -490,9 +493,9 @@ export function Sent({
       }
     )
 
-  // Once kept, or no longer, without a reload. A list reply that was on its way holds
-  // the message as it was: the keep stays over it, and over any reply to a
-  // load that started before it.
+  // Once kept, or no longer, without a reload. A list reply that was on its
+  // way holds the message as it was: the keep stays over it, and over any
+  // reply to a load that started before it.
   const showKept = (id: bigint, kept: boolean) => {
     keptSince.current.set(id, { kept, load: latestLoad.current })
     setItems((previous) => previous.map((m) => keptAs(m, id, kept)))

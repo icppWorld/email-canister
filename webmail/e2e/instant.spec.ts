@@ -18,7 +18,9 @@ import {
   rowBox,
   searchShows,
   signedIn,
+  signedInPhone,
   swipeRow,
+  undo,
   USER_A,
   waitDrained,
   watch,
@@ -105,7 +107,9 @@ test('a change shown at once that is refused goes back as it was, with the reaso
     reader(page).getByRole('button', { name: 'Unstar' })
   ).toBeVisible()
   refusing.release()
-  await expect(page.getByRole('alert').first()).toBeVisible()
+  await expect(
+    page.getByRole('region', { name: 'Messages' }).getByRole('alert')
+  ).toBeVisible()
   await expect(named(page, 'Star Instant eider')).toBeVisible()
   await expect(
     reader(page).getByRole('button', { name: 'Star', exact: true })
@@ -121,6 +125,96 @@ test('a change shown at once that is refused goes back as it was, with the reaso
   await expect(page.getByTestId('toast')).toContainText(
     'A change was not saved: '
   )
+  await context.close()
+})
+
+test('at phone width a refusal that comes while a message is open shows in a note', async ({
+  browser,
+}) => {
+  deliver({ subject: 'Instant gannet', body: '<p>A gannet.</p>' })
+  await waitDrained()
+  const { context, page } = await signedInPhone(browser, USER_A)
+  await expect(messageRow(page, 'Instant gannet')).toBeVisible()
+  const refusing = await hold(page, 'mail_set_flags', { refuse: true })
+  await named(page, 'Star Instant gannet').click()
+  await messageRow(page, 'Instant gannet').click()
+  await expect(reader(page)).toBeVisible()
+  refusing.release()
+  await expect(page.getByTestId('toast')).toContainText(
+    'A change was not saved: '
+  )
+  await context.close()
+})
+
+test('a Delete waits for a Keep for ever that itself still waits, so its Undo keeps the message again', async ({
+  browser,
+}) => {
+  deliver({ subject: 'Instant jay', body: '<p>A jay.</p>' })
+  await waitDrained()
+  const { context, page } = await signedIn(browser, USER_A)
+  await searchShows(page, 'jay', 'Instant jay', 1)
+  const moves = watch(page, 'mail_move')
+  const keeping = await hold(page, 'mail_keep')
+  await rowAction(page, 'Instant jay', 'Keep for ever')
+  await rowAction(page, 'Instant jay', 'Stop keeping')
+  await rowAction(page, 'Instant jay', 'Keep for ever')
+  await rowAction(page, 'Instant jay', 'Delete')
+  await page.waitForTimeout(500)
+  expect(moves).toHaveLength(0)
+  keeping.release()
+  await expect(page.getByTestId('toast')).toHaveText(/moved to Trash/)
+  await undo(page)
+  await expect(messageRow(page, 'Instant jay')).toHaveCount(1)
+  await expect.poll(async () => (await storedAs('jay'))?.kept).toBe(true)
+  await context.close()
+})
+
+test('a message another member kept meanwhile shows as kept once this one keeps it too', async ({
+  browser,
+}) => {
+  deliver({ subject: 'Instant knot', body: '<p>A knot.</p>' })
+  await waitDrained()
+  const { context, page } = await signedIn(browser, USER_A)
+  await searchShows(page, 'knot', 'Instant knot', 1)
+  const alice = await asAlice()
+  await alice.mail_keep('alice', [(await storedAs('knot')).uid], true)
+  const keeping = await hold(page, 'mail_keep', { late: true })
+  await rowAction(page, 'Instant knot', 'Keep for ever')
+  await keeping.seen
+  keeping.release()
+  await page.waitForTimeout(2_000)
+  await expect(named(page, 'Stop keeping: Instant knot')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  )
+  await context.close()
+})
+
+test('a star taken off while its message loads stays off, though the reply still has it', async ({
+  browser,
+}) => {
+  deliver({ subject: 'Instant plover', body: '<p>A plover.</p>' })
+  await waitDrained()
+  const { context, page } = await signedIn(browser, USER_A)
+  await searchShows(page, 'plover', 'Instant plover', 1)
+  const { uid } = await storedAs('plover')
+  const flagging = await hold(page, 'mail_set_flags')
+  await named(page, 'Star Instant plover').click()
+  await named(page, 'Unstar Instant plover').click()
+  // The message's load reads it between the two, as stored then
+  const alice = await asAlice()
+  await alice.mail_set_flags('alice', [uid], FLAG_FLAGGED, 0n)
+  const loading = await hold(page, 'mail_get', { late: true })
+  await messageRow(page, 'Instant plover').click()
+  await loading.seen
+  flagging.release()
+  await expect
+    .poll(async () => (await storedAs('plover')).flags & FLAG_FLAGGED)
+    .toBe(0n)
+  await page.waitForTimeout(1_000)
+  loading.release()
+  await expect(page.getByTestId('subject')).toHaveText('Instant plover')
+  await expect(named(page, 'Star Instant plover')).toBeVisible()
   await context.close()
 })
 

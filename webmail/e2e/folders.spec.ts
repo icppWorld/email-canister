@@ -403,6 +403,13 @@ test('a star changed in the list while the message loads stays as set', async ({
     exact: true,
   })
   await expect(star).toBeVisible()
+  await expect
+    .poll(
+      async () =>
+        (await alice.mail_get('alice', items[0].uid)).summary.flags &
+        FLAG_FLAGGED
+    )
+    .toBe(0n)
   send()
   await read
   await star.click()
@@ -2087,6 +2094,9 @@ test('a member keeps a message for ever, past its window, and its row says so', 
   await expect(
     messageRow(page, 'Kept gannet').getByRole('img', { name: 'Kept for ever' })
   ).toBeVisible()
+  await expect
+    .poll(async () => (await alice.mail_get('alice', uid)).summary.kept)
+    .toBe(true)
 
   // Past the Inbox's window, the sweep leaves it
   await expect
@@ -2134,6 +2144,9 @@ test('Spam from the reader of mail kept after it opened, then Undo, keeps it aga
   await expect(
     page.getByRole('button', { name: 'Stop keeping' })
   ).toHaveAttribute('aria-pressed', 'true')
+  await expect
+    .poll(async () => (await alice.mail_get('alice', uid)).summary.kept)
+    .toBe(true)
   await reader(page)
     .locator('.toolbar')
     .getByRole('button', { name: 'Spam', exact: true })
