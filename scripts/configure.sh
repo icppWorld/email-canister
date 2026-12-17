@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Sets a deployed backend's domain and relay bridge. Run as a controller.
+# Sets a deployed backend's domain and relay bridge. Run as an admin:
+# a controller, or someone with the admin role.
 #
 #   scripts/configure.sh --backend <canister id> --domain example.com \
-#       --bridge <bridge canister id> --identity <controller identity> [--network ic]
+#       --bridge <bridge canister id> --identity <admin identity> [--network ic]
 #
 # Then add each user in the webmail's Admin screen, from the principal their
 # "not activated" screen shows.

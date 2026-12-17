@@ -17,10 +17,13 @@ export interface Named {
 export type Picked = { other: boolean; id: string }
 export const NOBODY: Picked = { other: false, id: '' }
 
+// Who can be chosen by name
+const listed = (people: Named[]) => people.filter((p) => p.name !== '')
+
 // The User ID picked, or '' for nobody: also when the person left the list
-// since, as the list then shows nobody picked
+// since, or lost their name, as the list then shows nobody picked
 export const pickedId = (picked: Picked, people: Named[]): string =>
-  picked.other || people.some((p) => p.principal === picked.id)
+  picked.other || listed(people).some((p) => p.principal === picked.id)
     ? picked.id.trim()
     : ''
 
@@ -46,6 +49,7 @@ export function UserIdInput({
       spellCheck={false}
       value={value}
       onChange={(e) => onChange(e.target.value)}
+      pattern=".*\S.*"
       required
     />
   )
@@ -81,13 +85,11 @@ export function PersonPicker({
         }
       >
         <option value="">{none}</option>
-        {people
-          .filter((p) => p.name !== '')
-          .map((p) => (
-            <option key={p.principal} value={p.principal}>
-              {p.label}
-            </option>
-          ))}
+        {listed(people).map((p) => (
+          <option key={p.principal} value={p.principal}>
+            {p.label}
+          </option>
+        ))}
         <option value={OTHER}>Someone else, by User ID…</option>
       </select>
       {picked.other && (

@@ -74,8 +74,10 @@ test('a user signs in through the local Internet Identity', async ({
   let removal: unknown
   try {
     await page.reload()
-    // In the navigation
-    await expect(page.getByRole('button', { name: 'Admin' })).toBeVisible()
+    // In the navigation, not a person's Make admin
+    await expect(
+      page.getByRole('button', { name: 'Admin', exact: true })
+    ).toBeVisible()
   } finally {
     try {
       icp(
