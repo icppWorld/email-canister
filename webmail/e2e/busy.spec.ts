@@ -279,11 +279,11 @@ test('in the calendar the button of a change is busy, also once its confirmation
   await button('Delete').click()
   await isBusy(button('Delete'))
   await isIdle(button('Save'))
-  deleting.release()
-  await expect(dialog).toHaveCount(0)
   // Longer than the bar takes to show
   await page.waitForTimeout(500)
   await expect(bar(page)).toHaveCount(0)
+  deleting.release()
+  await expect(dialog).toHaveCount(0)
 
   // The private link: the button that asked shows it, not the bar behind
   await page.getByRole('button', { name: 'Show in a calendar app' }).click()
