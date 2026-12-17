@@ -1348,6 +1348,9 @@ export function Inbox({
         </ul>
         {cursor.length > 0 && (
           <IconButton
+            // One per search, so a load still under way for another does not
+            // block it
+            key={activeQuery}
             className="more"
             label={activeQuery ? 'Keep searching' : 'Older mail'}
             icon="chevronDown"

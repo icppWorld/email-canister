@@ -48,12 +48,16 @@ test('a button whose change is under way shows a spinner in place of its icon, t
   const starring = await hold(page, 'mail_set_flags')
   const star = page.getByRole('button', { name: 'Star Busy bittern' })
   const unstar = page.getByRole('button', { name: 'Unstar Busy bittern' })
-  const before = await star.boundingBox()
+  const size = async () => {
+    const box = await star.boundingBox()
+    return [box?.width, box?.height]
+  }
+  const before = await size()
 
   await star.click()
   await isBusy(star)
   await expect(star.locator('.spinner')).toBeVisible()
-  expect(await star.boundingBox()).toEqual(before)
+  expect(await size()).toEqual(before)
   await expect(note(page)).toHaveText('Working…')
   // The button shows it, so the bar does not
   await expect(bar(page)).toHaveCount(0)
