@@ -17,7 +17,7 @@
 #include "mail_store.h"
 #include "outbox_store.h"
 
-// For the test build's methods
+// For the bridge, which sees all sent mail, and the test build's methods
 inline void require_controller(IC_API &ic_api) {
   CandidTypePrincipal caller = ic_api.get_caller();
   if (!ic_api.is_controller(caller)) IC_API::trap("controllers only");

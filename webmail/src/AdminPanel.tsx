@@ -351,12 +351,17 @@ export function AdminPanel({
     })
   }
 
+  // The list holds the caller, so this is known once it loads
+  const isController = stored.some(
+    (p) => p.is_controller && p.principal.toText() === me
+  )
+
   // The admin role is given and taken only here, each time confirmed with
   // the person's name and what it means
   const makeAdmin = (person: Person) => {
     if (
       !window.confirm(
-        `Make ${identified(person.principal, person.name)} an admin? They can do everything on this page: create, disable and purge mailboxes, change members, names and settings, and give and take the admin role. They can add anyone, themselves included, to any mailbox, and then read its mail. They can also choose the bridge that sends the mail, which sees all that is sent.`
+        `Make ${identified(person.principal, person.name)} an admin? They can do everything on this page but change the bridge: create, disable and purge mailboxes, change members, names and settings, and give and take the admin role. They can add anyone, themselves included, to any mailbox, and then read its mail.`
       )
     )
       return
@@ -838,10 +843,12 @@ export function AdminPanel({
               />
               <IconButton type="submit" label="Save domain" icon="check" />
             </form>
+            {/* Only a controller sets it, as the bridge sees all sent mail */}
             <form
               className="row"
               onSubmit={(e) => {
                 e.preventDefault()
+                if (!isController) return
                 run('Saving…', async () => {
                   await backend.admin_set_bridge(
                     Principal.fromText(bridge.trim())
@@ -854,10 +861,19 @@ export function AdminPanel({
                 aria-label="Bridge"
                 placeholder="Sending bridge canister"
                 value={bridge}
+                readOnly={!isController}
                 onChange={(e) => setBridge(e.target.value)}
               />
-              <IconButton type="submit" label="Save bridge" icon="check" />
+              {isController && (
+                <IconButton type="submit" label="Save bridge" icon="check" />
+              )}
             </form>
+            {!isController && (
+              <p className="hint">
+                Only a controller of the canister can change the bridge that
+                sends the mail.
+              </p>
+            )}
           </>
         )}
       </fieldset>
