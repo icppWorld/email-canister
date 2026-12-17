@@ -625,6 +625,18 @@ test('a member is chosen by name from the people not in the mailbox yet', async 
   await page.getByLabel('New person’s ID').fill(one)
   await page.getByRole('button', { name: 'Add person' }).click()
   await expect(page.getByRole('alert')).toContainText('is in People already')
+  // Nor is a name given elsewhere, which this list does not show yet, replaced
+  const late = principalOf('da'.repeat(32))
+  backend('admin_set_name', `(principal "${late}", "Godwit")`)
+  await page.getByLabel('New person’s ID').fill(late)
+  await page.getByRole('button', { name: 'Add person' }).click()
+  await expect(page.getByRole('alert')).toContainText(`${late} is in People`)
+  expect(backend('admin_people')).toContain('"Godwit"')
+  // Nobody is the anonymous principal
+  await page.getByLabel('New person’s ID').fill('2vxsx-fae')
+  await page.getByRole('button', { name: 'Add person' }).click()
+  await expect(page.getByRole('alert')).toContainText('not signed in')
+  expect(backend('admin_people')).not.toContain('"2vxsx-fae"')
 
   // The first member of a new mailbox, told apart by the start of their ID
   const first = page.getByLabel('First member')
@@ -694,6 +706,9 @@ test('an admin is made and removed in People, each confirmed', async ({
   // They have the Admin page, beside their own mailbox, and take the role
   // away from themselves: they are back in that mailbox
   const theirs = await signedIn(browser, DUNLIN)
+  // A clock the test moves on, from the page's next load
+  await theirs.page.clock.install()
+  await theirs.page.reload()
   await expect(theirs.page.getByTestId('address')).toHaveText(
     `mudflat@${DOMAIN}`
   )
@@ -715,6 +730,17 @@ test('an admin is made and removed in People, each confirmed', async ({
     'true'
   )
   await expect(api.admin_list_entries()).rejects.toThrow('admins only')
+  // Given back, the role shows again at the next refresh, and takes them
+  // nowhere by itself
+  const again = `(principal "${id}")`
+  backend('admin_add_admin', again)
+  await theirs.page.clock.fastForward(31_000)
+  await expect(navButton(theirs.page, 'Admin')).toBeVisible()
+  await expect(navButton(theirs.page, 'Inbox')).toHaveAttribute(
+    'aria-current',
+    'true'
+  )
+  backend('admin_remove_admin', again)
   await theirs.context.close()
 })
 
@@ -726,6 +752,17 @@ test('an admin in no mailbox has the Admin page, until the role is gone', async 
   backend('admin_add_admin', role)
   const { context, page } = await signedIn(browser, seed)
   await expect(page.getByTestId('entry-alice')).toBeVisible()
+  // They stay on it once they are a member of one
+  await firstMemberById(page, principalOf(seed))
+  await page.getByLabel('Address').fill('zostera')
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(navButton(page, 'Inbox')).toBeVisible()
+  await expect(navButton(page, 'Admin')).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByTestId('entry-zostera')).toBeVisible()
+  backend(
+    'admin_remove_member',
+    `("zostera", principal "${principalOf(seed)}")`
+  )
   backend('admin_remove_admin', role)
   await page.reload()
   await expect(

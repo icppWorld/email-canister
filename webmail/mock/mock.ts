@@ -199,13 +199,22 @@ const withNames = (e: Entry): Entry => ({
 })
 
 const answers: Partial<Backend> = {
-  admin_people: async () => people,
+  // As the backend: whoever has a name, a role or a mailbox, and the caller
+  admin_people: async () =>
+    people.filter(
+      (p) =>
+        p.name.length > 0 ||
+        p.admin_role ||
+        p.is_controller ||
+        entries.some((e) => e.members.some(is(p.principal)))
+    ),
   admin_add_admin: async (who) => changePerson(who, { admin_role: true }),
   admin_remove_admin: async (who) => changePerson(who, { admin_role: false }),
   admin_set_name: async (who, name) =>
     changePerson(who, { name: name ? [name] : [] }),
   admin_list_entries: async () => entries.map(withNames),
   admin_create_mailbox: async ({ local, first_member: first }) => {
+    first.forEach((principal) => changePerson(principal, {}))
     entries = [
       ...entries,
       {
@@ -214,10 +223,12 @@ const answers: Partial<Backend> = {
       },
     ]
   },
-  admin_add_member: async (local, principal) =>
+  admin_add_member: async (local, principal) => {
+    changePerson(principal, {})
     changeEntry(local, (e) => ({
       members: [...e.members, { principal, name: [] }],
-    })),
+    }))
+  },
   admin_remove_member: async (local, principal) =>
     changeEntry(local, (e) => ({
       members: e.members.filter((m) => !is(principal)(m)),
@@ -226,6 +237,15 @@ const answers: Partial<Backend> = {
     changeEntry(local, () => ({ disabled })),
   admin_set_quota: async (local, quota) =>
     changeEntry(local, () => ({ quota_bytes: quota })),
+  admin_purge: async (local) => {
+    changeEntry(local, () => ({
+      vacant: true,
+      members: [],
+      message_count: 0n,
+      used_bytes: 0n,
+    }))
+    return { remaining: 0n }
+  },
   admin_retry_moves: async () => 0n,
   admin_check: async () => ({ result: 'ok', instructions: 0n }),
   admin_settings: async () => ({ domain: 'example.com', bridge: [] }),
@@ -243,6 +263,18 @@ const answers: Partial<Backend> = {
     quarantined_moves: 0n,
   }),
   admin_meeting_rooms: async () => rooms.deployment,
+  admin_meeting_room_put: async (room) => {
+    const id = room.id === 0n ? nextRoom++ : room.id
+    const others = rooms.deployment.filter((r) => r.id !== id)
+    rooms = { ...rooms, deployment: [...others, { ...room, id }] }
+    return id
+  },
+  admin_meeting_room_delete: async (id) => {
+    rooms = {
+      ...rooms,
+      deployment: rooms.deployment.filter((r) => r.id !== id),
+    }
+  },
   mail_me: async () => ({
     principal: me,
     name: [],

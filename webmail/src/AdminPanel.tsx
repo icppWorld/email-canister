@@ -332,8 +332,12 @@ export function AdminPanel({
     event.preventDefault()
     run('Saving…', async () => {
       const person = userId(newId)
-      // A name they have is changed in their own row, not by mistake here
-      if (people.some((p) => p.principal === person.toText()))
+      if (person.isAnonymous())
+        throw new Error('That is the User ID of everyone who is not signed in.')
+      // A name they have is changed in their own row, not by mistake here.
+      // The list shown may be old, or not loaded.
+      const stored = await backend.admin_people()
+      if (stored.some((p) => p.principal.toText() === person.toText()))
         throw new Error(`${person.toText()} is in People already.`)
       await backend.admin_set_name(person, newName.trim())
       setNewId('')
