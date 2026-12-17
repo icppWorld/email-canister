@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { errorText, type Mailbox, type Retention } from './api'
-import { useChange } from './Busy'
+import { ChangeForm } from './Busy'
 import { IconButton } from './Buttons'
 import { messages } from './format'
 import { Icon } from './Icon'
@@ -160,7 +160,7 @@ export function RetentionSettings({
   const [saved, setSaved] = useState<Retention | null>(null)
   const [draft, setDraft] = useState<Retention | null>(null)
   const [error, setError] = useState('')
-  const [busy, track] = useChange()
+  const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
 
   const load = useCallback(async () => {
@@ -183,6 +183,7 @@ export function RetentionSettings({
 
   const save = async () => {
     if (!draft) return
+    setBusy(true)
     try {
       await backend.mail_retention_set(draft)
       setSaved(draft)
@@ -191,6 +192,8 @@ export function RetentionSettings({
       setNote('Saved.')
     } catch (e) {
       setError(errorText(e))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -209,12 +212,7 @@ export function RetentionSettings({
         </p>
       )}
       {draft && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            track(save())
-          }}
-        >
+        <ChangeForm onSubmit={save}>
           <ul className="members">
             {BOXES.map(({ box, name, field, then }) => {
               const choices = CHOICES.includes(draft[field])
@@ -252,7 +250,6 @@ export function RetentionSettings({
               variant="primary"
               label="Save"
               icon="check"
-              busy={busy}
               disabled={!changed || busy}
             />
             {note && (
@@ -261,7 +258,7 @@ export function RetentionSettings({
               </p>
             )}
           </div>
-        </form>
+        </ChangeForm>
       )}
     </section>
   )

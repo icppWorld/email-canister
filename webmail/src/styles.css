@@ -678,7 +678,7 @@ button.star {
 button.star.on {
   color: var(--warning);
 }
-button.star.on .icon {
+button.star.on .icon:not(.spinner) {
   fill: currentColor;
 }
 .message {

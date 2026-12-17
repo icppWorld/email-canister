@@ -6,11 +6,13 @@
 // marking an opened message read, shows nothing.
 
 import {
+  createContext,
   useCallback,
   useEffect,
   useRef,
   useState,
   useSyncExternalStore,
+  type FormHTMLAttributes,
 } from 'react'
 
 // A change that ends before this shows nothing, and one that shows stays as
@@ -50,7 +52,8 @@ export function showOnPage<T>(change: T): T {
   return change
 }
 
-// At the end of a session, whose calls are no longer the page's
+// As a session ends, and as the next begins: the calls of the one before are
+// no longer the page's
 export function forgetChanges(): void {
   running.clear()
   changed()
@@ -117,6 +120,31 @@ export function useBusyClick<A extends unknown[]>(
       if (!changing) track(onClick?.(...args))
     },
   ]
+}
+
+// A form whose onSubmit returns the change it makes: its submit button shows
+// it, also when Enter in a field submitted it
+export const FormBusy = createContext(false)
+
+export function ChangeForm({
+  onSubmit,
+  ...props
+}: { onSubmit: () => unknown } & Omit<
+  FormHTMLAttributes<HTMLFormElement>,
+  'onSubmit'
+>) {
+  const [busy, track] = useChange()
+  return (
+    <FormBusy value={busy}>
+      <form
+        {...props}
+        onSubmit={(e) => {
+          e.preventDefault()
+          track(onSubmit())
+        }}
+      />
+    </FormBusy>
+  )
 }
 
 // Of an icon's size, so it takes the place of one and nothing moves: an open

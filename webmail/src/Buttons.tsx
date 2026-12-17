@@ -1,8 +1,13 @@
 // Buttons that look and read the same wherever they appear
 
-import type { ButtonHTMLAttributes, MouseEvent, Ref } from 'react'
+import {
+  useContext,
+  type ButtonHTMLAttributes,
+  type MouseEvent,
+  type Ref,
+} from 'react'
 
-import { Spinner, useBusyClick } from './Busy'
+import { FormBusy, Spinner, useBusyClick } from './Busy'
 import { Icon, type IconName } from './Icon'
 
 // A button that is only its icon: the label is its tooltip, and with `name`,
@@ -10,8 +15,9 @@ import { Icon, type IconName } from './Icon'
 // keeps the icon's own size, as in a list row. In a form it submits only
 // with type="submit": a plain button by default, so that an action such as
 // Delete never also saves. While the promise its onClick returns is under
-// way, a spinner takes the icon's place and another click does nothing; `busy`
-// shows the same for a form's button, which has no onClick.
+// way, a spinner takes the icon's place and another click does nothing. The
+// submit button of a ChangeForm shows the same for the form's change, and
+// `busy` for one that began elsewhere, as in a confirmation that closed.
 export function IconButton({
   label,
   name,
@@ -34,7 +40,8 @@ export function IconButton({
   ButtonHTMLAttributes<HTMLButtonElement>,
   'aria-label' | 'title' | 'children' | 'name' | 'onClick'
 >) {
-  const [shown, click] = useBusyClick(onClick, busy)
+  const submitting = useContext(FormBusy) && type === 'submit'
+  const [shown, click] = useBusyClick(onClick, busy || submitting)
   const kind = variant === 'bare' ? ['bare'] : ['icon-button', variant]
   return (
     <button

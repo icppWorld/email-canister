@@ -580,6 +580,8 @@ export function App() {
     }
     owner.current = who
     setEnded(false)
+    // A sign-in or sign-out before this one may still be under way
+    forgetChanges()
     setMe(reply)
     setBackend(api)
   }, [])

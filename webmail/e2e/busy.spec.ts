@@ -75,6 +75,8 @@ test('a button whose change is under way shows a spinner in place of its icon, t
   const refusing = await hold(page, 'mail_set_flags', { refuse: true })
   await unstar.click()
   await isBusy(unstar)
+  // The ring stays open: the star's own fill is not for it
+  await expect(unstar.locator('.spinner')).toHaveCSS('fill', 'none')
   refusing.release()
   await expect(page.getByRole('alert')).toBeVisible()
   await isIdle(unstar)

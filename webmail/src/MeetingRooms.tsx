@@ -7,7 +7,7 @@ import { useState } from 'react'
 
 import { type MeetingRoom } from './api'
 import { attempt } from './batch'
-import { useChange } from './Busy'
+import { ChangeForm } from './Busy'
 import { IconButton } from './Buttons'
 import {
   hasCode,
@@ -49,7 +49,6 @@ export function RoomEditor({
   const [link, setLink] = useState('')
   const [invite, setInvite] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [saving, track] = useChange()
   const [error, setError] = useState('')
 
   const start = (room: MeetingRoom) => {
@@ -125,13 +124,7 @@ export function RoomEditor({
         </ul>
       )}
       {editing ? (
-        <form
-          className="room-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            track(save())
-          }}
-        >
+        <ChangeForm className="room-form" onSubmit={save}>
           <label>
             Name
             <input
@@ -181,7 +174,6 @@ export function RoomEditor({
               variant="primary"
               label="Save room"
               icon="check"
-              busy={saving}
               disabled={busy}
             />
             <IconButton
@@ -194,7 +186,7 @@ export function RoomEditor({
               }}
             />
           </div>
-        </form>
+        </ChangeForm>
       ) : (
         rooms !== null &&
         rooms.length < MAX_ROOMS && (
