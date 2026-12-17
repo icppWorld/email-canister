@@ -718,10 +718,10 @@ test('an admin is made and removed in People, each confirmed', async ({
   await make.click()
   await expect.poll(() => shown.length).toBe(1)
   expect(shown[0]).toContain(`Make Dunlin (${id}) an admin?`)
+  expect(shown[0]).toContain('everything on this page but change the bridge')
   expect(shown[0]).toContain(
     'They can add anyone, themselves included, to any mailbox, and then read its mail.'
   )
-  expect(shown[0]).toContain('the bridge that sends the mail')
   await expect(role).toHaveText('—')
   expect((await api.mail_me()).is_admin).toBe(false)
   await make.click()
@@ -777,6 +777,15 @@ test('an admin in no mailbox has the Admin page, until the role is gone', async 
   backend('admin_add_admin', role)
   const { context, page } = await signedIn(browser, seed)
   await expect(page.getByTestId('entry-alice')).toBeVisible()
+  // They see the bridge, which only a controller changes
+  await expect(page.getByRole('button', { name: 'Save domain' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save bridge' })).toHaveCount(0)
+  const bridge = page.getByLabel('Bridge', { exact: true })
+  await expect(bridge).toHaveValue(env.stub)
+  await expect(bridge).not.toBeEditable()
+  await expect(
+    page.getByText('Only a controller of the canister')
+  ).toBeVisible()
   // They stay on it once they are a member of one
   await firstMemberById(page, principalOf(seed))
   await page.getByLabel('Address').fill('zostera')

@@ -78,6 +78,9 @@ ADMIN_CALLS = {
     "admin_meeting_room_put": '(record { id = 0 : nat64; name = "x"; link = "x" })',
     "admin_meeting_room_delete": "(1 : nat64)",
 }
+# What each answers whoever may not call it: the bridge is for controllers only
+REFUSAL = {method: "admins only" for method in ADMIN_CALLS}
+REFUSAL["admin_set_bridge"] = "controllers only"
 MAILBOX_CALLS = {
     "mail_list": "(record { folder = 0 : nat64; cursor = null; limit = 10 : nat64 })",
     "mail_get": "(1 : nat64)",
@@ -248,7 +251,7 @@ def test__every_admin_method_is_listed() -> None:
 @pytest.mark.parametrize("method", sorted(ADMIN_CALLS))
 @pytest.mark.parametrize("caller", [USER_A, "anonymous"])
 def test__admin_is_for_admins_only(method: str, caller: str) -> None:
-    assert "admins only" in call(method, ADMIN_CALLS[method], caller)
+    assert REFUSAL[method] in call(method, ADMIN_CALLS[method], caller)
 
 
 def test__an_admin_has_the_role_until_it_is_removed(users: Dict[str, str]) -> None:
@@ -272,13 +275,17 @@ def test__an_admin_has_the_role_until_it_is_removed(users: Dict[str, str]) -> No
         assert NO_MAILBOX in mail(
             "mail_list", "alice", MAILBOX_CALLS["mail_list"], USER_C
         )
+        # The bridge stays the controllers' to set, and is shown
+        settings = call("admin_settings")
+        assert REFUSAL["admin_set_bridge"] in call("admin_set_bridge", role, USER_C)
+        assert call("admin_settings", "()", USER_C) == settings
         # The SMTP methods stay the gateway's and the controllers'
         smuggled = request("From an admin", "<admin@sender.example>")
         assert "code = 530" in call("smtp_request", smuggled, USER_C)
     finally:
         call("admin_remove_admin", role)
     for method, argument in ADMIN_CALLS.items():
-        assert "admins only" in call(method, argument, USER_C), method
+        assert REFUSAL[method] in call(method, argument, USER_C), method
     assert "is_admin = false" in call("mail_me", "()", USER_C)
     purge("roles")
     call("admin_set_name", f'(principal "{users[USER_C]}", "")')

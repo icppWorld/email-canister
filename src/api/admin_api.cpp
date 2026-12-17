@@ -1,5 +1,5 @@
-// Admins only: who was given the role, and the controllers. These methods
-// never return message data.
+// Admins only: who was given the role, and the controllers. The bridge is set
+// by a controller only. These methods never return message data.
 
 #include <algorithm>
 #include <cctype>
@@ -48,9 +48,10 @@ void admin_set_domain() {
   ic_api.to_wire();
 }
 
+// Controllers only: the bridge sees all that is sent, from every mailbox
 void admin_set_bridge() {
   IC_API ic_api(CanisterUpdate{std::string(__func__)}, false);
-  require_admin(ic_api);
+  require_controller(ic_api);
   std::string bridge;
   ic_api.from_wire(CandidTypePrincipal{&bridge});
   if (!store::set_bridge(bridge)) IC_API::trap("could not store the bridge");

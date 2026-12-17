@@ -55,6 +55,12 @@ std::vector<AdminCall> admin_calls() {
   };
 }
 
+// What the method answers whoever may not call it. An admin who is no
+// controller may call every one but admin_set_bridge.
+std::string refusal(const AdminCall &c) {
+  return c.method == "admin_set_bridge" ? "controllers only" : "admins only";
+}
+
 // The record of `principal` in admin_people's reply
 std::string person(const std::string &people, const std::string &principal) {
   const size_t at = people.find("\"" + principal + "\"");
@@ -292,7 +298,7 @@ void test_admin(MockIC &mock_ic) {
                                const std::string &caller) {
     for (const AdminCall &c : admin_calls())
       traps(test + ": " + c.method, c.fn, c.method,
-            c.args.empty() ? "(1)" : c.args, caller, "admins only");
+            c.args.empty() ? "(1)" : c.args, caller, refusal(c));
   };
   refused_all("a member is no admin", USER_A); // with a name, and in mailboxes
   refused_all("the anonymous caller is no admin", ANONYMOUS);
@@ -321,9 +327,10 @@ void test_admin(MockIC &mock_ic) {
     expect(test, me, "is_controller = false");
     expect(test, person(CALL(test, admin_people, "()", CONTROLLER), USER_A),
            "admin_role = true");
-    // Every admin method, the role's own included
+    // Every admin method, the role's own included, but the bridge's
     std::string room;
     for (const AdminCall &c : admin_calls()) {
+      if (c.method == "admin_set_bridge") continue;
       call(test, c.fn, c.method, c.args.empty() ? "(" + room + ")" : c.args,
            USER_A);
       if (c.method == "admin_meeting_room_put")
@@ -334,6 +341,10 @@ void test_admin(MockIC &mock_ic) {
     TRAPS(test, mail_list, in("bob", list_args("1")), USER_A,
           "no such mailbox for this principal");
     TRAPS(test, dev_pause, "(true)", USER_A, "controllers only");
+    TRAPS(test, admin_set_bridge, "(principal \"" + USER_A + "\")", USER_A,
+          "controllers only");
+    expect(test, CALL(test, admin_settings, "()", USER_A),
+           "bridge = opt principal \"" + USER_C + "\"");
   }
   TRAPS("an admin is added once", admin_add_admin, a, CONTROLLER,
         "already an admin");

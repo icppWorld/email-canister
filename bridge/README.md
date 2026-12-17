@@ -32,7 +32,7 @@ email-canister sends mail through a small method, `relaySend`, in a Caffeine app
    };
    ```
    An app that declares its state through a migration instead declares `let relayResults : Map.Map<Text, RelayTypes.RelayStatus>;` and has its migration start it as `Map.empty()`. The bridge keeps its other records in the same map, so an update of the bridge never needs a change to the actor or a migration.
-6. Deploy the app, then tell the backend which canister the bridge is: `admin_set_bridge(principal "<the app's backend canister id>")`.
+6. Deploy the app, then tell the backend, as one of its controllers, which canister the bridge is: `admin_set_bridge(principal "<the app's backend canister id>")`.
 7. A Caffeine engine pays for the bridge's outcalls. Elsewhere, keep cycles on the app's backend canister: a request near 2 MB costs about 16 billion cycles on a 13-node subnet.
 
 ## Notes
