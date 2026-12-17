@@ -254,9 +254,7 @@ function timedTooltip({ start, end, fields }: Occurrence): string {
   const time =
     end > start ? `${timeText(start)} – ${timeText(end)}` : timeText(start)
   const title = titleText(fields).replace(/\s+/g, ' ')
-  return [title, time, invitationText(fields)]
-    .filter(Boolean)
-    .join('\n')
+  return [title, time, invitationText(fields)].filter(Boolean).join('\n')
 }
 
 function chipClass({ allDay, invitation }: EventFields): string {

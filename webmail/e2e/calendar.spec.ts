@@ -427,18 +427,18 @@ async function readable(event: Locator, part: string): Promise<boolean> {
 test('a short event shows its title in a week and a day', async ({
   browser,
 }) => {
-  // Another app's event, with a line break in its title
+  // Another app's event, at a local time, with a line break in its title
   const day = todayText()
   await putRaw(
     'two-lines',
     [
       'DTSTAMP:20260101T000000Z',
-      `DTSTART:${day.replaceAll('-', '')}T150000Z`,
-      `DTEND:${day.replaceAll('-', '')}T151500Z`,
+      `DTSTART:${day.replaceAll('-', '')}T150000`,
+      `DTEND:${day.replaceAll('-', '')}T151500`,
       'SUMMARY:Lunch\\nInvitation from lee@example.org\\, accepted.',
     ],
-    new Date(`${day}T15:00:00Z`),
-    new Date(`${day}T15:15:00Z`)
+    new Date(`${day}T15:00`),
+    new Date(`${day}T15:15`)
   )
   const { context, page } = await signedIn(browser, USER_A)
   await openCalendar(page)
