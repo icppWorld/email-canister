@@ -85,7 +85,7 @@ type MailboxInfo = record {
     uidvalidity : nat64;
 };
 // is_admin: may call the admin methods, as every controller may, and whoever
-// was given the admin role
+// was given the admin role. Only a controller may call admin_set_bridge.
 type Me = record {
     "principal" : principal;
     name : opt text;
@@ -288,6 +288,7 @@ service : () -> {
 
     // Admins only: the controllers, and whoever was given the admin role
     "admin_set_domain" : (text) -> ();
+    // Controllers only: the bridge sends the mail, and sees all that is sent
     "admin_set_bridge" : (principal) -> ();
     "admin_settings" : () -> (Settings) query;
     "admin_create_mailbox" : (NewMailbox) -> ();
@@ -299,9 +300,10 @@ service : () -> {
     // Who has a name, is a member of a mailbox or has the admin role, and the
     // caller. Another controller is listed only as one of these.
     "admin_people" : () -> (vec Person) query;
-    // Gives the admin role: every admin method, these two included. An admin
-    // can add anyone, themselves included, to any mailbox and then read its
-    // mail. Naming someone or adding them to a mailbox never gives it.
+    // Gives the admin role: every admin method, these two included, but
+    // admin_set_bridge. An admin can add anyone, themselves included, to any
+    // mailbox and then read its mail. Naming someone or adding them to a
+    // mailbox never gives it.
     "admin_add_admin" : (principal) -> ();
     // Takes the role away, from the next call on. It ends no membership, and
     // a controller stays an admin.

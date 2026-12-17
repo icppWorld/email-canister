@@ -718,6 +718,7 @@ test('an admin is made and removed in People, each confirmed', async ({
   await make.click()
   await expect.poll(() => shown.length).toBe(1)
   expect(shown[0]).toContain(`Make Dunlin (${id}) an admin?`)
+  expect(shown[0]).toContain('everything on this page but change the bridge')
   expect(shown[0]).toContain(
     'They can add anyone, themselves included, to any mailbox, and then read its mail.'
   )
