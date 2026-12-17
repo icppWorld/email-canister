@@ -2173,8 +2173,11 @@ test('a Delete while a Keep is under way, then Undo, keeps the mail again', asyn
   const keeping = await hold(page, 'mail_keep', { late: true })
   await page.getByRole('button', { name: 'Keep for ever', exact: true }).click()
   await keeping.seen
+  const moves = watch(page, 'mail_move')
   await rowAction(page, 'Hasty shearwater', 'Delete')
   // The move waits for it
+  await page.waitForTimeout(500)
+  expect(moves).toHaveLength(0)
   keeping.release()
   const note = page.getByTestId('toast')
   await expect(note).toHaveText(/moved to Trash/)

@@ -827,11 +827,16 @@ export function Inbox({
 
   // Kept for ever, or no longer: the list and the reader show it at once, but
   // for mail not parsed yet, which the canister skips
-  const keep = (uids: bigint[], kept: boolean) =>
-    change(
+  const keep = (uids: bigint[], kept: boolean) => {
+    // As of the click: it may be parsed by the time the reply lands
+    const now = listed()
+    const queued = new Set(
+      uids.filter((uid) => now.get(uid)?.state === MESSAGE_QUEUED)
+    )
+    return change(
       uids,
       'kept',
-      (m) => (m.state === MESSAGE_QUEUED ? m : keptAs(m, kept)),
+      (m) => (queued.has(m.uid) ? m : keptAs(m, kept)),
       async () => {
         const changed = new Set<bigint>()
         const { done, error } = await inBatches(uids, async (part) => {
@@ -842,7 +847,7 @@ export function Inbox({
         // It skips mail kept so already too, as by another member
         const asked = new Set(done)
         const apply = (m: Summary) =>
-          changed.has(m.uid) || (asked.has(m.uid) && m.state !== MESSAGE_QUEUED)
+          changed.has(m.uid) || (asked.has(m.uid) && !queued.has(m.uid))
             ? keptAs(m, kept)
             : m
         setItems((previous) => previous.map(apply))
@@ -850,6 +855,7 @@ export function Inbox({
         if (error) throw error
       }
     )
+  }
 
   // Takes messages that moved or were deleted off the list and the reader
   const drop = (uids: bigint[]) => {
