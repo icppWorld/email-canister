@@ -18,6 +18,7 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     principal: IDL.Principal,
     name: IDL.Opt(IDL.Text),
     is_controller: IDL.Bool,
+    is_admin: IDL.Bool,
     mailboxes: IDL.Vec(MailboxInfo),
   })
   const Background = IDL.Record({
@@ -144,6 +145,12 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
   const Member = IDL.Record({
     principal: IDL.Principal,
     name: IDL.Opt(IDL.Text),
+  })
+  const Person = IDL.Record({
+    principal: IDL.Principal,
+    name: IDL.Opt(IDL.Text),
+    is_controller: IDL.Bool,
+    admin_role: IDL.Bool,
   })
   const Entry = IDL.Record({
     local: IDL.Text,
@@ -321,6 +328,9 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     ),
     admin_remove_member: IDL.Func([IDL.Text, IDL.Principal], [], []),
     admin_set_name: IDL.Func([IDL.Principal, IDL.Text], [], []),
+    admin_people: IDL.Func([], [IDL.Vec(Person)], ['query']),
+    admin_add_admin: IDL.Func([IDL.Principal], [], []),
+    admin_remove_admin: IDL.Func([IDL.Principal], [], []),
     admin_set_disabled: IDL.Func([IDL.Text, IDL.Bool], [], []),
     admin_set_quota: IDL.Func([IDL.Text, IDL.Nat64], [], []),
     admin_purge: IDL.Func(

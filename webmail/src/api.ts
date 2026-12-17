@@ -29,6 +29,8 @@ export type Me = {
   principal: Principal
   name: [] | [string]
   is_controller: boolean
+  // May use the Admin page: a controller, or whoever has the admin role
+  is_admin: boolean
   mailboxes: MailboxInfo[]
 }
 
@@ -124,6 +126,8 @@ export type OutboxMessage = {
 }
 
 export type Member = { principal: Principal; name: [] | [string] }
+// admin_role: was given the admin role. A controller is an admin without it.
+export type Person = Member & { is_controller: boolean; admin_role: boolean }
 export type Entry = {
   local: string
   members: Member[]
@@ -385,6 +389,12 @@ export type Backend = Named<Mailbox> & {
   admin_remove_member(local: string, principal: Principal): Promise<void>
   // The name members see for a principal; '' removes it
   admin_set_name(principal: Principal, name: string): Promise<void>
+  // Who has a name, is a member of a mailbox or has the admin role, and the
+  // caller
+  admin_people(): Promise<Person[]>
+  // Gives the admin role, and takes it away from their next call on
+  admin_add_admin(principal: Principal): Promise<void>
+  admin_remove_admin(principal: Principal): Promise<void>
   admin_set_disabled(local: string, disabled: boolean): Promise<void>
   admin_set_quota(local: string, bytes: bigint): Promise<void>
   // remaining counts bytes

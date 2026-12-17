@@ -238,18 +238,22 @@ It prints `()`. The webmail then receives as usual, and refuses to send. When yo
 
 ### Make yourself the administrator
 
-The webmail shows its Admin page to the backend's controllers. Your `icp` identity is one, but the webmail knows you by your Internet Identity, which is another principal, so add that one too:
+The webmail shows its Admin page to admins: the backend's controllers, and whoever has the admin role. Your `icp` identity is a controller, but the webmail knows you by your Internet Identity, which is another principal, so give that one the role:
 
 1. Open `https://<webmail id>.icp0.io` and sign in with the Internet Identity you will administer with, a new one if need be. The page "Not activated yet" shows your ID and a button that copies it.
-2. Make that ID a controller of the backend:
+2. Make that ID an admin, as your `icp` identity:
 
    ```bash
-   icp canister settings update email-canister --add-controller <your ID> --environment ic
+   icp canister call email-canister admin_add_admin '(principal "<your ID>")' --environment ic
    ```
 
 3. Reload the webmail. The Admin page opens.
 
-This Internet Identity can now reinstall or delete the backend with all its mail, as your `icp` identity can. Guard it as well: set up a second way to sign in to it at [id.ai](https://id.ai), such as a passkey on another device, and use it only to administer. Make it a member of no mailbox: the sign-in that can delete the canister should not be the one that opens mail from anyone.
+This Internet Identity can now add anyone to any mailbox, itself included, and delete mailboxes with their mail. It cannot replace or delete the canister: only a controller can, as your `icp` identity is. Guard it as well: set up a second way to sign in to it at [id.ai](https://id.ai), such as a passkey on another device. It is safest used only to administer, as a member of no mailbox, so that the sign-in that opens mail from anyone is not the one that can change every mailbox.
+
+For another admin, have them sign in once and send you their ID. Under People in the Admin page, add them with a name if they are not listed, and use Make admin on their row. Any admin can do this, and can take the role away again, also from you. Your `icp` identity stays an admin whatever happens there, so it can always give the role back with the command above.
+
+A backend set up with release 1.0.0, which had no admin role, has your Internet Identity as a controller instead. That still works. To give it the role in its place, run the command above, and then `icp canister settings update email-canister --remove-controller <your ID> --environment ic`. Never remove your `icp` identity, which you need for every upgrade.
 
 ### Create the mailboxes
 
@@ -257,10 +261,10 @@ Each mailbox is created with its first member, by the ID that person's "Not acti
 
 1. Sign out of the webmail, in the account menu at the bottom of the navigation, and sign in with a second Internet Identity, the one you will read mail with. Internet Identity offers the identity used last: switch to the other one, or add it, instead of continuing. Give the two names you can tell apart.
 2. Copy the ID its "Not activated yet" page shows, and sign out.
-3. Sign in as the administrator again, and create the mailbox in the Admin page, under New mailbox: the part of the address before the @, and that ID.
+3. Sign in as the administrator again, and create the mailbox in the Admin page, under New mailbox: the part of the address before the @, and as its first member "Someone else, by User ID…", with that ID.
 4. Sign in with the second Internet Identity: the mailbox opens.
 
-Everyone else signs in once and sends you the ID their page shows. Add more members to a mailbox to share it; "How people get their mail" in the Admin page walks through both.
+Everyone else signs in once and sends you the ID their page shows. Add more members to a mailbox to share it, by name once they are under People; "How people get their mail" in the Admin page walks through both.
 
 **A new mailbox does not keep mail for ever.** Inbox mail moves to Trash after 30 days, and is deleted after 30 more. Sent and Spam mail is deleted after 30 days. Any member can change this for the mailbox at any time, under Retention in the webmail: each box keeps mail for a number of days, or for ever. Set it before real mail arrives, as deleted mail cannot be brought back. A member can also keep a single Inbox or Sent message for ever.
 

@@ -508,7 +508,9 @@ export function App() {
     () => (backend && local !== undefined ? mailbox(backend, local) : null),
     [backend, local]
   )
-  const current = box !== null ? view : 'admin'
+  // Who is no admin any more is back in their mailbox
+  const current: View =
+    box === null ? 'admin' : view === 'admin' && !me?.is_admin ? 'inbox' : view
   const [retention, setRetention] = useRetention(box ?? undefined)
   const download = useDownload(box, shown?.address ?? '', backend)
   // The dialog asked before a download, which names what it holds
@@ -748,7 +750,7 @@ export function App() {
     )
   }
 
-  if (!shown && !me.is_controller) {
+  if (!shown && !me.is_admin) {
     return <NotActivated me={me} onSignOut={signOut} />
   }
 
@@ -866,7 +868,7 @@ export function App() {
           ))}
         </>
       )}
-      {me.is_controller && (
+      {me.is_admin && (
         <button
           aria-current={current === 'admin'}
           onClick={() => setView('admin')}
@@ -929,7 +931,7 @@ export function App() {
                   )}
                 </li>
               ))}
-            {me.is_controller && (
+            {me.is_admin && (
               <li>
                 <IconButton
                   label="Admin"
@@ -1064,7 +1066,13 @@ export function App() {
             />
           </Suspense>
         )}
-        {current === 'admin' && <AdminPanel backend={backend} />}
+        {current === 'admin' && (
+          <AdminPanel
+            backend={backend}
+            me={principal}
+            onRoles={reloadMailboxes}
+          />
+        )}
       </div>
       {/* Compose floats at the bottom right, and gives way to a message
           being written, whose window or minimised bar is there, and to the

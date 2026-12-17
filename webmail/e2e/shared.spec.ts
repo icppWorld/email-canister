@@ -15,32 +15,33 @@ import {
   backend,
   bodyOf,
   callsTo,
+  chooseMailbox,
   compose,
   deliver,
   DOMAIN,
-  EXPORT,
   downloadCopy,
   downloadStatus,
   drawer,
   drawerButton,
   endSignIn,
+  EXPORT,
+  firstMemberById,
   FLAG_FLAGGED,
   FLAG_SEEN,
   freshBackend,
   hold,
   joinMailbox,
   joinTeam,
-  chooseMailbox,
   mailboxButton,
   mailboxMenu,
-  openMailboxMenu,
   openDrawer,
   openMail,
+  openMailboxMenu,
+  PHONE,
   phoneOpenMail,
   png,
   principalOf,
   refreshList,
-  PHONE,
   roleColour,
   send,
   signedIn,
@@ -221,10 +222,10 @@ test('a refusal in the Admin panel stays shown when its first load ends', async 
   const list = await hold(page, 'admin_list_entries')
   await page.reload()
   await list.seen
-  await page.getByLabel('User ID').fill('not-a-principal')
+  await firstMemberById(page, 'not-a-principal')
   await page.getByLabel('Address').fill('zed')
   await page.getByRole('button', { name: 'Create', exact: true }).click()
-  const refusal = page.getByRole('alert').getByText(/not-a-principal/)
+  const refusal = page.getByRole('alert').getByText(/not a whole User ID/)
   await expect(refusal).toBeVisible()
   list.release()
   await expect(page.getByTestId('entry-alice')).toBeVisible()

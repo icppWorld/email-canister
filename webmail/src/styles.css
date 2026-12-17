@@ -1195,6 +1195,16 @@ th {
   font-weight: 500;
   background: var(--surface-muted);
 }
+/* Every second row tinted with the text's colour, which shows in either theme
+   and any brand: one mailbox with all its members, or one person */
+tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--ink) 8%, var(--surface-raised));
+}
+.role {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .mono {
   font-family: var(--font-mono);
   font-size: 12px;
@@ -1445,7 +1455,11 @@ button.fab {
 .row.wrap {
   flex-wrap: wrap;
 }
-.row.wrap > input {
+.row.wrap + table {
+  margin-top: 10px;
+}
+.row.wrap > input,
+.row.wrap > select {
   flex: 1 1 180px;
   width: auto;
   min-width: 0;
@@ -1820,6 +1834,14 @@ dialog.export-dialog::backdrop {
 .export-body p {
   margin: 0 0 10px;
   overflow-wrap: anywhere;
+}
+/* Who to add to a mailbox (PersonPicker.tsx) */
+.person-form {
+  display: grid;
+  gap: 10px;
+}
+.person-form p {
+  margin: 0;
 }
 /* Swipe actions (SwipeSettings.tsx): a line for each side, the choices in
    one column */
