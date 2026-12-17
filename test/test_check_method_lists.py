@@ -1,5 +1,5 @@
-"""The tests list every method of the .did: tools/check_method_lists.py, which
-.githooks/pre-push runs.
+"""The tests list every method of the .did, and the test build's .did has each
+as it is: tools/check_method_lists.py, which .githooks/pre-push runs.
 
 $ pytest test/test_check_method_lists.py
 """
@@ -38,3 +38,37 @@ def test__a_method_missing_from_mailbox_calls_is_found(
     monkeypatch.setattr(check, "TEST_MAILBOX", lacking)
     assert check.main() == 1
     assert "MAILBOX_CALLS lacks mail_blocked" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "line, changed, name",
+    [
+        (
+            '"admin_settings" : () -> (Settings) query;',
+            '"admin_settings" : () -> (text) query;',
+            "admin_settings",
+        ),
+        ("  quota_bytes : opt nat64;", "  quota_bytes : nat64;", "type NewMailbox"),
+        ('"mail_me" :', '"mail_you" :', "mail_me"),
+    ],
+)
+def test__a_type_or_method_that_differs_in_the_test_build_is_found(
+    line: str, changed: str, name: str, tmp_path: Path
+) -> None:
+    check = load()
+    source = check.TEST_DID.read_text()
+    assert source.count(line) == 1
+    differing = tmp_path / "email-canister-test.did"
+    differing.write_text(source.replace(line, changed))
+    want, have = check.did_interface(check.DID), check.did_interface(differing)
+    assert check.differences(want, have) == 1
+    assert have.get(name) != want[name]
+
+
+def test__every_method_of_the_did_is_compared() -> None:
+    check = load()
+    compared = check.did_interface(check.DID)
+    assert check.did_methods(check.DID) <= set(compared)
+    assert len([name for name in compared if name.startswith("type ")]) == len(
+        [x for x in check.DID.read_text().splitlines() if x.startswith("type ")]
+    )

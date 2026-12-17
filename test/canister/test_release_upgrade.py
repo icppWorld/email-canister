@@ -311,7 +311,7 @@ def test__an_upgrade_from_a_production_release_keeps_the_mail_and_the_calendar(
     send_invitation(ics("before@sender.example", "Before"))
     (invited,) = [u for u in uids_in(invitations()) if u.startswith("invitation-")]
     assert "(true)" in mail("mail_cal_accept", "alice", f'("{invited}")', USER_A)
-    # Cancelled on the last release, which deletes it, and a repeat with a
+    # Cancelled on the old release, which deletes it, and a repeat with a
     # moved date
     send_invitation(ics("gone@sender.example", "Gone"))
     assert "SUMMARY:Gone" in invitations()
@@ -327,7 +327,7 @@ def test__an_upgrade_from_a_production_release_keeps_the_mail_and_the_calendar(
     assert not series & set(uids_in(all_events()))
     fulmar = uids(found(USER_A, "fulmar"))[0]
     mail("mail_move", "alice", f"(vec {{ {fulmar} : nat64 }}, 1 : nat64)", USER_A)
-    # A member's windows and keep, set on the last release
+    # A member's windows and keep, set on the old release
     razorbill = uids(found(USER_A, "razorbill"))[0]
     gannet = uids(found(USER_A, "gannet"))[0]
     mail("mail_retention_set", "alice", windows(7, 30, 30, 30), USER_A)
@@ -347,7 +347,7 @@ def test__an_upgrade_from_a_production_release_keeps_the_mail_and_the_calendar(
     put_with_guests(sequence=1)
     answer_from(reply())
     assert "PARTSTAT=ACCEPTED" in guest_line()
-    # A member's background, set on the last release
+    # A member's background, set on the old release
     assert (
         call(
             "mail_background_set",
@@ -357,9 +357,9 @@ def test__an_upgrade_from_a_production_release_keeps_the_mail_and_the_calendar(
         )
         == "()"
     )
-    # A member's theme, set on the last release
+    # A member's theme, set on the old release
     assert call("mail_theme_set", "(2 : nat64)", USER_A) == "()"
-    # A member's swipe actions, set on the last release
+    # A member's swipe actions, set on the old release
     assert (
         call(
             "mail_swipes_set",
@@ -370,7 +370,7 @@ def test__an_upgrade_from_a_production_release_keeps_the_mail_and_the_calendar(
     )
     swipes = call("mail_swipes", "()", USER_A)
     assert (number(swipes, "left"), number(swipes, "right")) == (2, 4)
-    # Meeting rooms, an OpenChat user id and a preset, set on the last release
+    # Meeting rooms, an OpenChat user id and a preset, set on the old release
     box = add_meeting_rooms()
     preset = f"(record {{ kind = 3 : nat64; room = {box} : nat64 }})"
     assert mail("mail_meeting_preset_set", "alice", preset, USER_A) == "()"
