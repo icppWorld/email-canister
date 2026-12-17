@@ -1017,6 +1017,8 @@ test('a sign-in answered after a sign-out does not bring the mailbox back', asyn
   await signIns.sent(2)
   await signIns.answer(2)
   await expect(address).toHaveText(`alice@${DOMAIN}`)
+  // The first, still waiting, does not show as a change under way here
+  await expect(page.getByTestId('busy-bar')).toHaveCount(0)
   await signOut(page)
 
   await signIns.answer(1)
