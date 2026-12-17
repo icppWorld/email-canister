@@ -44,9 +44,7 @@ def did_interface(did: Path) -> Dict[str, str]:
     text = re.sub(r"//.*", "", did.read_text())
     types, service = text.split("service :", 1)
     found = re.findall(r"^(type \w+) =(.*?);\s*(?=^type |\Z)", types, re.M | re.S)
-    found += re.findall(
-        r'^\s*"(\w+)"\s*:(.*?);\s*(?=^\s*"|^\})', service, re.M | re.S
-    )
+    found += re.findall(r'^\s*"(\w+)"\s*:(.*?);\s*(?=^\s*"|^\})', service, re.M | re.S)
     return {name: " ".join(body.split()) for name, body in found}
 
 
