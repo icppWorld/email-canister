@@ -162,12 +162,12 @@ export const argOf = (request: Request) =>
 
 // Holds the page's requests for `method` until release(). With `late`, each is
 // answered at once but its reply reaches the page only at release(), so it
-// holds what was stored before. `seen` resolves at the first one, once it is
-// answered when late.
+// holds what was stored before. With `refuse`, they fail at release(). `seen`
+// resolves at the first one, once it is answered when late.
 export async function hold(
   page: Page,
   method: string,
-  { late = false } = {}
+  { late = false, refuse = false } = {}
 ): Promise<{ seen: Promise<void>; release: () => void }> {
   let release = () => {}
   const released = new Promise<void>((resolve) => (release = resolve))
@@ -178,7 +178,7 @@ export async function hold(
     if (!late) {
       reached()
       await released
-      return route.continue()
+      return refuse ? route.abort() : route.continue()
     }
     // From the test, which cannot resolve the page's *.localhost name; the
     // path names the canister

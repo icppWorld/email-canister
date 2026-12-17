@@ -64,10 +64,8 @@ export function BackgroundDialog({
     setError('')
     setBusy(doing)
     try {
-      const change = work()
       // Closed before it ends, the page's bar shows it
-      track(change)
-      await change
+      await track(work())
     } catch (e) {
       setError(errorText(e))
     } finally {

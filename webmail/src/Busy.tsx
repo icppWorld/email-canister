@@ -18,9 +18,8 @@ import {
 const SHOW_MS = 80
 const HOLD_MS = 400
 
-// The changes under way, and those of them the bar shows
-const running = new Set<Promise<unknown>>()
-const onPage = new Set<Promise<unknown>>()
+// The changes under way, and whether the bar shows each
+const running = new Map<Promise<unknown>, boolean>()
 const listeners = new Set<() => void>()
 const changed = () => listeners.forEach((listener) => listener())
 const subscribe = (listener: () => void) => {
@@ -30,31 +29,30 @@ const subscribe = (listener: () => void) => {
   }
 }
 
-// Holds a promise in `set` until it ends, refused or not: a refusal is shown
-// by the caller
-function holdIn(set: Set<Promise<unknown>>, change: Promise<unknown>): void {
-  if (set.has(change)) return
-  set.add(change)
+// Counts a change as under way until it ends, refused or not: a refusal is
+// shown by the caller
+function add(change: Promise<unknown>, onBar: boolean): void {
+  const known = running.has(change)
+  running.set(change, onBar || running.get(change) === true)
   changed()
+  if (known) return
   const end = () => {
-    set.delete(change)
+    running.delete(change)
     changed()
   }
   change.then(end, end)
 }
 
-// Shows a change on the page's bar until it ends; anything but a promise is
-// no change
-export function showOnPage(change: unknown): void {
-  if (!(change instanceof Promise)) return
-  holdIn(running, change)
-  holdIn(onPage, change)
+// Shows a change on the page's bar until it ends, and returns it; anything but
+// a promise is no change
+export function showOnPage<T>(change: T): T {
+  if (change instanceof Promise) add(change, true)
+  return change
 }
 
 // At the end of a session, whose calls are no longer the page's
 export function forgetChanges(): void {
   running.clear()
-  onPage.clear()
   changed()
 }
 
@@ -77,8 +75,9 @@ export function useSteady(busy: boolean): boolean {
 }
 
 // Whether a change that this component started and shows is under way, and
-// the way to hand it one. If the component goes first, the bar takes over.
-export function useChange(): [boolean, (change: unknown) => void] {
+// the way to hand it one, which returns it. If the component goes first, the
+// bar takes over.
+export function useChange(): [boolean, <T>(change: T) => T] {
   const [busy, setBusy] = useState(false)
   const own = useRef(new Set<Promise<unknown>>())
   useEffect(() => {
@@ -89,9 +88,9 @@ export function useChange(): [boolean, (change: unknown) => void] {
         if (running.has(change)) showOnPage(change)
       })
   }, [])
-  const track = useCallback((change: unknown) => {
-    if (!(change instanceof Promise)) return
-    holdIn(running, change)
+  const track = useCallback(<T,>(change: T): T => {
+    if (!(change instanceof Promise)) return change
+    add(change, false)
     own.current.add(change)
     setBusy(true)
     const end = () => {
@@ -99,6 +98,7 @@ export function useChange(): [boolean, (change: unknown) => void] {
       setBusy(own.current.size > 0)
     }
     change.then(end, end)
+    return change
   }, [])
   return [busy, track]
 }
@@ -146,7 +146,9 @@ export function Spinner() {
 
 // The bar, over the top edge of the page
 export function BusyBar() {
-  const busy = useSyncExternalStore(subscribe, () => onPage.size > 0)
+  const busy = useSyncExternalStore(subscribe, () =>
+    [...running.values()].includes(true)
+  )
   return useSteady(busy) ? (
     <div className="busy-bar" data-testid="busy-bar" aria-hidden="true" />
   ) : null

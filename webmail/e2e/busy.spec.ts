@@ -4,7 +4,6 @@
 
 import { expect, type Locator, type Page, test } from '@playwright/test'
 import {
-  callsTo,
   compose,
   deliver,
   endSignIn,
@@ -38,18 +37,6 @@ const isBusy = (button: Locator) =>
 const isIdle = (button: Locator) =>
   expect(button).not.toHaveAttribute('aria-busy')
 
-// Fails the page's calls of `method`, each held until release()
-async function refuse(page: Page, method: string): Promise<() => void> {
-  let release = () => {}
-  const released = new Promise<void>((resolve) => (release = resolve))
-  await page.route('**/api/*/canister/*/*', async (route) => {
-    if (!callsTo(route.request(), method)) return route.fallback()
-    await released
-    await route.abort()
-  })
-  return release
-}
-
 test('a button whose change is under way shows a spinner in place of its icon, takes no second click, and is itself again once the change is made or refused', async ({
   browser,
 }) => {
@@ -81,10 +68,10 @@ test('a button whose change is under way shows a spinner in place of its icon, t
   expect(calls).toHaveLength(1)
 
   // Refused: the error shows, and the button can be tried again
-  const release = await refuse(page, 'mail_set_flags')
+  const refusing = await hold(page, 'mail_set_flags', { refuse: true })
   await unstar.click()
   await isBusy(unstar)
-  release()
+  refusing.release()
   await expect(page.getByRole('alert')).toBeVisible()
   await isIdle(unstar)
   await expect(unstar.locator('.spinner')).toHaveCount(0)
@@ -152,10 +139,10 @@ test('a change whose button is gone, as Undo, a menu item or a swipe, shows on a
   await expect(bar(page)).toHaveCount(0)
 
   // Refused, it ends too
-  const release = await refuse(page, 'mail_move')
+  const refusing = await hold(page, 'mail_move', { refuse: true })
   await swipeRow(page, 'Busy bustard', -0.6)
   await expect(bar(page)).toBeVisible()
-  release()
+  refusing.release()
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(bar(page)).toHaveCount(0)
   await context.close()

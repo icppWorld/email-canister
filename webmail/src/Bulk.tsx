@@ -339,17 +339,9 @@ export function MenuAction({
   action: BulkAction
   disabled?: boolean
 }) {
-  const [busy, click] = useBusyClick(() => {
-    const change = action.run()
-    showOnPage(change)
-    return change
-  })
+  const [busy, click] = useBusyClick(() => showOnPage(action.run()))
   return (
-    <button
-      disabled={disabled}
-      aria-busy={busy || undefined}
-      onClick={() => click()}
-    >
+    <button disabled={disabled} aria-busy={busy || undefined} onClick={click}>
       {busy ? <Spinner /> : <Icon name={action.icon} />}
       {action.label}
     </button>

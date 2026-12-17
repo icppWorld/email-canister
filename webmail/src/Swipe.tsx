@@ -108,11 +108,7 @@ export function SwipeRow({
       return
     }
     // The row springs back or closes, so the page's bar shows it under way
-    const run = () => {
-      const change = action.run()
-      showOnPage(change)
-      return change
-    }
+    const run = () => showOnPage(action.run())
     if (!action.leaves) {
       reset()
       await run()
