@@ -15,6 +15,7 @@ import {
   messageRow,
   navItem,
   openMail,
+  principalOf,
   accountItem,
   reader,
   rowAction,
@@ -25,6 +26,7 @@ import {
   swipeRow,
   undo,
   USER_A,
+  USER_D,
   waitDrained,
   watch,
 } from './support'
@@ -236,7 +238,8 @@ test('on the Admin page the button of each action is busy until it ends, also th
   const adding = await hold(page, 'admin_add_member')
   await entry.getByRole('button', { name: 'Add member' }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('Person').selectOption({ index: 1 })
+  await dialog.getByLabel('Person').selectOption('other')
+  await dialog.getByLabel('User ID').fill(principalOf(USER_D))
   await dialog.getByRole('button', { name: 'Give access' }).click()
   await expect(bar(page)).toBeVisible()
   adding.release()
@@ -278,6 +281,8 @@ test('in the calendar the button of a change is busy, also once its confirmation
   await isIdle(button('Save'))
   deleting.release()
   await expect(dialog).toHaveCount(0)
+  // Longer than the bar takes to show
+  await page.waitForTimeout(500)
   await expect(bar(page)).toHaveCount(0)
 
   // The private link: the button that asked shows it, not the bar behind
@@ -286,6 +291,7 @@ test('in the calendar the button of a change is busy, also once its confirmation
   await button('Create link').click()
   await button('Create the link').click()
   await isBusy(button('Create link'))
+  await page.waitForTimeout(500)
   await expect(bar(page)).toHaveCount(0)
   linking.release()
   await expect(dialog.getByLabel('Private link')).toBeVisible()
