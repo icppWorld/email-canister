@@ -213,12 +213,20 @@ const answers: Partial<Backend> = {
   admin_set_name: async (who, name) =>
     changePerson(who, { name: name ? [name] : [] }),
   admin_list_entries: async () => entries.map(withNames),
-  admin_create_mailbox: async ({ local, first_member: first }) => {
+  admin_create_mailbox: async ({
+    local,
+    quota_bytes: quota,
+    first_member: first,
+  }) => {
+    if (entries.some((e) => e.local === local && !e.vacant))
+      throw new Error(`${local} already exists.`)
     first.forEach((principal) => changePerson(principal, {}))
+    const created = entry(local, [], 0n)
     entries = [
-      ...entries,
+      ...entries.filter((e) => e.local !== local),
       {
-        ...entry(local, [], 0n),
+        ...created,
+        quota_bytes: quota[0] ?? created.quota_bytes,
         members: first.map((principal) => ({ principal, name: [] })),
       },
     ]
