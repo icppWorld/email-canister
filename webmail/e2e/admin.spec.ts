@@ -273,10 +273,13 @@ test('the Admin panel makes a shared mailbox, names its members and removes one'
 
   // A saved name stays shown while the list reloads, so a second Save
   // cannot write the old one back
-  const reload = await hold(page, 'admin_list_entries')
+  const reloads = [
+    await hold(page, 'admin_list_entries'),
+    await hold(page, 'admin_people'),
+  ]
   await person.getByLabel('Name', { exact: true }).fill('Petrel Q')
   await person.getByRole('button', { name: 'Save name' }).click()
-  await reload.seen
+  await Promise.all(reloads.map((reload) => reload.seen))
   await expect(person.getByRole('button', { name: 'Save name' })).toBeEnabled()
   await expect(person.getByLabel('Name', { exact: true })).toHaveValue(
     'Petrel Q'
@@ -284,7 +287,7 @@ test('the Admin panel makes a shared mailbox, names its members and removes one'
   // and the reload shows the name stored, even one set meanwhile elsewhere
   backend('admin_set_name', `(principal "${petrel}", "Petrel R")`)
   backend('admin_set_name', `(principal "${shag}", "Petrel R")`)
-  reload.release()
+  for (const reload of reloads) reload.release()
   await expect(person.getByLabel('Name', { exact: true })).toHaveValue(
     'Petrel R'
   )
