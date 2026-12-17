@@ -237,6 +237,9 @@ export function SelectionBar({
   const ticked = ticks.ticked.length
   const none = ticked === 0
   const inBar = usePhone() ? 2 : actions.length
+  // Buttons of their own for each set of messages ticked: one whose change is
+  // under way for others takes the click for these
+  const keyOf = (action: BulkAction) => `${action.label} ${ticks.ticked}`
   return (
     <AppBar
       ref={ref}
@@ -246,7 +249,7 @@ export function SelectionBar({
     >
       {actions.slice(0, inBar).map((action) => (
         <IconButton
-          key={action.label}
+          key={keyOf(action)}
           variant={action.danger ? 'danger' : undefined}
           label={action.label}
           icon={action.icon}
@@ -260,7 +263,7 @@ export function SelectionBar({
           disabled={ticks.total === 0 || ticked === ticks.total}
         />
         {actions.slice(inBar).map((action) => (
-          <MenuAction key={action.label} action={action} disabled={none} />
+          <MenuAction key={keyOf(action)} action={action} disabled={none} />
         ))}
       </Menu>
     </AppBar>

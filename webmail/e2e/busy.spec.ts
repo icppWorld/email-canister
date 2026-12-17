@@ -158,6 +158,38 @@ test('a change whose button is gone, as Undo, a menu item or a swipe, shows on a
   await context.close()
 })
 
+test('while a change of ticked messages is under way, the same one is taken for others', async ({
+  browser,
+}) => {
+  for (const n of [1, 2])
+    deliver({ subject: `Busy brant ${n}`, body: '<p>A brant.</p>' })
+  await waitDrained()
+  const { context, page } = await signedIn(browser, USER_A)
+  await searchShows(page, 'brant', 'Busy brant', 2)
+  const calls = watch(page, 'mail_set_flags')
+  const marking = await hold(page, 'mail_set_flags')
+  const markRead = page
+    .getByRole('toolbar', { name: 'Selected messages' })
+    .getByRole('button', { name: 'Mark read' })
+  const box = (n: number) => page.getByLabel(`Select Busy brant ${n}`)
+  await box(1).check()
+  await markRead.click()
+  await isBusy(markRead)
+  await box(1).uncheck()
+  await box(2).check()
+  await isIdle(markRead)
+  // The first has lost its button
+  await expect(bar(page)).toBeVisible()
+  await markRead.click()
+  await isBusy(markRead)
+  await expect.poll(() => calls.length).toBe(2)
+  marking.release()
+  await expect(page.locator('button.message.unread')).toHaveCount(0)
+  await isIdle(markRead)
+  await expect(bar(page)).toHaveCount(0)
+  await context.close()
+})
+
 test('Send is busy while a message goes out, and once its window closes the bar shows it', async ({
   browser,
 }) => {

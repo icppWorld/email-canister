@@ -522,7 +522,14 @@ export function Calendar({
           <p className="error" role="alert">
             {error}
           </p>
-          <IconButton label="Try again" icon="refresh" onClick={load} />
+          <IconButton
+            label="Try again"
+            icon="refresh"
+            // A read, not a change: it shows nothing under way
+            onClick={() => {
+              load()
+            }}
+          />
         </div>
       )}
       {cut && (
