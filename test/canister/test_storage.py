@@ -277,9 +277,10 @@ def upgrade(identity: str, accept_breaking: bool = True) -> str:
     accept_breaking, icp refuses a Candid interface that breaks a caller of the
     installed one, and an upgrade for which it skipped that check is an error"""
     icp("canister", "stop", CANISTER_NAME, identity=identity)
-    yes = ["--yes"] if accept_breaking else []
+    # icp says only in its debug output that it skipped the check
+    check = ["--yes"] if accept_breaking else ["--debug"]
     done = run_icp(
-        "deploy", CANISTER_NAME, "--mode", "upgrade", *yes, identity=identity
+        "deploy", CANISTER_NAME, "--mode", "upgrade", *check, identity=identity
     )
     icp("canister", "start", CANISTER_NAME, identity=identity)
     output = done.stdout + done.stderr
