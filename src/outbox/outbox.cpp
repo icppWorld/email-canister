@@ -147,7 +147,7 @@ IC_Async outbox_pump_async() {
   // unbounded_wait: a subnet short of memory for best-effort messages drops
   // the largest first, so a large bounded call is the more likely to end in
   // SysUnknown, with no way to know whether it ran. The bridge is the
-  // domain's own app, set by the admin, so it is trusted. The claim is
+  // domain's own app, set by a controller, so it is trusted. The claim is
   // committed here: from now on the message counts as possibly sent.
   store::Outcome outcome = store::Outcome::Retry;
   std::string detail;
