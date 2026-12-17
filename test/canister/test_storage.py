@@ -272,14 +272,20 @@ def test__a_failing_move_is_quarantined_and_can_be_retried() -> None:
     assert len(search("quokka")) == 1
 
 
-def upgrade(identity: str) -> str:
-    """Returns the error of a failed upgrade, or an empty string"""
+def upgrade(identity: str, accept_breaking: bool = True) -> str:
+    """Returns the error of a failed upgrade, or an empty string. Without
+    accept_breaking, icp refuses a Candid interface that breaks a caller of the
+    installed one, and an upgrade for which it skipped that check is an error"""
     icp("canister", "stop", CANISTER_NAME, identity=identity)
+    # icp says only in its debug output that it skipped the check
+    check = ["--yes"] if accept_breaking else ["--debug"]
     done = run_icp(
-        "deploy", CANISTER_NAME, "--mode", "upgrade", "--yes", identity=identity
+        "deploy", CANISTER_NAME, "--mode", "upgrade", *check, identity=identity
     )
     icp("canister", "start", CANISTER_NAME, identity=identity)
-    return done.stdout + done.stderr if done.returncode else ""
+    output = done.stdout + done.stderr
+    unchecked = not accept_breaking and "check skipped" in output
+    return output if done.returncode or unchecked else ""
 
 
 def test__an_upgrade_keeps_the_mail_and_picks_up_the_backlog(identity: str) -> None:
