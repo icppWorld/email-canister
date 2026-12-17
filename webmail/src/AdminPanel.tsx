@@ -549,7 +549,7 @@ export function AdminPanel({
             <li>
               <strong>Another admin:</strong> under <em>People</em>, use{' '}
               <em>Make admin</em> on their row. An admin can do everything on
-              this page.
+              this page but change the bridge, which takes a controller.
             </li>
           </ul>
         </details>
