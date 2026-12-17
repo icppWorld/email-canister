@@ -122,7 +122,7 @@ export function AdminPanel({
 }: {
   backend: Backend
   me: string // who is signed in
-  onChanged: () => Promise<void> // after any action, which may change what they may see
+  onChanged: () => void // after any action, which may change what they may see
 }) {
   const [entries, setEntries] = useState<Entry[]>([])
   const [stored, setStored] = useState<StoredPerson[]>([])
@@ -253,12 +253,18 @@ export function AdminPanel({
       setBusy('')
       // Also after a refusal: the action may have changed something first.
       // The controls do not wait for it, so a reload that hangs holds nothing.
-      // What they may see comes first: an admin no more has no list to read.
-      onChanged().then(load)
+      onChanged()
+      load()
     }
   }
 
   const people = useMemo(() => peopleOf(stored, entries), [stored, entries])
+
+  // Who can no longer be chosen is not picked again if their name comes back
+  useEffect(() => {
+    if (first.id !== '' && pickedId(first, people) === '')
+      setFirst((now) => (now.other ? now : NOBODY))
+  }, [first, people])
 
   const addressOf = (local: string) => {
     const saved = settings?.domain

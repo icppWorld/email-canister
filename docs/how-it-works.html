@@ -547,7 +547,7 @@ td.num { font-variant-numeric: tabular-nums; font-family: var(--font-mono); font
       <div class="prose">
         <ul>
           <li>A mailbox can have up to 100 members, all equal, and a person can be a member of several mailboxes. They share its read state, and the reader shows who opened each message.</li>
-          <li>Access is granted only by naming it. Creating a mailbox never adds anyone to an existing one, and Add member names the mailbox and asks for confirmation. An admin can add anyone, their own principal included, so choose admins as carefully as whoever runs your mail server.</li>
+          <li>Access is granted only by naming it. Creating a mailbox never adds anyone to an existing one, and Add member names the mailbox and asks for confirmation. An admin can add anyone, their own principal included, and chooses the bridge that sends the mail, which sees all that is sent, so choose admins as carefully as whoever runs your mail server.</li>
           <li>The controllers are admins, and any admin can give someone else the admin role, or take it away, in the Admin page. Each is confirmed with the person's name, and takes effect at their next call. An admin who is no controller cannot replace the code or delete the canister, and no admin can shut a controller out.</li>
           <li>Onboarding: the user signs in and sees a "not activated" screen with their principal; an admin creates a mailbox with them as its first member, or adds them to an existing one; the next load shows their mailboxes.</li>
           <li>The relay bridge accepts <code>relaySend</code> only from your backend's principal, set as one constant in the bridge code. Until it is set, every call is refused.</li>

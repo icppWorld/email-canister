@@ -656,18 +656,20 @@ test('a member is chosen by name from the people not in the mailbox yet', async 
   await expect(row.getByTitle(two, { exact: true })).toHaveCount(0)
   await expect(first).toHaveValue('')
 
-  // Who was picked and lost their name since is no longer picked
+  // Who was picked and lost their name since is no longer picked, nor again
+  // once the name is back
   await first.selectOption(short(one))
   await person.getByLabel('Name', { exact: true }).fill('')
   await person.getByRole('button', { name: 'Save name' }).click()
+  await expect(first).toHaveValue('')
+  await person.getByLabel('Name', { exact: true }).fill('Dunlin')
+  await person.getByRole('button', { name: 'Save name' }).click()
+  await expect(first.getByRole('option', { name: short(one) })).toHaveCount(1)
   await expect(first).toHaveValue('')
   await page.getByLabel('Address').fill('saltpan')
   await page.getByRole('button', { name: 'Create', exact: true }).click()
   const saltpan = page.getByTestId('entry-saltpan')
   await expect(saltpan.getByRole('cell').nth(1)).toHaveText('—')
-  await person.getByLabel('Name', { exact: true }).fill('Dunlin')
-  await person.getByRole('button', { name: 'Save name' }).click()
-  await expect(first.getByRole('option', { name: short(one) })).toHaveCount(1)
 
   // The dialog leaves the member out, starts on the list and adds nobody
   // until someone is chosen and confirmed
@@ -735,16 +737,10 @@ test('an admin is made and removed in People, each confirmed', async ({
   await navButton(theirs.page, 'Admin').click()
   await expect(theirs.page.getByTestId('entry-alice')).toBeVisible()
   const asked = answer(theirs.page, true)
-  // Their own refresh comes first, or the list's refusal would show as an error
-  const lists = watch(theirs.page, 'admin_list_entries')
-  const refresh = await hold(theirs.page, 'mail_me')
   await theirs.page
     .getByTestId(`person-${id}`)
     .getByRole('button', { name: 'Remove admin role' })
     .click()
-  await refresh.seen
-  expect(lists).toHaveLength(0)
-  refresh.release()
   await expect(
     theirs.page.getByRole('heading', { name: 'Administration' })
   ).toHaveCount(0)

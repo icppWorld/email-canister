@@ -249,7 +249,7 @@ The webmail shows its Admin page to admins: the backend's controllers, and whoev
 
 3. Reload the webmail. The Admin page opens.
 
-This Internet Identity can now add anyone to any mailbox, itself included, and delete mailboxes with their mail. It cannot replace or delete the canister: only a controller can, as your `icp` identity is. Guard it as well: set up a second way to sign in to it at [id.ai](https://id.ai), such as a passkey on another device. It is safest used only to administer, as a member of no mailbox, so that the sign-in that opens mail from anyone is not the one that can change every mailbox.
+This Internet Identity can now add anyone to any mailbox, itself included, delete mailboxes with their mail, and choose the bridge that sends the mail, which sees all that is sent. It cannot replace or delete the canister: only a controller can, as your `icp` identity is. Guard it as well: set up a second way to sign in to it at [id.ai](https://id.ai), such as a passkey on another device. It is safest used only to administer, as a member of no mailbox, so that the sign-in that opens mail from anyone is not the one that can change every mailbox.
 
 For another admin, have them sign in once and send you their ID. Under People in the Admin page, add them with a name if they are not listed, and use Make admin on their row. Any admin can do this, and can take the role away again, also from you. Your `icp` identity stays an admin whatever happens there, so it can always give the role back with the command above.
 
