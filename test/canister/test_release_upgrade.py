@@ -9,13 +9,14 @@ gains a calendar, and a member can set a background, a theme, swipe
 actions and meeting rooms.
 
 From v1.0.0, for as long as 1.x lasts, and from the last final release with a
-backend of its own, which is v1.0.0 too for now: an upgrade within 1.x keeps all
-mail, also when it skips releases, and its Candid interface breaks no caller, as
-icp checks. The mailbox files are at this build's schema, 11, already, and
-control.db goes from version 8 to this build's, 9, which adds the admin role:
-the controllers are admins as before, nobody else is, and it can be given. The
-release cannot take that control.db back: its upgrade is refused, and this build
-goes on with the mail. The mail, the calendar and its secret address stay, and
+backend of its own, v1.1.0: an upgrade within 1.x keeps all mail, also when it
+skips releases, and its Candid interface breaks no caller, as icp checks. The
+mailbox files are at this build's schema, 11, already, and so is v1.1.0's
+control.db, at version 9: whoever was given the admin role there keeps it.
+v1.0.0's goes from version 8 to 9, which adds that role: the controllers are
+admins as before, nobody else is, and it can be given. v1.0.0 cannot take that
+control.db back: its upgrade is refused, and this build goes on with the mail.
+The mail, the calendar and its secret address stay, and
 so do an accepted invitation and the organizer an answer goes to, which its
 sender's update still finds, a cancelled invitation's event, which stays
 deleted, a guest's answer, which an answer to a later version follows, a member's
@@ -81,6 +82,7 @@ from .test_invitation import events as all_events
 from .test_invitation import send as send_invitation
 from .test_mailbox import (
     USER_A,
+    USER_B,
     found,
     page,
     principal_of,
@@ -104,7 +106,10 @@ FIRST_PRODUCTION_RELEASE = (
 )
 # The last final release with a backend of its own, moved to each such
 # release once it is published
-LAST_RELEASE = FIRST_PRODUCTION_RELEASE
+LAST_RELEASE = (
+    "v1.1.0",
+    "982254a0a440510fa4a1b4d9fc0bd51768367b9eff065ba4e963863479cbf78e",
+)
 REPO = "onicai/email-canister"
 
 GROUP = "https://oc.app/group/ryjl3-tyaaa-aaaaa-aaaba-cai"
@@ -135,13 +140,16 @@ def check_meeting_rooms() -> None:
     add_meeting_rooms()
 
 
-def check_admins() -> None:
-    """control.db's version 9: nobody has the admin role after the upgrade, a
-    member is no admin, and the role can be given and taken"""
+def check_admins(given: bool = False) -> None:
+    """control.db's version 9: after the upgrade USER_B has the admin role if it
+    was `given` before, and nobody else has it, a member is no admin, and the
+    role can be given and taken"""
     assert "is_admin = true" in call("mail_me")
+    assert ("is_admin = true" in call("mail_me", "()", USER_B)) == given
     assert "is_admin = false" in call("mail_me", "()", USER_A)
     people = call("admin_people")
-    assert principal_of(USER_A) in people and "admin_role = true" not in people
+    assert principal_of(USER_A) in people
+    assert people.count("admin_role = true") == given
     role = f'(principal "{principal_of(USER_A)}")'
     assert call("admin_add_admin", role) == "()"
     assert "is_admin = true" in call("mail_me", "()", USER_A)
@@ -394,6 +402,12 @@ def test__an_upgrade_from_a_production_release_keeps_the_mail_and_the_calendar(
     preset = f"(record {{ kind = 3 : nat64; room = {box} : nat64 }})"
     assert mail("mail_meeting_preset_set", "alice", preset, USER_A) == "()"
 
+    # The admin role, given on the old release, if that has it
+    has_role = "is_admin" in call("mail_me")
+    if has_role:
+        role = f'(principal "{principal_of(USER_B)}")'
+        assert call("admin_add_admin", role) == "()"
+
     assert upgrade(identity, accept_breaking=False) == ""
     wait_until(lambda: not busy(), "alice's mailbox")
     assert "Kept razorbill" in page(USER_A)
@@ -489,10 +503,12 @@ def test__an_upgrade_from_a_production_release_keeps_the_mail_and_the_calendar(
     token = re.search(r'"([0-9a-f]{32})"', address)
     assert token and token.group(1) in mail("mail_cal_feed", "alice", "()", USER_A)
     assert 'result = "ok"' in call("admin_check", '("alice", null)')
-    check_admins()
+    check_admins(given=has_role)
+    if has_role:
+        return
 
-    # Back to the release: refused, as it does not know control.db's version 9,
-    # and this build goes on with the mail
+    # Back to v1.0.0: refused, as it does not know control.db's version 9, and
+    # this build goes on with the mail
     refused = run_icp(
         "canister",
         "install",
