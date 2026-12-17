@@ -35,6 +35,7 @@ import {
   shown,
 } from './format'
 import { Icon, type IconName } from './Icon'
+import { useInstant, useListRefusal, useRefusal } from './Instant'
 import { MessageBody } from './MessageBody'
 import { ExpiryMark, RetentionLine } from './Retention'
 import {
@@ -90,6 +91,7 @@ type Action = {
   label: string
   icon: IconName
   danger?: true // it cannot be undone
+  instant?: true // it shows at once, so its button shows no change under way
   // read: the reader's copy of the message, newer than the list's
   run: (uids: bigint[], read?: Summary | null) => Promise<unknown>
 }
@@ -100,6 +102,7 @@ type MoreAction = {
   label: string
   icon: IconName
   needs?: 'sender' | 'mark'
+  instant?: true // as an Action's
   run: (sender: string) => Promise<unknown>
 }
 
@@ -137,6 +140,17 @@ async function moveAll(
   const gone = done.length - moved.length - deleted
   return { done, result: { moved, deleted, gone, unkept }, error }
 }
+
+// A message with flags set and cleared, and one kept for ever or no longer
+const flaggedAs = (m: Summary, set: bigint, clear: bigint): Summary => ({
+  ...m,
+  flags: (m.flags | set) & ~clear,
+})
+const keptAs = (m: Summary, kept: boolean): Summary => ({
+  ...m,
+  kept,
+  expires_ns: kept ? [] : m.expires_ns,
+})
 
 // The flags that star a message, or take its star off
 const starring = (flags: bigint): [bigint, bigint] =>
@@ -280,6 +294,7 @@ function Reader({
   principal,
   shared,
   summary,
+  storedFlags,
   touched,
   actions,
   onSpam,
@@ -289,14 +304,15 @@ function Reader({
   more,
   onReply,
   onFlags,
-  onCounts,
+  onSeen,
+  onRefused,
   onBack,
 }: {
   backend: Mailbox
   principal: string // the reader's own
   shared: boolean // the mailbox has other members, or had
-  onCounts: () => void // the mailbox's unread count may have changed
   summary: Summary
+  storedFlags: bigint // its flags without the changes under way
   // The flags changed on this page since each message started loading, here
   // or in the list: its reply must not undo them
   touched: RefObject<Map<bigint, bigint>>
@@ -314,6 +330,8 @@ function Reader({
   // The flags set and cleared, applied to the latest state: another change
   // may have landed while this one was under way
   onFlags: (set: bigint, clear: bigint) => void
+  onSeen: () => Promise<void> // marks the message read, as it opens
+  onRefused: (text: string) => void // for a refusal once the reader is gone
   onBack: () => void // to the list, at phone width
 }) {
   const [raw, setRaw] = useState<Uint8Array | null>(null)
@@ -359,7 +377,9 @@ function Reader({
   // Mounted once per message (keyed by uid), so its state starts empty
   useEffect(() => {
     let current = true
-    const listed = summary.flags
+    const listed = storedFlags
+    // Being marked unread as it opens: the canister may still say it is read
+    const unmarking = (storedFlags & ~summary.flags & FLAG_SEEN) !== 0n
     touched.current.set(summary.uid, 0n)
     ;(async () => {
       try {
@@ -380,25 +400,20 @@ function Reader({
         const recorded = full.seen_by.some(
           (seen) => seen.principal.toText() === principal
         )
-        const unread = (full.summary.flags & FLAG_SEEN) === 0n
+        const unread = unmarking || (full.summary.flags & FLAG_SEEN) === 0n
         // Marked read or unread by hand while it loaded: that choice stays
         const byHand =
           ((touched.current.get(summary.uid) ?? 0n) & FLAG_SEEN) !== 0n
         if ((unread || !recorded) && !byHand) {
           try {
-            await backend.mail_set_flags([summary.uid], FLAG_SEEN, 0n)
-            // A message already read by another member counts no differently
-            if (unread) onCounts()
-            if (current) {
-              onFlags(FLAG_SEEN, 0n)
-              if (!recorded) {
-                const self = {
-                  principal: Principal.fromText(principal),
-                  name: [] as [],
-                  at_ns: BigInt(Date.now()) * 1_000_000n,
-                }
-                setSeenBy((seen) => [...seen, self])
+            await onSeen()
+            if (current && !recorded) {
+              const self = {
+                principal: Principal.fromText(principal),
+                name: [] as [],
+                at_ns: BigInt(Date.now()) * 1_000_000n,
               }
+              setSeenBy((seen) => [...seen, self])
             }
           } catch (e) {
             // During a download of the mailbox it stays unread, without an error
@@ -437,6 +452,11 @@ function Reader({
 
   // A refusal stays beside the message
   const act = (run: () => Promise<unknown>) => attempt(run, setActionError)
+  const refused = useRefusal(setActionError, onRefused)
+  // For a change that shows at once
+  const instantly = (run: () => Promise<unknown>) => {
+    attempt(run, refused)
+  }
 
   const reply = () => {
     if (!mail) return
@@ -460,13 +480,13 @@ function Reader({
   const star: BulkAction = {
     label: starLabel(flagged),
     icon: 'star',
-    run: () => act(onStar),
+    run: () => instantly(onStar),
   }
   const kept = summary.kept
   const keep: BulkAction | undefined = onKeep && {
     label: keepLabel(kept),
     icon: 'keep',
-    run: () => act(onKeep),
+    run: () => instantly(onKeep),
   }
   const spam: BulkAction | undefined = onSpam && {
     label: 'Spam',
@@ -480,7 +500,10 @@ function Reader({
       .filter((action) => action !== undefined)
       .map((action) => ({ action, disabled: false })),
     ...more.map((action) => ({
-      action: { ...action, run: () => act(() => action.run(sender)) },
+      action: {
+        ...action,
+        run: () => (action.instant ? instantly : act)(() => action.run(sender)),
+      },
       disabled:
         (action.needs === 'sender' && !sender) ||
         (action.needs === 'mark' && !settled),
@@ -684,13 +707,18 @@ export function Inbox({
   domain: string // the mailbox's own, whose addresses Spam never blocks
 }) {
   const here = FOLDERS[folder].number
-  const [items, setItems] = useState<Summary[]>([])
+  // As the canister gave them; `items` has the changes under way too
+  const [stored, setItems] = useState<Summary[]>([])
+  const { show, change, settled } = useInstant<Summary>((m) => m.uid)
+  const items = stored.map(show)
   // Where the list goes on, and the search it belongs to
   const [more, setMore] = useState<{ search: string; cursor: [] | [bigint] }>({
     search: '',
     cursor: [],
   })
-  const [selected, setSelected] = useState<Summary | null>(null)
+  // The message open, also without the changes under way
+  const [open, setSelected] = useState<Summary | null>(null)
+  const selected = open && show(open)
   // The messages ticked for an action on all of them
   const ticks = useTicks(items.map((m) => m.uid))
   const select = useSelectMode(ticks)
@@ -792,29 +820,41 @@ export function Inbox({
     changes.current++
     const changed = new Set(uids)
     const apply = (m: Summary) =>
-      changed.has(m.uid) ? { ...m, flags: (m.flags | set) & ~clear } : m
+      changed.has(m.uid) ? flaggedAs(m, set, clear) : m
     setItems((previous) => previous.map(apply))
     setSelected((previous) => previous && apply(previous))
   }
 
-  // Kept for ever, or no longer: the list and the reader show it at once
-  const keep = async (uids: bigint[], kept: boolean) => {
-    // Only what the canister changed: it skips mail not parsed yet, and mail
-    // no longer in the Inbox
-    const changed = new Set<bigint>()
-    const { error } = await inBatches(uids, async (part) => {
-      for (const uid of await backend.mail_keep(part, kept)) changed.add(uid)
-    })
-    if (changed.size > 0) {
-      changes.current++
-      const apply = (m: Summary): Summary =>
-        changed.has(m.uid)
-          ? { ...m, kept, expires_ns: kept ? [] : m.expires_ns }
-          : m
-      setItems((previous) => previous.map(apply))
-      setSelected((previous) => previous && apply(previous))
-    }
-    if (error) throw error
+  // Kept for ever, or no longer: the list and the reader show it at once, but
+  // for mail not parsed yet, which the canister skips
+  const keep = (uids: bigint[], kept: boolean) => {
+    // As of the click: it may be parsed by the time the reply lands
+    const now = listed()
+    const queued = new Set(
+      uids.filter((uid) => now.get(uid)?.state === MESSAGE_QUEUED)
+    )
+    return change(
+      uids,
+      'kept',
+      (m) => (queued.has(m.uid) ? m : keptAs(m, kept)),
+      async () => {
+        const changed = new Set<bigint>()
+        const { done, error } = await inBatches(uids, async (part) => {
+          for (const uid of await backend.mail_keep(part, kept))
+            changed.add(uid)
+        })
+        changes.current++
+        // It skips mail kept so already too, as by another member
+        const asked = new Set(done)
+        const apply = (m: Summary) =>
+          changed.has(m.uid) || (asked.has(m.uid) && !queued.has(m.uid))
+            ? keptAs(m, kept)
+            : m
+        setItems((previous) => previous.map(apply))
+        setSelected((previous) => previous && apply(previous))
+        if (error) throw error
+      }
+    )
   }
 
   // Takes messages that moved or were deleted off the list and the reader
@@ -843,6 +883,8 @@ export function Inbox({
   // refusal leaves the list, and when some of it was no longer here, the
   // list loads again.
   const moveOut = async (uids: bigint[], to: Folder) => {
+    // Not past a keep under way: the move ends it, and Undo makes it again
+    await settled(uids, 'kept')
     const outcome = await moveAll(backend, uids, to)
     if (anyUnread(outcome.done)) onCounts()
     drop(outcome.done)
@@ -959,16 +1001,34 @@ export function Inbox({
 
   const flag = async (uids: bigint[], set: bigint, clear: bigint) => {
     // Before the call, so a message loading in the reader keeps the change
+    touch(uids, set | clear)
+    await storeFlags(uids, set, clear)
+  }
+  const touch = (uids: bigint[], flags: bigint) => {
     for (const uid of uids) {
       if (touched.current.has(uid))
-        touched.current.set(uid, touched.current.get(uid)! | set | clear)
+        touched.current.set(uid, touched.current.get(uid)! | flags)
     }
-    const { done, error } = await inBatches(uids, (part) =>
-      backend.mail_set_flags(part, set, clear)
+  }
+  // The list and the reader show it at once
+  const storeFlags = (uids: bigint[], set: bigint, clear: bigint) => {
+    const seen = ((set | clear) & FLAG_SEEN) !== 0n
+    return change(
+      uids,
+      seen ? 'seen' : 'star',
+      (m) => flaggedAs(m, set, clear),
+      async () => {
+        const { done, error } = await inBatches(uids, (part) =>
+          backend.mail_set_flags(part, set, clear)
+        )
+        updateFlags(done, set, clear)
+        // Also for a message opened since the click. Its read mark is left
+        // out: opening it makes that.
+        touch(done, (set | clear) & FLAG_FLAGGED)
+        if (seen) onCounts()
+        if (error) throw error
+      }
     )
-    updateFlags(done, set, clear)
-    if ((set | clear) & FLAG_SEEN) onCounts()
-    if (error) throw error
   }
 
   // Every message in Trash or Spam, page by page. The walk follows the
@@ -1024,10 +1084,12 @@ export function Inbox({
           label: 'Mark unread',
           icon: 'mail',
           needs: 'mark',
-          // Back to the list, unless another message opened meanwhile
-          run: async () => {
-            await markUnread.run([uid])
-            setSelected((open) => (open?.uid === uid ? null : open))
+          instant: true,
+          // Back to the list
+          run: () => {
+            const marked = markUnread.run([uid])
+            setSelected(null)
+            return marked
           },
         },
       ]
@@ -1042,6 +1104,13 @@ export function Inbox({
 
   // A refusal in the list shows above it
   const act = (run: () => Promise<unknown>) => attempt(run, setError)
+  const refused = useListRefusal(phone && selected !== null, setError, notify)
+  // Runs an action; one that shows at once returns nothing to wait for
+  const start = (action: Action, uids: bigint[]) => {
+    const run = () => action.run(uids)
+    if (!action.instant) return act(run)
+    attempt(run, refused)
+  }
 
   const searchFor = (text: string) => {
     searched.current = text
@@ -1085,26 +1154,35 @@ export function Inbox({
   const markRead: Action = {
     label: 'Mark read',
     icon: 'mailOpen',
+    instant: true,
     run: (uids) => flag(uids, FLAG_SEEN, 0n),
   }
   const markUnread: Action = {
     label: 'Mark unread',
     icon: 'mail',
+    instant: true,
     run: (uids) => flag(uids, 0n, FLAG_SEEN),
   }
   const star: Action = {
     label: 'Star',
     icon: 'star',
+    instant: true,
     run: (uids) => flag(uids, FLAG_FLAGGED, 0n),
   }
+  const starOne = (m: Summary): Action => ({
+    ...star,
+    run: (uids) => flag(uids, ...starring(m.flags)),
+  })
   const keepOne = (m: Summary): Action => ({
     label: keepLabel(m.kept),
     icon: 'keep',
+    instant: true,
     run: (uids) => keep(uids, !m.kept),
   })
   const keepAll: Action = {
     label: 'Keep for ever',
     icon: 'keep',
+    instant: true,
     run: (uids) => keep(uids, true),
   }
   // A message's own; the reader has Spam and Mark unread apart
@@ -1117,7 +1195,7 @@ export function Inbox({
   const bulk = (list: Action[]): BulkAction[] =>
     list.map((action) => ({
       ...action,
-      run: () => act(() => action.run(ticks.ticked)),
+      run: () => start(action, ticks.ticked),
     }))
   const emptyFolder: BulkAction | undefined =
     folder !== 'inbox' && !activeQuery
@@ -1147,6 +1225,10 @@ export function Inbox({
       leaves,
       // Left the list unless refused: mail moved meanwhile goes at the reload
       run: async () => {
+        if (action.instant) {
+          start(action, [m.uid])
+          return false
+        }
         let done = false
         await act(async () => {
           await action.run([m.uid])
@@ -1265,7 +1347,7 @@ export function Inbox({
         )}
         {items.length === 0 && !error && <p className="hint">{emptyHint}</p>}
         <ul>
-          {items.map((m) => {
+          {items.map((m, at) => {
             const title =
               m.state === MESSAGE_QUEUED
                 ? 'Arriving…'
@@ -1280,7 +1362,7 @@ export function Inbox({
                 label={action.label}
                 name={title}
                 icon={action.icon}
-                onClick={() => act(() => action.run([m.uid]))}
+                onClick={() => start(action, [m.uid])}
               />
             )
             return (
@@ -1294,12 +1376,12 @@ export function Inbox({
                 <StarButton
                   flagged={flagged}
                   name={title}
-                  onClick={() => act(() => flag([m.uid], ...starring(m.flags)))}
+                  onClick={() => start(starOne(m), [m.uid])}
                 />
                 <button
                   className={unread ? 'message unread' : 'message'}
                   aria-current={selected?.uid === m.uid}
-                  {...select.row(m.uid, () => setSelected(m))}
+                  {...select.row(m.uid, () => setSelected(stored[at]))}
                 >
                   <span className="who">{senderOf(m)}</span>
                   <span className="date">
@@ -1333,7 +1415,7 @@ export function Inbox({
                           variant="bare"
                           name={title}
                           kept={m.kept}
-                          onClick={() => act(() => keep([m.uid], !m.kept))}
+                          onClick={() => start(keepOne(m), [m.uid])}
                         />
                       )}
                       {rowButton(unread ? markRead : markUnread)}
@@ -1362,10 +1444,10 @@ export function Inbox({
         <Reader
           principal={principal}
           shared={shared}
-          onCounts={onCounts}
           key={selected.uid.toString()}
           backend={backend}
           summary={selected}
+          storedFlags={open!.flags}
           touched={touched}
           actions={actions}
           onSpam={
@@ -1388,6 +1470,8 @@ export function Inbox({
           more={readerMore(selected.uid)}
           onReply={onReply}
           onFlags={(set, clear) => updateFlags([selected.uid], set, clear)}
+          onSeen={() => storeFlags([selected.uid], FLAG_SEEN, 0n)}
+          onRefused={refused}
           onBack={() => setSelected(null)}
         />
       ) : (

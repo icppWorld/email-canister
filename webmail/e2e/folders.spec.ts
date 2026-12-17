@@ -403,6 +403,13 @@ test('a star changed in the list while the message loads stays as set', async ({
     exact: true,
   })
   await expect(star).toBeVisible()
+  await expect
+    .poll(
+      async () =>
+        (await alice.mail_get('alice', items[0].uid)).summary.flags &
+        FLAG_FLAGGED
+    )
+    .toBe(0n)
   send()
   await read
   await star.click()
@@ -2087,6 +2094,9 @@ test('a member keeps a message for ever, past its window, and its row says so', 
   await expect(
     messageRow(page, 'Kept gannet').getByRole('img', { name: 'Kept for ever' })
   ).toBeVisible()
+  await expect
+    .poll(async () => (await alice.mail_get('alice', uid)).summary.kept)
+    .toBe(true)
 
   // Past the Inbox's window, the sweep leaves it
   await expect
@@ -2134,6 +2144,9 @@ test('Spam from the reader of mail kept after it opened, then Undo, keeps it aga
   await expect(
     page.getByRole('button', { name: 'Stop keeping' })
   ).toHaveAttribute('aria-pressed', 'true')
+  await expect
+    .poll(async () => (await alice.mail_get('alice', uid)).summary.kept)
+    .toBe(true)
   await reader(page)
     .locator('.toolbar')
     .getByRole('button', { name: 'Spam', exact: true })
@@ -2160,10 +2173,14 @@ test('a Delete while a Keep is under way, then Undo, keeps the mail again', asyn
   const keeping = await hold(page, 'mail_keep', { late: true })
   await page.getByRole('button', { name: 'Keep for ever', exact: true }).click()
   await keeping.seen
+  const moves = watch(page, 'mail_move')
   await rowAction(page, 'Hasty shearwater', 'Delete')
+  // The move waits for it
+  await page.waitForTimeout(500)
+  expect(moves).toHaveLength(0)
+  keeping.release()
   const note = page.getByTestId('toast')
   await expect(note).toHaveText(/moved to Trash/)
-  keeping.release()
   await note.getByRole('button', { name: 'Undo' }).click()
   await expect
     .poll(async () => (await alice.mail_get('alice', uid)).summary.kept)

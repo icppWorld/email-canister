@@ -613,13 +613,17 @@ test('a message marked unread while it loads stays unread', async ({
   // A moment more, for a write that would mark it read to show
   await page.waitForTimeout(2_000)
   await expect(unread).toHaveCount(1, { timeout: 1_000 })
-  const { items } = await other.mail_search('team', {
-    query: 'jacana',
-    folder: FOLDER_INBOX,
-    cursor: [],
-    limit: 1n,
-  })
-  expect(items[0].flags & FLAG_SEEN).toBe(0n)
+  await expect
+    .poll(async () => {
+      const { items } = await other.mail_search('team', {
+        query: 'jacana',
+        folder: FOLDER_INBOX,
+        cursor: [],
+        limit: 1n,
+      })
+      return items[0].flags & FLAG_SEEN
+    })
+    .toBe(0n)
   await context.close()
 })
 
@@ -2808,7 +2812,9 @@ test('sent mail is kept for ever, and stopping that asks first, since it may the
     (await messageRow(page, 'Kept kittiwake').locator('.preview').boundingBox())
       ?.height
   ).toBe(16)
-  expect((await box.mail_outbox_get('kittiwake', id)).summary.kept).toBe(true)
+  await expect
+    .poll(async () => (await box.mail_outbox_get('kittiwake', id)).summary.kept)
+    .toBe(true)
 
   // Declined, it stays kept
   const dialogs = answer(page, false)
@@ -2866,7 +2872,7 @@ test("a Sent row's hover actions are Delete and Keep for ever, and on a touch sc
     (await box.mail_outbox_list('shrike', { cursor: [], limit: 10n })).items
       .filter((m) => m.kept)
       .map((m) => m.subject)
-  expect(await kept()).toEqual(['Shrike 1'])
+  await expect.poll(kept).toEqual(['Shrike 1'])
   await mouse.context.close()
 
   // A touch screen. Spam is no choice in Sent: a swipe right moves nothing.
