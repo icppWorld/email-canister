@@ -69,6 +69,20 @@ async function addEvent(
   await expect(dialog(page)).toBeHidden()
 }
 
+// Today as a test runs, not as the suite began
+function todayText(): string {
+  const today = new Date()
+  return `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
+}
+
+// Fills in a new event's times on the day
+const timedOn =
+  (day: string) => (start: string, end: string) => async (p: Page) => {
+    await dialog(p).getByLabel('Start date').fill(day)
+    await dialog(p).getByLabel('Start time').fill(start)
+    await dialog(p).getByLabel('End time').fill(end)
+  }
+
 // The feed, fetched across origins from a blank page, which has no policy of
 // its own: the feed's CORS header lets any page read it
 async function fetchFeed(page: Page, url: string) {
@@ -195,14 +209,8 @@ test('a week and a day show events by the hour, and the view is kept', async ({
 }) => {
   const { context, page } = await signedIn(browser, USER_A)
   await openCalendar(page)
-  // Today as the test runs, not as the suite began
-  const today = new Date()
-  const day = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
-  const timed = (start: string, end: string) => async (p: Page) => {
-    await dialog(p).getByLabel('Start date').fill(day)
-    await dialog(p).getByLabel('Start time').fill(start)
-    await dialog(p).getByLabel('End time').fill(end)
-  }
+  const day = todayText()
+  const timed = timedOn(day)
   await addEvent(page, 'Standup', timed('10:00', '11:30'))
   await addEvent(page, 'Review', timed('10:30', '11:00'))
   await addEvent(page, 'Holiday', async (p) => {
@@ -310,8 +318,7 @@ test("a phone opens on today's hours, with a header that fits and New event floa
   const add = page.getByRole('button', { name: 'New event', exact: true })
   expect(await add.evaluate((b) => getComputedStyle(b).position)).toBe('fixed')
   // Today as the click sees it, also after midnight since the suite began
-  const today = new Date()
-  const day = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
+  const day = todayText()
   await add.click()
   await expect(dialog(page).getByLabel('Start date')).toHaveValue(day)
   await dialog(page).getByRole('button', { name: 'Close' }).click()
@@ -422,13 +429,7 @@ test('a short event shows its title in a week and a day', async ({
 }) => {
   const { context, page } = await signedIn(browser, USER_A)
   await openCalendar(page)
-  const today = new Date()
-  const day = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
-  const timed = (start: string, end: string) => async (p: Page) => {
-    await dialog(p).getByLabel('Start date').fill(day)
-    await dialog(p).getByLabel('Start time').fill(start)
-    await dialog(p).getByLabel('End time').fill(end)
-  }
+  const timed = timedOn(todayText())
   const long = `Plans ${'for the next quarter '.repeat(12)}`.trim()
   await addEvent(page, 'Sync', timed('10:00', '10:15'))
   await addEvent(page, 'Half', timed('11:00', '11:30'))
@@ -472,13 +473,8 @@ test('on a touch screen the days, their names and the events are large enough to
     isMobile: true,
   })
   await drawerItem(page, 'Calendar')
-  const today = new Date()
-  const day = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
-  const timed = (start: string, end: string) => async (p: Page) => {
-    await dialog(p).getByLabel('Start date').fill(day)
-    await dialog(p).getByLabel('Start time').fill(start)
-    await dialog(p).getByLabel('End time').fill(end)
-  }
+  const day = todayText()
+  const timed = timedOn(day)
   await addEvent(page, 'Tap short', timed('10:00', '10:15'))
   await addEvent(page, 'Tap next', timed('10:15', '10:30'))
   await addEvent(page, 'Tap late', timed('23:40', '23:50'))
