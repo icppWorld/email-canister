@@ -1759,16 +1759,32 @@ button.fab {
 }
 .calendar button.event.timed {
   position: absolute;
+  height: var(--height);
   flex-direction: column;
   gap: 0;
   margin: 0;
   padding: 2px 4px;
+  /* The page's, or less where two lines of it are too tall for the block */
+  line-height: min(1.45em, calc((var(--height) - 6px) / 2));
   overflow: hidden;
   /* A solid block, which reads on the hour lines */
   background: var(--action);
   color: var(--on-action);
   border: 1px solid var(--surface);
   cursor: pointer;
+}
+/* Too short for two lines (Calendar.tsx, TWO_LINES_PX): the time follows the
+   title on one line as tall as the block. Where it has no room there it wraps
+   out of the block, so that the title is cut short only once it is alone. */
+.calendar button.event.timed.one-line {
+  flex-flow: row wrap;
+  align-content: flex-start;
+  column-gap: 4px;
+  padding: 0 4px;
+  line-height: calc(var(--height) - 2px);
+}
+.calendar button.event.timed.one-line .event-title {
+  max-width: 100%;
 }
 .calendar button.event.timed .event-time {
   color: inherit;
