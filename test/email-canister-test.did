@@ -288,7 +288,7 @@ service : () -> {
 
     // Admins only: the controllers, and whoever was given the admin role
     "admin_set_domain" : (text) -> ();
-    // Controllers only: the bridge sends the mail, and sees all that is sent
+    // This one is for controllers only: the bridge sees all that is sent
     "admin_set_bridge" : (principal) -> ();
     "admin_settings" : () -> (Settings) query;
     "admin_create_mailbox" : (NewMailbox) -> ();

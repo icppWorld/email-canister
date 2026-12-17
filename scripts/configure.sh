@@ -29,7 +29,8 @@ done
   echo "--domain $domain: give a lower-case domain such as example.com" >&2; exit 2; }
 
 call() { icp canister call "$backend" "$1" "$2" --network "$network" --identity "$identity"; }
-# The bridge first: refused to whoever is no controller, before any change
+# The bridge first: refused to whoever is no controller, before any change.
+# If the domain then fails, run this again before anyone sends.
 call admin_set_bridge "(principal \"$bridge\")"
 call admin_set_domain "(\"$domain\")"
 call admin_settings "()"

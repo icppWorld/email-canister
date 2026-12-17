@@ -860,9 +860,7 @@ export function AdminPanel({
               <input
                 aria-label="Bridge"
                 placeholder="Sending bridge canister"
-                value={
-                  isController ? bridge : (settings.bridge[0]?.toText() ?? '')
-                }
+                value={bridge}
                 readOnly={!isController}
                 onChange={(e) => setBridge(e.target.value)}
               />
