@@ -69,6 +69,20 @@ async function addEvent(
   await expect(dialog(page)).toBeHidden()
 }
 
+// Today as a test runs, not as the suite began
+function todayText(): string {
+  const today = new Date()
+  return `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
+}
+
+// Fills in a new event's times on the day
+const timedOn =
+  (day: string) => (start: string, end: string) => async (p: Page) => {
+    await dialog(p).getByLabel('Start date').fill(day)
+    await dialog(p).getByLabel('Start time').fill(start)
+    await dialog(p).getByLabel('End time').fill(end)
+  }
+
 // The feed, fetched across origins from a blank page, which has no policy of
 // its own: the feed's CORS header lets any page read it
 async function fetchFeed(page: Page, url: string) {
@@ -195,14 +209,8 @@ test('a week and a day show events by the hour, and the view is kept', async ({
 }) => {
   const { context, page } = await signedIn(browser, USER_A)
   await openCalendar(page)
-  // Today as the test runs, not as the suite began
-  const today = new Date()
-  const day = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
-  const timed = (start: string, end: string) => async (p: Page) => {
-    await dialog(p).getByLabel('Start date').fill(day)
-    await dialog(p).getByLabel('Start time').fill(start)
-    await dialog(p).getByLabel('End time').fill(end)
-  }
+  const day = todayText()
+  const timed = timedOn(day)
   await addEvent(page, 'Standup', timed('10:00', '11:30'))
   await addEvent(page, 'Review', timed('10:30', '11:00'))
   await addEvent(page, 'Holiday', async (p) => {
@@ -310,8 +318,7 @@ test("a phone opens on today's hours, with a header that fits and New event floa
   const add = page.getByRole('button', { name: 'New event', exact: true })
   expect(await add.evaluate((b) => getComputedStyle(b).position)).toBe('fixed')
   // Today as the click sees it, also after midnight since the suite began
-  const today = new Date()
-  const day = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
+  const day = todayText()
   await add.click()
   await expect(dialog(page).getByLabel('Start date')).toHaveValue(day)
   await dialog(page).getByRole('button', { name: 'Close' }).click()
@@ -398,6 +405,84 @@ test('a click on a day, or on a day of a week, opens New event there', async ({
   await context.close()
 })
 
+// Whether the part of an event, its title or its time, lies inside its block
+// and is tall enough for its 12px text
+async function readable(event: Locator, part: string): Promise<boolean> {
+  return event.evaluate((block, selector) => {
+    const text = block.querySelector(selector)
+    if (!text) throw new Error(`no ${selector}`)
+    const [outer, inner] = [
+      block.getBoundingClientRect(),
+      text.getBoundingClientRect(),
+    ]
+    return (
+      inner.height >= 14 &&
+      inner.top >= outer.top &&
+      inner.bottom <= outer.bottom &&
+      inner.right <= outer.right
+    )
+  }, part)
+}
+
+test('a short event shows its title in a week and a day', async ({
+  browser,
+}) => {
+  // Another app's event, at a local time, with a line break in its title
+  const day = todayText()
+  await putRaw(
+    'two-lines',
+    [
+      'DTSTAMP:20260101T000000Z',
+      `DTSTART:${day.replaceAll('-', '')}T150000`,
+      `DTEND:${day.replaceAll('-', '')}T151500`,
+      'SUMMARY:Lunch\\nInvitation from lee@example.org\\, accepted.',
+    ],
+    new Date(`${day}T15:00`),
+    new Date(`${day}T15:15`)
+  )
+  const { context, page } = await signedIn(browser, USER_A)
+  await openCalendar(page)
+  const timed = timedOn(day)
+  const long = `Plans ${'for the next quarter '.repeat(12)}`.trim()
+  await addEvent(page, 'Sync', timed('10:00', '10:15'))
+  await addEvent(page, 'Half', timed('11:00', '11:30'))
+  await addEvent(page, 'Most', timed('12:00', '12:45'))
+  await addEvent(page, long, timed('13:00', '13:15'))
+
+  const view = (name: string) => page.getByRole('button', { name, exact: true })
+  const event = (name: RegExp) =>
+    page.locator('.timegrid').getByRole('button', { name })
+  for (const name of ['Week', 'Day']) {
+    await view(name).click()
+    // Its accessible name holds both its title and its time
+    for (const short of [/Sync.*10:00/, /Half.*11:00/, /Most.*12:00/]) {
+      await expect(event(short)).toHaveCount(1)
+      expect(await readable(event(short), '.event-title')).toBe(true)
+      expect(await readable(event(short), '.event-time')).toBe(true)
+    }
+    // A title too long for the block has the line to itself, cut short
+    const cut = event(/^Plans/)
+    expect(await readable(cut, '.event-title')).toBe(true)
+    expect(await readable(cut, '.event-time')).toBe(false)
+    expect(
+      await cut
+        .locator('.event-title')
+        .evaluate((title) => title.scrollWidth > title.clientWidth)
+    ).toBe(true)
+    // The tooltip has all of it
+    await expect(cut).toHaveAttribute(
+      'title',
+      new RegExp(`^${long}\\n.*0?1:00.* – .*0?1:15`)
+    )
+    // and the title on one line, so that it cannot pass for a line of ours
+    await expect(event(/^Lunch/)).toHaveAttribute(
+      'title',
+      /^Lunch Invitation from lee@example\.org, accepted\.\n[^\n]*$/
+    )
+  }
+  await context.close()
+})
+
 test('on a touch screen the days, their names and the events are large enough to tap', async ({
   browser,
 }) => {
@@ -406,13 +491,8 @@ test('on a touch screen the days, their names and the events are large enough to
     isMobile: true,
   })
   await drawerItem(page, 'Calendar')
-  const today = new Date()
-  const day = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
-  const timed = (start: string, end: string) => async (p: Page) => {
-    await dialog(p).getByLabel('Start date').fill(day)
-    await dialog(p).getByLabel('Start time').fill(start)
-    await dialog(p).getByLabel('End time').fill(end)
-  }
+  const day = todayText()
+  const timed = timedOn(day)
   await addEvent(page, 'Tap short', timed('10:00', '10:15'))
   await addEvent(page, 'Tap next', timed('10:15', '10:30'))
   await addEvent(page, 'Tap late', timed('23:40', '23:50'))
