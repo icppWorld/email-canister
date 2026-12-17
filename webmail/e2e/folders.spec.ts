@@ -2174,9 +2174,10 @@ test('a Delete while a Keep is under way, then Undo, keeps the mail again', asyn
   await page.getByRole('button', { name: 'Keep for ever', exact: true }).click()
   await keeping.seen
   await rowAction(page, 'Hasty shearwater', 'Delete')
+  // The move waits for it
+  keeping.release()
   const note = page.getByTestId('toast')
   await expect(note).toHaveText(/moved to Trash/)
-  keeping.release()
   await note.getByRole('button', { name: 'Undo' }).click()
   await expect
     .poll(async () => (await alice.mail_get('alice', uid)).summary.kept)

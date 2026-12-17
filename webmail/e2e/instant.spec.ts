@@ -146,7 +146,7 @@ test('at phone width a refusal that comes while a message is open shows in a not
   await context.close()
 })
 
-test('a Delete waits for a Keep for ever that itself still waits, so its Undo keeps the message again', async ({
+test('a Delete waits for the Keep for ever before it, so its Undo keeps the message again', async ({
   browser,
 }) => {
   deliver({ subject: 'Instant jay', body: '<p>A jay.</p>' })
@@ -169,20 +169,26 @@ test('a Delete waits for a Keep for ever that itself still waits, so its Undo ke
   await context.close()
 })
 
-test('a message another member kept meanwhile shows as kept once this one keeps it too', async ({
+test('a message another member kept meanwhile shows as kept once this one keeps it too, in the list and the reader', async ({
   browser,
 }) => {
   deliver({ subject: 'Instant knot', body: '<p>A knot.</p>' })
   await waitDrained()
   const { context, page } = await signedIn(browser, USER_A)
   await searchShows(page, 'knot', 'Instant knot', 1)
+  await messageRow(page, 'Instant knot').click()
+  await expect(page.getByTestId('subject')).toHaveText('Instant knot')
   const alice = await asAlice()
   await alice.mail_keep('alice', [(await storedAs('knot')).uid], true)
   const keeping = await hold(page, 'mail_keep', { late: true })
   await rowAction(page, 'Instant knot', 'Keep for ever')
   await keeping.seen
   keeping.release()
+  // Longer than the reply takes to show
   await page.waitForTimeout(2_000)
+  await expect(
+    reader(page).getByRole('button', { name: 'Stop keeping' })
+  ).toBeVisible()
   await expect(named(page, 'Stop keeping: Instant knot')).toHaveAttribute(
     'aria-pressed',
     'true'

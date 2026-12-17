@@ -12,7 +12,6 @@ interface Change<T> {
   ids: ReadonlySet<bigint>
   field: Field
   apply: (message: T) => T
-  sent: Promise<unknown> // it waits for none before it any more
   ended: Promise<unknown>
 }
 
@@ -27,19 +26,22 @@ export function useInstant<T>(idOf: (message: T) => bigint) {
     running.current = next
     setChanges(next)
   }
+  // Once the canister has answered each change of `field` on these messages,
+  // refused or not
+  const settled = (ids: bigint[], field: Field) =>
+    Promise.allSettled(
+      running.current
+        .filter((c) => c.field === field && ids.some((id) => c.ids.has(id)))
+        .map((c) => c.ended)
+    )
   const change = async (
     ids: bigint[],
     field: Field,
     apply: (message: T) => T,
     call: () => Promise<void>
   ): Promise<void> => {
-    const before = running.current
-      .filter((c) => c.field === field && ids.some((id) => c.ids.has(id)))
-      .map((c) => c.ended)
-    // Refused or not, what went before has its answer first
-    const sent = Promise.allSettled(before)
-    const ended = sent.then(call)
-    const mine = { ids: new Set(ids), field, apply, sent, ended }
+    const ended = settled(ids, field).then(call)
+    const mine = { ids: new Set(ids), field, apply, ended }
     update([...running.current, mine])
     try {
       await ended
@@ -47,20 +49,12 @@ export function useInstant<T>(idOf: (message: T) => bigint) {
       update(running.current.filter((c) => c !== mine))
     }
   }
-  // Once every change of these messages is on its way, for a change that must
-  // not overtake one
-  const sent = (ids: bigint[]) =>
-    Promise.all(
-      running.current
-        .filter((c) => ids.some((id) => c.ids.has(id)))
-        .map((c) => c.sent)
-    )
   const show = (message: T): T =>
     changes.reduce(
       (now, c) => (c.ids.has(idOf(now)) ? c.apply(now) : now),
       message
     )
-  return { show, change, sent }
+  return { show, change, settled }
 }
 
 // Shows a refusal `here`, or `elsewhere` once this part of the page is gone,

@@ -709,7 +709,7 @@ export function Inbox({
   const here = FOLDERS[folder].number
   // As the canister gave them; `items` has the changes under way too
   const [stored, setItems] = useState<Summary[]>([])
-  const { show, change, sent } = useInstant<Summary>((m) => m.uid)
+  const { show, change, settled } = useInstant<Summary>((m) => m.uid)
   const items = stored.map(show)
   // Where the list goes on, and the search it belongs to
   const [more, setMore] = useState<{ search: string; cursor: [] | [bigint] }>({
@@ -825,40 +825,31 @@ export function Inbox({
     setSelected((previous) => previous && apply(previous))
   }
 
-  // Kept for ever, or no longer: the list and the reader show it at once
-  const keep = async (uids: bigint[], kept: boolean) => {
-    // Mail not parsed yet cannot be kept
-    const now = listed()
-    const able = uids.filter((uid) => now.get(uid)?.state !== MESSAGE_QUEUED)
-    if (able.length === 0) return
-    await change(
-      able,
+  // Kept for ever, or no longer: the list and the reader show it at once, but
+  // for mail not parsed yet, which the canister skips
+  const keep = (uids: bigint[], kept: boolean) =>
+    change(
+      uids,
       'kept',
-      (m) => keptAs(m, kept),
-      () => storeKeep(able, kept)
+      (m) => (m.state === MESSAGE_QUEUED ? m : keptAs(m, kept)),
+      async () => {
+        const changed = new Set<bigint>()
+        const { done, error } = await inBatches(uids, async (part) => {
+          for (const uid of await backend.mail_keep(part, kept))
+            changed.add(uid)
+        })
+        changes.current++
+        // It skips mail kept so already too, as by another member
+        const asked = new Set(done)
+        const apply = (m: Summary) =>
+          changed.has(m.uid) || (asked.has(m.uid) && m.state !== MESSAGE_QUEUED)
+            ? keptAs(m, kept)
+            : m
+        setItems((previous) => previous.map(apply))
+        setSelected((previous) => previous && apply(previous))
+        if (error) throw error
+      }
     )
-  }
-  const storeKeep = async (uids: bigint[], kept: boolean) => {
-    // Only what the canister changed: it skips mail no longer in the Inbox,
-    // and mail kept so already, as by another member, which the list then
-    // shows once read again
-    const asked = new Set(uids)
-    const changed = new Set<bigint>()
-    const { error } = await inBatches(uids, async (part) => {
-      for (const uid of await backend.mail_keep(part, kept)) changed.add(uid)
-    })
-    if (changed.size > 0) {
-      changes.current++
-      const apply = (m: Summary) => (changed.has(m.uid) ? keptAs(m, kept) : m)
-      setItems((previous) => previous.map(apply))
-      setSelected((previous) => previous && apply(previous))
-    }
-    if (error) throw error
-    const skipped = stored.some(
-      (m) => asked.has(m.uid) && !changed.has(m.uid) && m.kept !== kept
-    )
-    if (skipped) await reload()
-  }
 
   // Takes messages that moved or were deleted off the list and the reader
   const drop = (uids: bigint[]) => {
@@ -886,9 +877,8 @@ export function Inbox({
   // refusal leaves the list, and when some of it was no longer here, the
   // list loads again.
   const moveOut = async (uids: bigint[], to: Folder) => {
-    // Not past a keep still waiting for one before it: the move ends it, and
-    // Undo makes it again
-    await sent(uids)
+    // Not past a keep under way: the move ends it, and Undo makes it again
+    await settled(uids, 'kept')
     const outcome = await moveAll(backend, uids, to)
     if (anyUnread(outcome.done)) onCounts()
     drop(outcome.done)
