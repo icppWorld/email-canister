@@ -182,6 +182,10 @@ curl -sS https://www.example.com/env.json
 
 For a domain bought through Caffeine, leave out `www.`. A website change later takes the same way: push it to the repository, import again into the same project, check the draft and choose Go live. A new project would get a new backend canister, and so a new bridge: if `backend_canister_id` ever changes, run `configure.sh` with the new id as `--bridge` (step 7): the backend sends only through the bridge it is told.
 
+Never choose "take the live app offline" in Caffeine: it deletes the app's canisters, and the next Go live creates new ones, so the bridge gets a new `backend_canister_id`. Run `configure.sh` with it as `--bridge` (step 7) before mail can go out again. Caffeine moves the `www` registration to the new website canister itself, and the DNS records stay as they are.
+
+If a message then ends with "Emails are not enabled for this project" in the webmail's Sent view, although Caffeine marks every sending record found, Caffeine has not enabled email for the project. Publishing again did not help when this happened; moving the Caffeine account to a higher plan (Studio) did. Ask Caffeine's support if it persists. The bridge keeps trying a message for 8 minutes, then reports its status as unknown: once sending works, send it again with Send again in the Sent view.
+
 Caffeine's email service adds an open-tracking pixel to every message it sends, which reports to the service when a recipient's mail program loads it. That is the service's setting, and a deployment cannot turn it off. Tell your users, if it matters to them.
 
 ## 6. Serve the bare domain
