@@ -23,7 +23,7 @@ Each name of the domain is served by one piece:
 | Name               | Served by                                                                              | Why                                                                                     |
 |--------------------|----------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
 | `example.com`      | the domain canister (step 6), or the Caffeine app for a domain bought through Caffeine | the SMTP gateway reads `/.well-known/ic-smtp-canister-id` there to find your backend    |
-| `www.example.com`  | the Caffeine app (step 5)                                                              | it is your website, and its backend, the bridge, sends your mail                        |
+| `www.example.com`  | the Caffeine app (step 5), for a domain registered elsewhere                           | it is your website, and its backend, the bridge, sends your mail                        |
 | `mail.example.com` | the webmail (step 9, optional)                                                         | an easy address for the webmail, which always answers on `https://<webmail id>.icp0.io` |
 
 Caffeine sends mail from the domain its app is connected to. For a domain registered elsewhere it connects only `www.<domain>`, so an app that sends must be on `www`, not on another name such as `send.example.com`. To send, a website hosted elsewhere on `www` today moves into the Caffeine app, whose code is your own (step 5); to only receive, it can stay. For a domain bought through Caffeine, the app serves the bare domain itself, and there is neither a domain canister nor a `www` to connect.
@@ -182,9 +182,9 @@ curl -sS https://www.example.com/env.json
 
 For a domain bought through Caffeine, leave out `www.`. A website change later takes the same way: push it to the repository, import again into the same project, check the draft and choose Go live. A new project would get a new backend canister, and so a new bridge: if `backend_canister_id` ever changes, run `configure.sh` with the new id as `--bridge` (step 7): the backend sends only through the bridge it is told.
 
-Never choose "take the live app offline" in Caffeine: it deletes the app's canisters, and the next Go live creates new ones, so the bridge gets a new `backend_canister_id`. Run `configure.sh` with it as `--bridge` (step 7) before mail can go out again. Caffeine moves the `www` registration to the new website canister itself, and the DNS records stay as they are.
+Never choose "take the live app offline" in Caffeine: it deletes the app's canisters, and the next Go live creates new ones, so the bridge gets a new `backend_canister_id`. Run `configure.sh` with it as `--bridge` (step 7) before mail can go out again. Caffeine moves the `www` registration to the new website canister itself, and the DNS records stay as they are. For a domain bought through Caffeine, check that the bare domain serves your `<backend id>` again with the `curl` command of step 6, or mail stops coming in.
 
-If a message then ends with "Emails are not enabled for this project" in the webmail's Sent view, although Caffeine marks every sending record found, Caffeine has not enabled email for the project. Publishing again did not help when this happened; moving the Caffeine account to a higher plan (Studio) did. Ask Caffeine's support if it persists. The bridge keeps trying a message for 8 minutes, then reports its status as unknown: once sending works, send it again with Send again in the Sent view.
+If a message ends with "Emails are not enabled for this project" in the webmail's Sent view, although Caffeine marks every sending record found, Caffeine has not enabled email for the project. Publishing again did not help when this happened; moving the Caffeine account to a higher plan (Studio) did. Ask Caffeine's support if it persists. Such a message shows as not sent, or, when the service answered with a server error, as unknown after the bridge has kept trying for 8 minutes: once sending works, send it again with Send again in the Sent view.
 
 Caffeine's email service adds an open-tracking pixel to every message it sends, which reports to the service when a recipient's mail program loads it. That is the service's setting, and a deployment cannot turn it off. Tell your users, if it matters to them.
 
@@ -192,7 +192,7 @@ Caffeine's email service adds an open-tracking pixel to every message it sends, 
 
 The SMTP gateway reads `https://<domain>/.well-known/ic-smtp-canister-id` from the bare domain itself, so the bare domain must serve it with your backend's id, whether you send mail or not.
 
-For a domain bought through Caffeine, the Caffeine app serves the bare domain, so this guide needs an app there even if you only want to receive mail. Add that file to the app's site, holding your `<backend id>` and nothing else, and skip the rest of this step once `curl -sS https://example.com/.well-known/ic-smtp-canister-id` prints it.
+For a domain bought through Caffeine, the Caffeine app serves the bare domain, so this guide needs an app there even if you only want to receive mail. Add that file to the app's site in its repository, holding your `<backend id>` and nothing else, so that every import brings it along, and skip the rest of this step once `curl -sS https://example.com/.well-known/ic-smtp-canister-id` prints it.
 
 For any other domain, with or without a Caffeine app, the domain canister of this step serves it. Caffeine connects only `www.<domain>` for a domain registered elsewhere: it sets up `www` with a CNAME, which a bare domain cannot hold, and it rewrites its site's `/.well-known/ic-domains` at every deploy to list only `www.<domain>`. The bare domain then answers nowhere, and the gateway cannot find your backend.
 
