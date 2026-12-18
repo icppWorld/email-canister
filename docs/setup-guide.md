@@ -20,11 +20,11 @@ To see it work before you spend anything, [try it on your own computer first](#t
 
 Each name of the domain is served by one piece:
 
-| Name               | Served by                                         | Why                                                                                     |
-|--------------------|---------------------------------------------------|-----------------------------------------------------------------------------------------|
-| `example.com`      | the domain canister (step 6), or the Caffeine app | the SMTP gateway reads `/.well-known/ic-smtp-canister-id` there to find your backend    |
-| `www.example.com`  | the Caffeine app (step 5), unless bought there    | it is your website, and its backend, the bridge, sends your mail                        |
-| `mail.example.com` | the webmail (step 9, optional)                    | an easy address for the webmail, which always answers on `https://<webmail id>.icp0.io` |
+| Name               | Served by                                                                              | Why                                                                                     |
+|--------------------|----------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
+| `example.com`      | the domain canister (step 6), or the Caffeine app for a domain bought through Caffeine | the SMTP gateway reads `/.well-known/ic-smtp-canister-id` there to find your backend    |
+| `www.example.com`  | the Caffeine app (step 5)                                                              | it is your website, and its backend, the bridge, sends your mail                        |
+| `mail.example.com` | the webmail (step 9, optional)                                                         | an easy address for the webmail, which always answers on `https://<webmail id>.icp0.io` |
 
 Caffeine sends mail from the domain its app is connected to. For a domain registered elsewhere it connects only `www.<domain>`, so an app that sends must be on `www`, not on another name such as `send.example.com`. To send, a website hosted elsewhere on `www` today moves into the Caffeine app, whose code is your own (step 5); to only receive, it can stay. For a domain bought through Caffeine, the app serves the bare domain itself, and there is neither a domain canister nor a `www` to connect.
 
@@ -36,7 +36,7 @@ You need:
 
 - **The tools**: the [`icp` command line](https://cli.internetcomputer.org/), Node.js 20 or later, `git`, `unzip` and, for the checks, `curl`, `dig` and `sha256sum` (`shasum -a 256` on an older Mac). No compiler.
 - **A domain** whose DNS records you can change, MX records included. One bought through Caffeine will do.
-- **A Caffeine app on that domain, to send mail.** Receiving works without one, and you can add it later, unless you bought the domain through Caffeine: step 6 then needs the app from the start. The app runs your own code on `www.<domain>` and sends email, so it needs a plan that hosts live apps: see the comparison of plans on [Caffeine's pricing page](https://caffeine.ai/pricing).
+- **A Caffeine app on that domain, to send mail.** Receiving works without one, and you can add it later, unless you bought the domain through Caffeine: step 6 then needs the app from the start. The app runs your own code on `www.<domain>`, or on the bare domain when you bought it through Caffeine, and sends email, so it needs a plan that hosts live apps: see the comparison of plans on [Caffeine's pricing page](https://caffeine.ai/pricing).
 - **An identity** for `icp`, which then controls the canisters. Without one, `icp` uses `anonymous`, which cannot deploy:
 
   ```bash
@@ -169,7 +169,7 @@ Sending goes through a Caffeine app on `www.<domain>`, or on the bare domain for
 
 1. Add the files in `vendor/email-canister/bridge/` to the app's Motoko backend as the `README.md` there describes, with the relay caller set to your `<backend id>`. Push the app's code to GitHub.
 2. In Caffeine, create a project by importing it from GitHub: the repository as `owner/repo`, and the git ref left empty, so that Caffeine takes the default branch. Caffeine's GitHub App needs access to the repository. Wait for the draft to build, check it, and choose Go live.
-3. For a domain registered elsewhere, connect `www.<domain>` to the app in its domain settings. Caffeine lists two DNS records: a CNAME for `www` to `www.<domain>.icp1.io`, and one for `_acme-challenge.www`. Add them at the registrar, after removing any other record on `www`. Leave out the redirect from the bare domain that Caffeine suggests for a domain registered elsewhere: step 6 serves the bare domain, which the gateway needs.
+3. For a domain registered elsewhere, connect `www.<domain>` to the app in its domain settings. Caffeine lists two DNS records: a CNAME for `www` to `www.<domain>.icp1.io`, and one for `_acme-challenge.www`. Add them at the registrar, after removing any other record on `www` and any older `_acme-challenge.www`. For a domain bought through Caffeine, connect the domain to this project instead, moving it from any project that has it now. Leave out the redirect from the bare domain that Caffeine suggests for a domain registered elsewhere: step 6 serves the bare domain, which the gateway needs.
 4. The same page lists the records for sending: three DKIM CNAMEs under `_domainkey`, an SPF TXT record on the bare domain, and a DMARC TXT record on `_dmarc`. A domain has at most one SPF record: if it has one already, replace it rather than add a second, and keep in it the senders the domain still uses. The DMARC record sends its reports to an address of the domain, such as `dmarc-reports@`: create that mailbox in step 7. Reports reach it once step 8 points the domain's mail at the gateway.
 
 Copy the long DKIM names with Caffeine's copy buttons. Caffeine marks each record found once the registrar serves it: see "DNS changes" below.
@@ -180,7 +180,7 @@ The app's own backend is the bridge, whose id step 7 asks for. The app's website
 curl -sS https://www.example.com/env.json
 ```
 
-For a domain bought through Caffeine, leave out `www.`. A website change later takes the same way: push it to the repository, import again into the same project, check the draft and choose Go live. A new project would get a new backend canister, and so a new bridge: if `backend_canister_id` ever changes, run `configure.sh` with the new id as `--bridge` (step 7), or the backend refuses to send.
+For a domain bought through Caffeine, leave out `www.`. A website change later takes the same way: push it to the repository, import again into the same project, check the draft and choose Go live. A new project would get a new backend canister, and so a new bridge: if `backend_canister_id` ever changes, run `configure.sh` with the new id as `--bridge` (step 7): the backend sends only through the bridge it is told.
 
 Caffeine's email service adds an open-tracking pixel to every message it sends, which reports to the service when a recipient's mail program loads it. That is the service's setting, and a deployment cannot turn it off. Tell your users, if it matters to them.
 
@@ -228,7 +228,7 @@ At the domain's registrar, set these records for the bare domain:
 | `_canister-id.example.com`    | TXT           | the domain canister's id                                                        |
 | `_acme-challenge.example.com` | CNAME         | `_acme-challenge.example.com.icp2.io`                                           |
 
-Remove older A, AAAA and `_canister-id` records on the bare domain, and an older `_acme-challenge` record, such as one the registrar's own certificate service left: with two, the IC cannot get a certificate, although the validation below still succeeds. Leave `www`, which Caffeine set up, and the MX records, which step 8 changes, as they are. Plain A and AAAA records hold `icp1.io`'s addresses of today, so check them again if `icp1.io` moves.
+Remove older A, AAAA and `_canister-id` records on the bare domain, and an older `_acme-challenge` record, such as one the registrar's own certificate service left: with two, the IC cannot get a certificate, although the validation below still succeeds. Leave `www`, which Caffeine or your website uses, and the MX records, which step 8 changes, as they are. If an MX record names the bare domain itself, such as `10 example.com`, give that mail host a name of its own first, or the domain's mail stops at the IC from now on. Plain A and AAAA records hold `icp1.io`'s addresses of today, so check them again if `icp1.io` moves.
 
 Then register the domain with the IC's custom-domain service:
 
@@ -352,7 +352,7 @@ Once it is registered, sign in on both addresses as the same user: both open the
 
 ## DNS changes
 
-A registrar's name servers can take up to an hour to agree on a change, and may answer old and new records in turn meanwhile. Ask each of them, rather than your own resolver, before you register a name or decide that a record is wrong, and give a replaced record its old TTL as well, as the IC's services may still hold the old answer: repeat `validate` until it reports success.
+A registrar's name servers can take up to an hour to agree on a change, and may answer old and new records in turn meanwhile. Ask each of them, rather than your own resolver, before you register a name or decide that a record is wrong, and after replacing a record, wait out its old TTL as well, as the IC's services may still hold the old answer. `validate` checks only the records it needs, so after registering, see that `https://<name>/` answers with a valid certificate.
 
 ```bash
 dig +short NS example.com
