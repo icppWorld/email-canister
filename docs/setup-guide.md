@@ -169,7 +169,7 @@ Sending goes through a Caffeine app on `www.<domain>`, or on the bare domain for
 
 1. Add the files in `vendor/email-canister/bridge/` to the app's Motoko backend as the `README.md` there describes, with the relay caller set to your `<backend id>`. Push the app's code to GitHub.
 2. In Caffeine, create a project by importing it from GitHub: the repository as `owner/repo`, and the git ref left empty, so that Caffeine takes the default branch. Caffeine's GitHub App needs access to the repository. Wait for the draft to build, check it, and choose Go live.
-3. For a domain registered elsewhere, connect `www.<domain>` to the app in its domain settings. Caffeine lists two DNS records: a CNAME for `www` to `www.<domain>.icp1.io`, and one for `_acme-challenge.www`. Add them at the registrar, after removing any other record on `www` and any older `_acme-challenge.www`. For a domain bought through Caffeine, connect the domain to this project instead, moving it from any project that has it now. Leave out the redirect from the bare domain that Caffeine suggests for a domain registered elsewhere: step 6 serves the bare domain, which the gateway needs.
+3. For a domain registered elsewhere, connect `www.<domain>` to the app in its domain settings. Caffeine lists two DNS records: a CNAME for `www` to `www.<domain>.icp1.io`, and one for `_acme-challenge.www`. Add them at the registrar, after removing any other record on `www` and any older `_acme-challenge.www`. If an MX record names `www.<domain>` itself, give that mail host a name of its own and point the MX record at it first, or the domain's mail goes to the app. For a domain bought through Caffeine, connect the domain to this project instead, moving it from any project that has it now. Leave out the redirect from the bare domain that Caffeine suggests for a domain registered elsewhere: step 6 serves the bare domain, which the gateway needs.
 4. The same page lists the records for sending: three DKIM CNAMEs under `_domainkey`, an SPF TXT record on the bare domain, and a DMARC TXT record on `_dmarc`. A domain has at most one SPF record: if it has one already, replace it rather than add a second, and keep in it the senders the domain still uses. The DMARC record sends its reports to an address of the domain, such as `dmarc-reports@`: create that mailbox in step 7. Reports reach it once step 8 points the domain's mail at the gateway.
 
 Copy the long DKIM names with Caffeine's copy buttons. Caffeine marks each record found once the registrar serves it: see "DNS changes" below.
@@ -184,7 +184,13 @@ For a domain bought through Caffeine, leave out `www.`. A website change later t
 
 Never choose "take the live app offline" in Caffeine: it deletes the app's canisters, and the next Go live creates new ones, so the bridge gets a new `backend_canister_id`. Run `configure.sh` with it as `--bridge` (step 7) before mail can go out again. Caffeine moves the `www` registration to the new website canister itself, and the DNS records stay as they are. For a domain bought through Caffeine, check that the bare domain serves your `<backend id>` again with the `curl` command of step 6, or mail stops coming in.
 
-If a message ends with "Emails are not enabled for this project" in the webmail's Sent view, although Caffeine marks every sending record found, Caffeine has not enabled email for the project. Publishing again did not help when this happened; moving the Caffeine account to a higher plan (Studio) did. Ask Caffeine's support if it persists. Such a message shows as not sent, or, when the service answered with a server error, as unknown after the bridge has kept trying for 8 minutes: once sending works, send it again with Send again in the Sent view.
+If sending fails with "Emails are not enabled for this project", although Caffeine marks every sending record found, Caffeine has not enabled email for the project. Publishing again did not help when this happened; moving the Caffeine account to a higher plan (Studio) did. Ask Caffeine's support if it persists. Such a message shows as not sent, or, when the service answered with a server error, as unknown after the bridge has kept trying for 8 minutes. The Sent view shows the error of a message not sent; for one shown as unknown it shows only the warning, and the error is in `last_error` of the mailbox's outbox, as an identity that is a member of the mailbox reads it:
+
+```bash
+icp canister call email-canister mail_outbox_list '("support", record { cursor = null; limit = 5 })' --query --environment ic
+```
+
+Once sending works, send the message again with Send again in the Sent view.
 
 Caffeine's email service adds an open-tracking pixel to every message it sends, which reports to the service when a recipient's mail program loads it. That is the service's setting, and a deployment cannot turn it off. Tell your users, if it matters to them.
 
@@ -232,7 +238,7 @@ At the domain's registrar, set these records for the bare domain:
 | `_canister-id.example.com`    | TXT           | the domain canister's id                                                        |
 | `_acme-challenge.example.com` | CNAME         | `_acme-challenge.example.com.icp2.io`                                           |
 
-Remove older A, AAAA and `_canister-id` records on the bare domain, and an older `_acme-challenge` record, such as one the registrar's own certificate service left: with two, the IC cannot get a certificate, although the validation below still succeeds. Leave `www`, which Caffeine or your website uses, and the MX records, which step 8 changes, as they are. If an MX record names the bare domain itself, such as `10 example.com`, give that mail host a name of its own first, or the domain's mail stops at the IC from now on. Plain A and AAAA records hold `icp1.io`'s addresses of today, so check them again if `icp1.io` moves.
+Remove older A, AAAA and `_canister-id` records on the bare domain, and an older `_acme-challenge` record, such as one the registrar's own certificate service left: with two, the IC cannot get a certificate, although the validation below still succeeds. Leave `www`, which Caffeine or your website uses, and the MX records, which step 8 changes, as they are. If an MX record names the bare domain itself, such as `10 example.com`, give that mail host a name of its own and point the MX record at that name first, waiting out the MX record's TTL, or the domain's mail stops at the IC from now on. Plain A and AAAA records hold `icp1.io`'s addresses of today, so check them again if `icp1.io` moves.
 
 Then register the domain with the IC's custom-domain service:
 
@@ -344,7 +350,7 @@ At the domain's registrar:
 | `_canister-id.mail.example.com`    | TXT   | the webmail canister's id                   |
 | `_acme-challenge.mail.example.com` | CNAME | `_acme-challenge.mail.example.com.icp2.io`  |
 
-Remove any other record on `mail` first, such as a parking A record: a name with a CNAME can hold nothing else. Then register it, as in step 6:
+Remove any other record on `mail` first, such as a parking A record, and any older `_acme-challenge.mail`: a name with a CNAME can hold nothing else, and with two challenge records the IC cannot get a certificate. Then register it, as in step 6:
 
 ```bash
 curl -sS https://icp0.io/custom-domains/v1/mail.example.com/validate     # must report success
