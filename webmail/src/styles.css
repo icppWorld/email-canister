@@ -827,10 +827,16 @@ button.star.on .icon {
 .expiry.soon {
   color: var(--warning);
 }
-/* Keep for ever, pressed, in a reader's toolbar or a row's actions */
+/* Keep for ever, pressed, in a reader's toolbar or a row's actions: filled,
+   as a row's toolbar covers the mark beside its date */
 .icon-button.kept.on,
 .row-actions .kept.on {
-  color: var(--accent);
+  background: var(--action);
+  color: var(--on-action);
+}
+.icon-button.kept.on:hover:not(:disabled),
+.row-actions .kept.on:hover:not(:disabled) {
+  background: var(--action-hover);
 }
 /* Above a folder's list: how long it keeps mail */
 .retention-line {
