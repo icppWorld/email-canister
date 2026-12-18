@@ -223,7 +223,7 @@ icp deploy domain --environment ic
 
 The `status` command prints the domain canister's id, for the DNS records below. If your website is not at `https://www.<domain>`, add its address to the `node` command, such as `--redirect https://shop.example.com`. With no website, `--redirect https://<webmail id>.icp0.io` sends visitors to the webmail.
 
-First, if an MX record names the bare domain itself, such as `10 example.com`, give that mail host a name of its own, point the MX record at that name, and wait out the MX record's TTL: once the records below are set, all mail for the domain stops at the IC.
+First, if an MX record names the bare domain itself, such as `10 example.com`, give that mail host a name of its own, point the MX record at that name, and wait out the MX record's TTL: once the records below are set, mail that goes to that host stops at the IC.
 
 At the domain's registrar, set these records for the bare domain:
 
