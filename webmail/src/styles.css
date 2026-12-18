@@ -828,7 +828,7 @@ button.star.on .icon {
   color: var(--warning);
 }
 /* Keep for ever, pressed, in a reader's toolbar or a row's actions: filled,
-   as a row's toolbar covers the mark beside its date */
+   as an Inbox row's toolbar covers the mark beside its date */
 .icon-button.kept.on,
 .row-actions .kept.on {
   background: var(--action);
