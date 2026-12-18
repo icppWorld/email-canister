@@ -2585,6 +2585,20 @@ test("an Inbox row's hover actions are Delete, Spam, Keep for ever, which shows 
     name: 'Stop keeping: Hovered gadwall',
   })
   await expect(stop).toHaveAttribute('aria-pressed', 'true')
+  // On hover the toolbar covers the mark beside the date, so the pressed
+  // button itself shows the message is kept: filled, unlike the others
+  await messageRow(page, 'Hovered gadwall').hover()
+  await expect(stop).toBeVisible()
+  const look = (name: string) =>
+    row.getByRole('button', { name }).evaluate((b) => {
+      const style = getComputedStyle(b)
+      return [style.backgroundColor, style.color]
+    })
+  const [pressedFill, pressedInk] = await look('Stop keeping: Hovered gadwall')
+  const [plainFill, plainInk] = await look('Spam: Hovered gadwall')
+  expect(pressedFill).not.toBe(plainFill)
+  expect(pressedFill).not.toBe('rgba(0, 0, 0, 0)')
+  expect(pressedInk).not.toBe(plainInk)
   await rowAction(page, 'Hovered gadwall', 'Stop keeping')
   await expect(
     row.getByRole('button', { name: 'Keep for ever: Hovered gadwall' })
