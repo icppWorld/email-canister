@@ -223,6 +223,8 @@ icp deploy domain --environment ic
 
 The `status` command prints the domain canister's id, for the DNS records below. If your website is not at `https://www.<domain>`, add its address to the `node` command, such as `--redirect https://shop.example.com`. With no website, `--redirect https://<webmail id>.icp0.io` sends visitors to the webmail.
 
+First, if an MX record names the bare domain itself, such as `10 example.com`, give that mail host a name of its own, point the MX record at that name, and wait out the MX record's TTL: once the records below are set, mail sent to the bare domain's address stops at the IC.
+
 At the domain's registrar, set these records for the bare domain:
 
 | Record                        | Type          | Value                                                                           |
@@ -232,7 +234,7 @@ At the domain's registrar, set these records for the bare domain:
 | `_canister-id.example.com`    | TXT           | the domain canister's id                                                        |
 | `_acme-challenge.example.com` | CNAME         | `_acme-challenge.example.com.icp2.io`                                           |
 
-Remove older A, AAAA and `_canister-id` records on the bare domain, and an older `_acme-challenge` record, such as one the registrar's own certificate service left: with two, the IC cannot get a certificate, although the validation below still succeeds. Leave `www`, which Caffeine or your website uses, and the MX records, which step 8 changes, as they are. If an MX record names the bare domain itself, such as `10 example.com`, give that mail host a name of its own and point the MX record at that name first, waiting out the MX record's TTL, or the domain's mail stops at the IC from now on. Plain A and AAAA records hold `icp1.io`'s addresses of today, so check them again if `icp1.io` moves.
+Remove older A, AAAA and `_canister-id` records on the bare domain, and an older `_acme-challenge` record, such as one the registrar's own certificate service left: with two, the IC cannot get a certificate, although the validation below still succeeds. Leave `www`, which Caffeine or your website uses, and the MX records, which step 8 changes, as they are. Plain A and AAAA records hold `icp1.io`'s addresses of today, so check them again if `icp1.io` moves.
 
 Then register the domain with the IC's custom-domain service:
 
