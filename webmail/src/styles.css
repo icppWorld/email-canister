@@ -842,7 +842,9 @@ button.star.on .icon {
    instead, which leave the outline to the focus ring */
 @media (forced-colors: active) {
   .icon-button.kept.on,
-  .row-actions .kept.on {
+  .row-actions .kept.on,
+  .icon-button.kept.on:hover:not(:disabled),
+  .row-actions .kept.on:hover:not(:disabled) {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;

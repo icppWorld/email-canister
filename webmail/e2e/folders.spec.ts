@@ -2611,6 +2611,10 @@ test("an Inbox row's hover actions are Delete, Spam, Keep for ever, which shows 
       return fill !== bar && fill !== 'rgba(0, 0, 0, 0)'
     })
     .toBe(true)
+  // Under the pointer too, where the brand's hover fill would show instead
+  const [forcedFill] = await look('Stop keeping: Hovered gadwall')
+  await stop.hover()
+  expect((await look('Stop keeping: Hovered gadwall'))[0]).toBe(forcedFill)
   await page.emulateMedia({ forcedColors: 'none' })
   await rowAction(page, 'Hovered gadwall', 'Stop keeping')
   await expect(
