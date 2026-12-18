@@ -16,13 +16,27 @@ Run every command of this guide in that folder, unless it says otherwise. `examp
 
 To see it work before you spend anything, [try it on your own computer first](#trying-it-locally-optional).
 
+## How the pieces fit
+
+Each name of the domain is served by one piece:
+
+| Name               | Served by                                         | Why                                                                                     |
+|--------------------|---------------------------------------------------|-----------------------------------------------------------------------------------------|
+| `example.com`      | the domain canister (step 6), or the Caffeine app | the SMTP gateway reads `/.well-known/ic-smtp-canister-id` there to find your backend    |
+| `www.example.com`  | the Caffeine app (step 5)                         | it is your website, and its backend, the bridge, sends your mail                        |
+| `mail.example.com` | the webmail (step 9, optional)                    | an easy address for the webmail, which always answers on `https://<webmail id>.icp0.io` |
+
+Caffeine sends mail from the domain its app is connected to. For a domain registered elsewhere it connects only `www.<domain>`, so the app must be on `www`, not on another name such as `send.example.com`. If your website is hosted elsewhere on `www` today, it moves into the Caffeine app, whose code is your own (step 5). For a domain bought through Caffeine, the app serves the bare domain itself, and there is no domain canister.
+
+Mail for the domain reaches the backend only once its MX records name the gateway, which is the last step (8). Until then, any mail service the domain has keeps working.
+
 ## Before you start
 
 You need:
 
 - **The tools**: the [`icp` command line](https://cli.internetcomputer.org/), Node.js 20 or later, `git`, `unzip` and, for the checks, `curl`, `dig` and `sha256sum` (`shasum -a 256` on an older Mac). No compiler.
 - **A domain** whose DNS records you can change, MX records included. One bought through Caffeine will do.
-- **A Caffeine app on that domain, to send mail.** Receiving works without one, and you can add it later, unless you bought the domain through Caffeine: step 6 then needs the app from the start. The app runs your own code on your own domain and sends email, so it needs a plan that hosts live apps: see the comparison of plans on [Caffeine's pricing page](https://caffeine.ai/pricing).
+- **A Caffeine app on that domain, to send mail.** Receiving works without one, and you can add it later, unless you bought the domain through Caffeine: step 6 then needs the app from the start. The app runs your own code on `www.<domain>` and sends email, so it needs a plan that hosts live apps: see the comparison of plans on [Caffeine's pricing page](https://caffeine.ai/pricing).
 - **An identity** for `icp`, which then controls the canisters. Without one, `icp` uses `anonymous`, which cannot deploy:
 
   ```bash
@@ -85,7 +99,7 @@ canisters:
         dir: build/webmail
 ```
 
-Create both canisters on the IC, once (a domain registered elsewhere adds a third in step 6):
+Create both canisters on the IC, once (a domain registered elsewhere adds a third in step 6). `icp` picks an application subnet; do not move the backend to a Cloud Engine subnet, where [sending is untested and would probably fail](design.md#known-limits).
 
 ```bash
 icp canister create email-canister --environment ic
@@ -94,7 +108,7 @@ icp canister status email-canister --id-only --environment ic
 icp canister status webmail --id-only --environment ic
 ```
 
-The third command prints the `<backend id>` and the last one the `<webmail id>`. Note them down: the later steps ask for them. Do not put the backend on a Cloud Engine subnet, where [sending is untested and would probably fail](design.md#known-limits).
+The third command prints the `<backend id>` and the last one the `<webmail id>`. Note them down: the later steps ask for them.
 
 Commit `.icp/data/mappings/` so every later deploy reaches the same ones. The webmail's URL, `https://<webmail id>.icp0.io`, becomes the sign-in origin. Fix it before anyone signs in: Internet Identity gives each user a different principal per origin, so changing it later locks every user out of their mailbox.
 
@@ -151,7 +165,14 @@ Without a brand of your own, the webmail is called "Mail" and has its default lo
 
 Skip this step if you only want to receive mail for now. With a domain bought through Caffeine you still need the app itself, for step 6.
 
-Sending goes through a Caffeine app on the same domain, with email sending enabled. Add the files in `vendor/email-canister/bridge/` to its backend as the `README.md` there describes, with the relay caller set to your `<backend id>`.
+Sending goes through a Caffeine app on `www.<domain>`, with email sending enabled. Its code is yours: keep it in a git repository, and let Caffeine only build and host it. Never let Caffeine's AI change it, as it can rewrite the backend and drop the bridge.
+
+1. Add the files in `vendor/email-canister/bridge/` to the app's Motoko backend as the `README.md` there describes, with the relay caller set to your `<backend id>`. Push the app's code to GitHub.
+2. In Caffeine, create a project by importing it from GitHub: the repository as `owner/repo`, and the git ref left empty, so that Caffeine takes the default branch. Caffeine's GitHub App needs access to the repository. Wait for the draft to build, check it, and choose Go live.
+3. Connect `www.<domain>` to the app in its domain settings. Caffeine lists two DNS records: a CNAME for `www` to `www.<domain>.icp1.io`, and one for `_acme-challenge.www`. Add them at the registrar, after removing any other record on `www`. Leave out the redirect from the bare domain that Caffeine suggests for a domain registered elsewhere: step 6 serves the bare domain, which the gateway needs.
+4. The same page lists the records for sending: three DKIM CNAMEs under `_domainkey`, an SPF TXT record on the bare domain, and a DMARC TXT record on `_dmarc`. A domain has at most one SPF record: if it has one already, replace it rather than add a second, and keep in it the senders the domain still uses. The DMARC record sends its reports to an address of the domain, such as `dmarc-reports@`: create that mailbox in step 7, or reports to it are refused.
+
+Copy the long DKIM names with Caffeine's copy buttons. Caffeine marks each record found once the registrar serves it: see "DNS changes" below.
 
 The app's own backend is the bridge, whose id step 7 asks for. The app's website names it, as `backend_canister_id`:
 
@@ -159,7 +180,7 @@ The app's own backend is the bridge, whose id step 7 asks for. The app's website
 curl -sS https://www.example.com/env.json
 ```
 
-For a domain bought through Caffeine, leave out `www.`.
+For a domain bought through Caffeine, leave out `www.`. A website change later takes the same way: push it to the repository, import again in Caffeine, check the draft and choose Go live.
 
 Caffeine's email service adds an open-tracking pixel to every message it sends, which reports to the service when a recipient's mail program loads it. That is the service's setting, and a deployment cannot turn it off. Tell your users, if it matters to them.
 
@@ -207,7 +228,7 @@ At the domain's registrar, set these records for the bare domain:
 | `_canister-id.example.com`    | TXT           | the domain canister's id                                                        |
 | `_acme-challenge.example.com` | CNAME         | `_acme-challenge.example.com.icp2.io`                                           |
 
-Remove older A, AAAA and `_canister-id` records on the bare domain. Leave `www`, which Caffeine set up, as it is. Plain A and AAAA records hold `icp1.io`'s addresses of today, so check them again if `icp1.io` moves.
+Remove older A, AAAA and `_canister-id` records on the bare domain, and an older `_acme-challenge` record, such as one the registrar's own certificate service left: with two, the IC cannot get a certificate, although the validation below still succeeds. Leave `www`, which Caffeine set up, and the MX records, which step 8 changes, as they are. Plain A and AAAA records hold `icp1.io`'s addresses of today, so check them again if `icp1.io` moves.
 
 Then register the domain with the IC's custom-domain service:
 
@@ -264,7 +285,7 @@ Each mailbox is created with its first member, by the ID that person's "Not acti
 3. Sign in as the administrator again, and create the mailbox in the Admin page, under New mailbox: the part of the address before the @, and as its first member "Someone else, by User ID…", with that ID.
 4. Sign in with the second Internet Identity: the mailbox opens.
 
-Everyone else signs in once and sends you the ID their page shows. Add more members to a mailbox to share it, by name once they are under People; "How people get their mail" in the Admin page walks through both.
+Everyone else signs in once and sends you the ID their page shows. The ID belongs to this webmail's sign-in origin: someone who reads mail on another deployment has another ID here, so ask for the one this webmail shows. Add more members to a mailbox to share it, by name once they are under People; "How people get their mail" in the Admin page walks through both.
 
 **A new mailbox does not keep mail for ever.** Inbox mail moves to Trash after 30 days, and is deleted after 30 more. Sent and Spam mail is deleted after 30 days. Any member can change this for the mailbox at any time, under Retention in the webmail: each box keeps mail for a number of days, or for ever. Set it before real mail arrives, as deleted mail cannot be brought back. A member can also keep a single Inbox or Sent message for ever.
 
@@ -319,7 +340,7 @@ At the domain's registrar:
 | `_canister-id.mail.example.com`    | TXT   | the webmail canister's id                   |
 | `_acme-challenge.mail.example.com` | CNAME | `_acme-challenge.mail.example.com.icp2.io`  |
 
-Then register it, as in step 6:
+Remove any other record on `mail` first, such as a parking A record: a name with a CNAME can hold nothing else. Then register it, as in step 6:
 
 ```bash
 curl -sS https://icp0.io/custom-domains/v1/mail.example.com/validate     # must report success
@@ -328,6 +349,17 @@ curl -sS https://icp0.io/custom-domains/v1/mail.example.com              # repea
 ```
 
 Once it is registered, sign in on both addresses as the same user: both open the same mailbox.
+
+## DNS changes
+
+A registrar's name servers can take up to an hour to agree on a change, and may answer old and new records in turn meanwhile. Ask each of them, rather than your own resolver, before you register a name or decide that a record is wrong:
+
+```bash
+dig +short NS example.com
+dig +short @<each name server> TXT _canister-id.example.com
+```
+
+Resolvers, a home router among them, keep an old answer for as long as its TTL, often an hour. A browser that still has a parking host's address for `mail.example.com` shows a certificate warning there: do not go past it, as it is not your webmail. Wait for the TTL to run out, and meanwhile sign in on `https://<webmail id>.icp0.io`, which gives the same principal. Clearing the browser's DNS cache does not help when the router holds the old answer.
 
 ## Keeping it running
 
