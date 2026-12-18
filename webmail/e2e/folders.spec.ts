@@ -2599,6 +2599,19 @@ test("an Inbox row's hover actions are Delete, Spam, Keep for ever, which shows 
   expect(pressedFill).not.toBe(plainFill)
   expect(pressedFill).not.toBe('rgba(0, 0, 0, 0)')
   expect(pressedInk).not.toBe(plainInk)
+  // Forced colours turn every fill into the page's, the toolbar's included,
+  // so there the pressed one takes the system's own pressed colour
+  await page.emulateMedia({ forcedColors: 'active' })
+  await expect
+    .poll(async () => {
+      const [fill] = await look('Stop keeping: Hovered gadwall')
+      const bar = await row
+        .locator('.row-actions')
+        .evaluate((b) => getComputedStyle(b).backgroundColor)
+      return fill !== bar && fill !== 'rgba(0, 0, 0, 0)'
+    })
+    .toBe(true)
+  await page.emulateMedia({ forcedColors: 'none' })
   await rowAction(page, 'Hovered gadwall', 'Stop keeping')
   await expect(
     row.getByRole('button', { name: 'Keep for ever: Hovered gadwall' })
