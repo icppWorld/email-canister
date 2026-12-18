@@ -838,6 +838,16 @@ button.star.on .icon {
 .row-actions .kept.on:hover:not(:disabled) {
   background: var(--action-hover);
 }
+/* Forced colours would drop the fill: the system's own pressed colours
+   instead, which leave the outline to the focus ring */
+@media (forced-colors: active) {
+  .icon-button.kept.on,
+  .row-actions .kept.on {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
 /* Above a folder's list: how long it keeps mail */
 .retention-line {
   display: flex;
